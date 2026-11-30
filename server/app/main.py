@@ -2508,6 +2508,98 @@ def overlays_decide(run_id: UUID, body: OverlayDecision, user=User, conn=DB):
     return _s2(conn, user, run_id, ('visuals', 'assembly'), body, fn)
 
 
+class LanguageStart(Write):
+    language: str = Field(min_length=1, max_length=40)
+    voice: str | None = Field(default=None, max_length=100)    # 'own' (the film's own voice) or a voice id; none: the started language's voice, else asked
+    sample: str | None = Field(default=None, max_length=4000)  # a few sentences in the language: spoken once (paid), to hear the voice and measure its speed
+
+
+class LanguageWords(Write):
+    language: str = Field(min_length=1, max_length=40)
+    lines: dict[str, str]                                      # {line id: its text in the language}
+    quote: str | None = Field(default=None, max_length=2000)   # the operator's words, when the lines are their own wording
+
+
+class LanguageApproval(Write):
+    language: str = Field(min_length=1, max_length=40)
+    quote: str = Field(min_length=1, max_length=2000)
+
+
+def _language_film(conn, user, run_id):
+    """Language versions (30 Nov 2026): the run under its lock, the record, the lines of the finished film as it is now and the film's own voice.
+    The step is open from the recorded proof film on, also on a closed film; a sample the worker finished is taken into the record."""
+    from . import language
+    run = core.load_run(conn, user, run_id, lock=True, stage='language')
+    store = storage()
+    session = language.session_of(store, run)
+    before = json.dumps(session, sort_keys=True)
+    lines, own = language.film_now(store, run, core.current_outputs(conn, run['id']), session)
+    language.refresh(conn, store, run, session)
+    if json.dumps(session, sort_keys=True) != before:   # a sample's result, or a project read for the first time: kept whatever the call then does
+        language.save_session(store, run, session)
+    return language, run, store, session, lines, own
+
+
+def _language_entry(language, session, said):
+    entry = session['languages'].get(language.language_of(said)['code'])
+    if not entry:
+        raise Problem(409, 'LANGUAGE', f'{said} is not started on this film: `vw language start --language {said} --voice own`.')
+    return entry
+
+
+def _language_write(conn, user, run_id, body, fn):
+    """One write of the language step: answered once per request id, the record saved after it."""
+    def work():
+        language, run, store, session, lines, own = _language_film(conn, user, run_id)
+        out = fn(language, run, session, lines, own)
+        language.save_session(store, run, session)
+        return 200, out
+    st, resp = core.with_receipt(conn, user, body_dict(body), work)
+    return Response(resp, status_code=st)
+
+
+@app.get('/api/runs/{run_id}/languages')
+def languages_show(run_id: UUID, user=User, conn=DB):
+    """Every language of the film: where it stands and its next step."""
+    language, run, store, session, lines, own = _language_film(conn, user, run_id)
+    return Response({'languages': [language.view(e, lines) for e in session['languages'].values()], 'own_voice': own.get('name'), 'sample_english': language.sample_lines(lines)})
+
+
+@app.get('/api/runs/{run_id}/languages/{said}/list')
+def languages_list(run_id: UUID, said: str, user=User, conn=DB):
+    """The list to translate: one line per item, in parts."""
+    language, run, store, session, lines, own = _language_film(conn, user, run_id)
+    entry = _language_entry(language, session, said)
+    language.need_speed(entry, lines)
+    return Response({**language.view(entry, lines), 'parts': language.listing(entry, lines)})
+
+
+@app.post('/api/runs/{run_id}/languages/start')
+def languages_start(run_id: UUID, body: LanguageStart, user=User, conn=DB):
+    def fn(language, run, session, lines, own):
+        provider = elevenlabs.ElevenLabs()
+        entry = language.start(session, lines, own, body.language, body.voice, provider, lambda v: voices.ensure_on_account(conn, provider, v)[0], user)
+        if body.sample:
+            language.queue_sample(conn, run, entry, language.sample_request(entry, body.sample, own['source_script']))
+        return {**language.view(entry, lines), 'sample_english': language.sample_lines(lines)}
+    return _language_write(conn, user, run_id, body, fn)
+
+
+@app.post('/api/runs/{run_id}/languages/words', dependencies=[Depends(size_guard)])
+def languages_words(run_id: UUID, body: LanguageWords, user=User, conn=DB):
+    def fn(language, run, session, lines, own):
+        entry = _language_entry(language, session, body.language)
+        refused = language.put_words(entry, lines, body.lines, body.quote, user)['refused']   # the lines that were not taken, named with what stands
+        out = language.view(entry, lines)
+        return {**out, 'refused': refused, 'problems': refused + out['problems']}
+    return _language_write(conn, user, run_id, body, fn)
+
+
+@app.post('/api/runs/{run_id}/languages/approve')
+def languages_approve(run_id: UUID, body: LanguageApproval, user=User, conn=DB):
+    return _language_write(conn, user, run_id, body, lambda language, run, session, lines, own: language.approve(_language_entry(language, session, body.language), lines, body.quote, user))
+
+
 @app.post('/api/runs/{run_id}/delivery/bundle', status_code=201)
 def delivery_bundle(run_id: UUID, body: Write, user=User, conn=DB):
     return _s2(conn, user, run_id, ('assembly', 'delivery'), body, lambda run, outputs: deliv.bundle(conn, storage(), user, run, outputs), 201)   # design/115 H1: the early package at the assembly step
