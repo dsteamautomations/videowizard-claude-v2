@@ -11,7 +11,7 @@ from . import film as F
 
 KINDS = ('callout', 'number', 'list', 'title', 'name')
 MOTIONS = ('wipe', 'fade', 'rise', 'slide', 'cut')
-SIZES = ('small', 'medium', 'large')
+SIZES = ('small', 'medium', 'large', 'extra large', 'huge')   # ticket 74 (30 Nov 2026): two sizes above large, for a film's title
 WEIGHTS = ('regular', 'bold')
 CORNERS = ('square', 'rounded', 'pill')
 PLACES = ('top left', 'top', 'top right', 'left', 'centre', 'right', 'bottom left', 'bottom', 'bottom right')

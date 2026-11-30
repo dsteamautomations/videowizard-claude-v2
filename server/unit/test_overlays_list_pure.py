@@ -148,7 +148,7 @@ def test_a_file_in_another_shape_is_refused(doc, said):
     ({'card': {'corner': 'cut'}}, "row 1: the card's corner 'cut' is not one the application has. Write one of: square, rounded, pill"),
     ({'card': {'shape': 'star'}}, "row 1: the card has a setting the application does not have: shape. A card may set: "),
     ({'motion': 'bounce'}, "row 1: motion 'bounce' is not one the application has. Write one of: wipe, fade, rise, slide, cut"),
-    ({'size': 'huge'}, "row 1: size 'huge' is not one the application has. Write one of: small, medium, large"),
+    ({'size': 'giant'}, "row 1: size 'giant' is not one the application has. Write one of: small, medium, large, extra large, huge"),
     ({'weight': 'thin'}, "row 1: weight 'thin' is not one the application has. Write one of: regular, bold"),
     ({'place': 'middle'}, "row 1: place 'middle' is not one the application has. Write one of: top left, top, top right, left, centre, right, bottom left, bottom, bottom right"),
     ({'place': {'x': 120, 'y': 40}}, 'row 1: the spot is outside the frame. "x" and "y" are shares of the width and the height, from 0 to 100'),

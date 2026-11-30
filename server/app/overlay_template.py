@@ -9,7 +9,7 @@ import html
 # Sizes as a share of the frame's shorter side, at "medium" (the trial's second round): (first line, the lines after it).
 SHARE = {'callout': (0.057, 0.057), 'title': (0.043, 0.043), 'number': (0.13, 0.037), 'name': (0.043, 0.03), 'list': (0.039, 0.039)}
 LIST_HEAD = 0.028
-FACTOR = {'small': 0.8, 'medium': 1.0, 'large': 1.25}
+FACTOR = {'small': 0.8, 'medium': 1.0, 'large': 1.25, 'extra large': 1.8, 'huge': 2.5}
 WEIGHT = {'regular': 500, 'bold': 700}
 EDGE, TOP, BOTTOM = 5, 6.5, 21   # per cent of the frame: the usual inset; "bottom" sits above the captions. A default only: a shift or a spot goes anywhere
 ENTRY_S, EXIT_S = 0.4, 0.3       # an entry at most 0.8 s, an exit about three quarters of it
