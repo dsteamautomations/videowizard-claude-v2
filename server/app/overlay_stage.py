@@ -311,6 +311,31 @@ def waiting(session, page, jobs):
 
 # ---------- the film and the worker, read from the run (the part that needs the run's outputs and the database) ----------
 
+def film_part(film, events=()):
+    """Ticket 73 (30 Nov 2026): the film as the assistant needs it to write the list, added to the advice it receives after the start card: each shot with its
+    seconds, its kind (the package's own note) and the words spoken in it, each with the number `word` takes. `film` None: the visuals are not all recorded."""
+    head = '\n\n## The film: its shots and its spoken words\n\n'
+    if film is None:
+        return head + 'The shots and the numbered words of the film come once every gap of the visuals is recorded: answer the start card again then, and this file is written again with them.\n'
+    fps, cuts, words = film['fps'], film['cuts'], film['words']
+    notes = {}
+    for i, e in enumerate(events, 1):
+        m = e.get('marker') or {}
+        notes.setdefault(m.get('name') or f'cut {i}', (m.get('note') or e.get('kind') or '').split('; words:')[0])   # a camera clip's note repeats its words: the line has them already
+    said, outside = {}, []
+    for n, w in enumerate(words, 1):
+        c = O._cut_at(cuts, w['start_frame'])
+        (said.setdefault(c['name'], []) if c else outside).append(f"{n} {w.get('text') or ''}".strip())
+    rows = [f"- `{c['name']}` | {c['start_frame'] / fps:.2f} to {c['end_frame'] / fps:.2f} s | {notes.get(c['name']) or 'shot'} | {' '.join(said.get(c['name']) or ['(no words)'])}" for c in cuts]
+    if outside:
+        rows.append(f"- outside every shot | {' '.join(outside)}")
+    how = (f"The film is {film['frames'] / fps:.2f} s long, with {len(cuts)} shots and {len(words)} spoken words. One line per shot, in film order: the shot's name as `shot` takes it, "
+           "its seconds in the film, what kind of shot it is, and the words spoken while it shows, each with the number `word` and `item_words` take. A word is listed under the shot where it starts.")
+    if not words:
+        how += ' The film has no spoken words: give each overlay its moment as `start_s` and `end_s`.'
+    return head + how + '\n\n' + '\n'.join(rows) + '\n'
+
+
 def context(store, run, outputs):
     """(film, page, events, keys) of a run whose visuals are all recorded: what the list is checked against and what the worker draws on."""
     from .stage3 import delivery as D, early as E

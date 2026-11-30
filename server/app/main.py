@@ -2445,6 +2445,12 @@ def overlays_start_answer(run_id: UUID, body: OverlayStart, user=User, conn=DB):
         if problems:
             raise Problem(422, 'OVERLAY_START', problems[0])
         guide = (Path(__file__).resolve().parents[1] / 'procedures' / 'overlay-guide.md').read_text(encoding='utf-8') if body.answer != 'none' else None
+        if guide:   # ticket 73: the advice carries the film's shots and numbered words; without them no overlay can be tied to a word
+            try:
+                film_, _page, events, _keys = overlay_stage.context(storage(), run, outputs)
+            except Problem:
+                film_, events = None, ()   # the visuals are not all recorded yet
+            guide += overlay_stage.film_part(film_, events)
         return {'start': session['start'], 'open': overlay_stage.open_points(session), **({'guide': guide} if guide else {})}
     return _s2(conn, user, run_id, ('visuals', 'assembly'), body, fn)
 

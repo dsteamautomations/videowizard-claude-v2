@@ -34,7 +34,7 @@ This is advice, not a set of rules. You bring out the options and suggest; the o
 
 ## How to write the list
 
-A file `{"overlays": [ … ]}`, one row per overlay, recorded with `vw overlays list --file <file>`. A row holds:
+A file `{"overlays": [ … ]}`, one row per overlay, recorded with `vw overlays list --file <file>`. The film's shots and its spoken words, each word with its number, are in the part "The film" at the end of this file. A row holds:
 
 - `kind`: callout, number, list, title or name (the kinds the operator kept on the start card).
 - `lines`: the lines of text. A number: the figure, then its line. A name: the name, then the role. A list: its items; `heading` for its title.
