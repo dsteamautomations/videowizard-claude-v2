@@ -54,7 +54,7 @@ Show each overlay with its picture and its facts (the words, the shot, the secon
 
 - **Change** can change anything: the words, the moment, the place, the card, the motion, the size, the font. Write the overlay whole again with what they asked and record it with `vw overlays change O01 --file <row file>`; the application draws it again and the operator sees it.
 - **A picture with a mark on it** (the operator marks where the overlay should sit): read the spot as shares of the width and height, as well as you can, write it as `place`, and show the new picture. If it is not where they meant, they say so and you move it.
-- **A reference picture of a card** from an earlier film: read its ground colour, how see-through it is, its text colour, its corners and its border, and write them as the card's settings (`ground`, `opacity`, `text`, `accent`, `corner`, `border`). It is matched as far as these settings go; say so.
+- **A reference picture of a card** from an earlier film: read its ground colour, how see-through it is, its text colour, its corners and its border, and write them as the card's settings (`ground`, `opacity`, `text`, `accent`, `corner`, `border`), inside the look's `card`. When the second line sits on its own colours, add `second_ground` and `second_text`: each line then sits on its own ground (a list keeps one card). It is matched as far as these settings go; say so.
 - **A font** from outside the application cannot be used. Say this upfront and offer the application's fonts.
 - A change to the film's look (the start card, answered again) changes every picture: each overlay is shown again.
 

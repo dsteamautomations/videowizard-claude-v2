@@ -75,6 +75,12 @@ def page(row, film):
     weight = WEIGHT[row['weight']]
     first, rest = SHARE[kind]
     lines, js = row['lines'], []
+    two = kind != 'list' and bool(card.get('second_ground') or card.get('second_text'))   # ticket 72: each line on its own ground, hugging its words; a list keeps one card
+    place = row['place']
+    side = '0 0 0 auto' if _side(place) > 0 else '0 auto' if place in ('top', 'centre', 'bottom') else '0 auto 0 0'
+    tone = lambda n: '' if not two else (f"background:{_rgba(card.get('second_ground') or card['ground'] if n else card['ground'], card['opacity'])};color:{card.get('second_text') or card['text'] if n else card['text']};"
+                                         f"padding:{round(12 * unit)}px {round(26 * unit)}px;border-radius:{radius}px;width:fit-content;margin:{side};")
+    ground, pad = ('transparent', '0') if two else (_rgba(card['ground'], card['opacity']), f'{round(26 * unit)}px {round(38 * unit)}px')
     if kind == 'list':
         head = f'<div class="head" style="font-size:{px(LIST_HEAD)}px">{html.escape(row["heading"])}</div>' if row.get('heading') else ''
         items = ''.join(f'<div class="item" id="i{n}" style="font-size:{px(first)}px;font-weight:{weight}"><span class="tick">{TICK}</span>{html.escape(t)}</div>' for n, t in enumerate(lines))
@@ -84,9 +90,9 @@ def page(row, film):
             js.append(f"tl.set('#i{n}', {{opacity: 1}}, {at:.3f});" if motion == 'cut' else
                       f"tl.fromTo('#i{n}', {{opacity: 0, x: {round(-16 * unit)}}}, {{opacity: 1, x: 0, duration: 0.35, ease: 'power2.out'}}, {at:.3f});")
     elif kind == 'number':
-        inner = _line(lines[0], px(first), 800, row.get('stress'), 'line-height:1.05') + ''.join(_line(t, px(rest), weight, row.get('stress')) for t in lines[1:])
+        inner = _line(lines[0], px(first), 800, row.get('stress'), 'line-height:1.05' + (';' + tone(0) if two else '')) + ''.join(_line(t, px(rest), weight, row.get('stress'), tone(n)) for n, t in enumerate(lines[1:], 1))
     else:
-        inner = ''.join(_line(t, px(first if n == 0 else rest), weight, row.get('stress')) for n, t in enumerate(lines))
+        inner = ''.join(_line(t, px(first if n == 0 else rest), weight, row.get('stress'), tone(n)) for n, t in enumerate(lines))
     entry = {'wipe': [f"tl.fromTo('#card', {{clipPath: 'inset(0 100% 0 0 round {radius}px)'}}, {{clipPath: 'inset(0 0% 0 0 round {radius}px)', duration: {ENTRY_S}, ease: 'power3.out'}}, 0);",
                       "tl.fromTo('.ln', {opacity: 0, y: 8}, {opacity: 1, y: 0, duration: 0.45, stagger: 0.25, ease: 'power2.out'}, 0.150);"],
              'fade': [f"tl.fromTo('#card', {{opacity: 0}}, {{opacity: 1, duration: {ENTRY_S}, ease: 'power2.out'}}, 0);"],
@@ -99,7 +105,7 @@ def page(row, film):
 * {{ margin: 0; padding: 0; box-sizing: border-box; }}
 html, body {{ width: {width}px; height: {height}px; overflow: hidden; background: transparent; font-family: {stack}; }}
 #pos {{ position: absolute; }}
-.card {{ background: {_rgba(card['ground'], card['opacity'])}; color: {card['text']}; border-radius: {radius}px; {border} padding: {round(26 * unit)}px {round(38 * unit)}px; overflow: hidden; {shadow} }}
+.card {{ background: {ground}; color: {card['text']}; border-radius: {radius}px; {border} padding: {pad}; overflow: hidden; {shadow} }}
 .ln {{ display: block; white-space: nowrap; line-height: 1.25; }}
 .em {{ color: {accent}; }}
 .head {{ font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: {accent}; margin-bottom: {round(14 * unit)}px; }}

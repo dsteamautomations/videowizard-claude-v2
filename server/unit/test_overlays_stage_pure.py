@@ -154,7 +154,7 @@ def test_no_overlays_in_this_film_settles_the_step():
 def test_the_package_waits_for_the_list_then_every_approval_then_every_clip():
     store, session = fresh()
     S.answer(store, RUN, session, {'answer': 'defaults'}, FILM)
-    assert S.open_points(session) == ['no overlay list is proposed yet (`vw overlays propose`)']
+    assert S.open_points(session) == ['no overlay list is proposed yet (`vw overlays list --file <list.json>`)']
     session['proposed'] = True
     session['rows'] = [{'id': 'O01', 'state': 'proposed', 'clip': None}, {'id': 'O02', 'state': 'approved', 'clip': None}, {'id': 'O03', 'state': 'removed', 'clip': None}]
     assert S.open_points(session) == ['O01 is not approved or removed', 'O02 has no clip yet']

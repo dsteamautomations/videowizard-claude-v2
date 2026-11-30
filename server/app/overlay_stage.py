@@ -13,8 +13,9 @@ KINDS = {'callout': 'a short phrase the viewer should take away', 'number': 'a f
          'title': 'the name of a section as it begins', 'name': 'a person\'s name and role'}
 CARD_WORDS = {'dark': 'a dark see-through card, white text (the default)', 'cream': 'a solid cream card, dark text', 'bare': 'no card: the text alone, with a soft shadow',
               'bar': 'no card: the text with a bar in the film\'s accent colour beside it'}
-MOTION_WORDS = {'wipe': 'the card opens from one side and the lines follow (the default)', 'fade': 'it fades in', 'rise': 'it rises a little as it fades in',
-                'slide': 'it slides in from the side it sits on', 'cut': 'it is simply there, no movement'}
+MOTION_WORDS = {'wipe': 'the card opens from one side and the lines follow, and fades out at its end (the default)', 'fade': 'it fades in, and fades out at its end',
+                'rise': 'it rises a little as it fades in, and fades out at its end',
+                'slide': 'it slides in from the side it sits on, and fades out at its end', 'cut': 'it is simply there and simply gone, no movement'}
 ANSWERS = (('defaults', 'Accept the defaults'), ('change', 'Change'), ('none', 'No overlays in this film'))
 
 
@@ -62,7 +63,8 @@ def start_card(film, kept=None):
     kinds, look = _usable(kept, film)
     return {'kinds': [{'id': k, 'what': KINDS[k]} for k in O.KINDS],
             'cards': [{'id': c, 'what': CARD_WORDS[c], 'sample': f'overlay-samples/{c}.jpg'} for c in O.CARDS],
-            'own_card': 'Or your own: send a reference picture of a card from an earlier film; it is matched as far as the settings go (ground colour, see-through, text colour, corner, border).',
+            'own_card': 'Or your own: send a reference picture of a card from an earlier film; it is matched as far as the settings go (ground colour, see-through, text colour, corner, border, '
+                        'and for a card whose second line has its own colours: second_ground, second_text; a list keeps one card). Written in the look as ' + O.CARD_FORM + '; give only the settings that differ.',
             'motions': [{'id': m, 'what': MOTION_WORDS[m]} for m in O.MOTIONS],
             'fonts': [n for n in F.font_set() if F._holds(n, film.get('scripts') or ['latin'])],
             'font_note': 'Only the fonts of the application can be used; a font from outside it cannot. The film\'s own font is the default.',
@@ -111,7 +113,7 @@ def open_points(session):
     if start['answer'] == 'none':
         return []
     if not session.get('proposed'):
-        return ['no overlay list is proposed yet (`vw overlays propose`)']
+        return ['no overlay list is proposed yet (`vw overlays list --file <list.json>`)']
     return [f"{r['id']} is not approved or removed" if r['state'] == 'proposed' else f"{r['id']} has no clip yet"
             for r in session.get('rows') or [] if r['state'] == 'proposed' or (r['state'] == 'approved' and not r.get('clip'))]
 

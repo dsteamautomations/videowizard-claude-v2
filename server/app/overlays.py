@@ -21,6 +21,8 @@ CARDS = {'dark': {'ground': '#141414', 'opacity': 55, 'text': '#ffffff', 'accent
          'cream': {'ground': '#f6efe2', 'opacity': 94, 'text': '#2a2622', 'accent': None, 'corner': 'rounded', 'border': None},
          'bare': {'ground': '#000000', 'opacity': 0, 'text': '#ffffff', 'accent': None, 'corner': 'square', 'border': None},
          'bar': {'ground': '#141414', 'opacity': 0, 'text': '#ffffff', 'accent': None, 'corner': 'square', 'border': 'accent'}}
+CARD_KEYS = tuple(CARDS['dark']) + ('second_ground', 'second_text')   # ticket 72 (30 Nov 2026): the lines after the first on their own colours; a named card has neither
+CARD_FORM = '"card": {"ground": "#rrggbb", "opacity": 0-100, "text": "#rrggbb", "corner": "square|rounded|pill", "border": "#rrggbb", "second_ground": "#rrggbb", "second_text": "#rrggbb"}'
 LOOK = {'card': 'dark', 'motion': 'wipe', 'size': 'medium', 'weight': 'bold', 'font': None}   # font None: the film's own
 LOOK_KEYS = ('card', 'motion', 'size', 'weight', 'font')
 ROW_KEYS = ('kind', 'lines', 'heading', 'word', 'item_words', 'all_at_once', 'shot', 'start_s', 'end_s', 'place', 'shift', 'stress', 'icon', 'why') + LOOK_KEYS
@@ -44,10 +46,10 @@ def _card(value, where):
         return (None, p) if p else (dict(CARDS[value]), None)
     if not isinstance(value, dict):
         return None, f"{where}card {value!r} is not one the application has. Write one of: {', '.join(CARDS)}, or the settings of your own card"
-    unknown = [k for k in value if k not in CARDS['dark']]
+    unknown = [k for k in value if k not in CARD_KEYS]
     if unknown:
-        return None, f"{where}the card has a setting the application does not have: {', '.join(unknown)}. A card may set: {', '.join(CARDS['dark'])}"
-    for k in ('ground', 'text', 'accent', 'border'):
+        return None, f"{where}the card has a setting the application does not have: {', '.join(unknown)}. A card may set: {', '.join(CARD_KEYS)}"
+    for k in ('ground', 'text', 'accent', 'border', 'second_ground', 'second_text'):
         v = value.get(k)
         if v is not None and not (isinstance(v, str) and (COLOUR.match(v) or (k == 'border' and v == 'accent'))):
             return None, f"{where}the card's {k} {v!r} is not a colour the application can read. Write it as #rrggbb"
@@ -216,7 +218,7 @@ def check(doc, film):
         return {'look': None, 'rows': [], 'problems': ['"look" must be an object: the film\'s card, motion, size, weight and font']}
     if not isinstance(doc.get('overlays'), list):
         return {'look': None, 'rows': [], 'problems': ['"overlays" must be a list of rows']}
-    problems = [f"the film's look: a field the application does not know: {', '.join(k for k in given if k not in LOOK_KEYS)}. The look may hold: {', '.join(LOOK_KEYS)}"] \
+    problems = [f"the film's look: a field the application does not know: {', '.join(k for k in given if k not in LOOK_KEYS)}. The look may hold: {', '.join(LOOK_KEYS)}. The settings of a card of your own go inside \"card\", written as {CARD_FORM}"] \
         if any(k not in LOOK_KEYS for k in given) else []
     base = {**LOOK, 'card': dict(CARDS[LOOK['card']]), 'font': film.get('font')}
     look, faults = _look(given, base, film, "the film's look: ")
