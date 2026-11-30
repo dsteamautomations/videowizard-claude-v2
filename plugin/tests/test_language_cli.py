@@ -56,6 +56,7 @@ def test_status_says_each_languages_next_step_and_brings_the_sample_to_play(harn
     code, out, err = run(args(), capsys)   # a computer with no file of the language: the server's record is enough
     assert code == 0 and got == [('run-1/voice/j.mp3', 'work/languages/ta/sample-abcdef12.mp3')] and out['show_files'] == [str(ws / 'work/languages/ta/sample-abcdef12.mp3')]
     assert err.startswith('Tamil: ' + NEXT) and 'Hindi: The sample is being spoken.' in err and 'Play' in err
+    assert str(ws / 'work/languages/ta/sample-abcdef12.mp3') in err   # the file to play is named
 
 
 def test_a_command_other_than_status_needs_the_language(harness, capsys):

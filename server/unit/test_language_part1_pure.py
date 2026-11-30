@@ -236,6 +236,7 @@ def test_a_failed_sample_is_named_and_measures_nothing():
     L.take_sample(entry, {'id': 'job-1', 'status': 'failed', 'result': None, 'error': 'ElevenLabs did not complete the request'}, None)
     assert entry.get('speed') is None and 'did not complete' in entry['sample']['failed']
     assert L.view(entry, items())['state'] == 'sample' and 'failed' in L.view(entry, items())['next']
+    assert 'other lines of the film' in L.view(entry, items())['next']   # the same text is never spoken twice: the same sample would fail the same way
 
 
 def test_the_sample_result_is_read_from_the_job_and_its_timing_file():
@@ -627,7 +628,24 @@ def test_the_routes_carry_a_language_from_the_start_to_approval_1(world, monkeyp
     assert body(main.languages_show(rid, USER, conn))['languages'][0]['state'] == 'approved'
 
 
+def test_a_number_written_the_languages_way_is_the_same_number():
+    its = items(sentences=[{'text': 'It weighs 3.5 kg and costs 2,500.', 'start_frame': 5}])
+    _, entry = ready(said='French', its=its)
+    assert L.put_words(entry, its, {'S001': 'Il pèse 3,5 kg et coûte 2.500.'}, None, USER)['problems'] == []   # the decimal comma and the thousands point
+    assert L.put_words(entry, its, {'S001': 'Il pèse 5,3 kg et coûte 2.500.'}, None, USER)['problems'] == [
+        {'id': 'S001', 'problem': 'the numbers differ: the English has 2500, 3.5; the translation has 2.500, 5,3'}]
+
+
+def test_a_sentence_left_in_english_is_a_problem_where_the_letters_are_the_same():
+    _, entry = ready(said='French')
+    fr = {'S001': 'Filler Slab Technology.', 'S002': 'Elle économise 25 %.', 'S003': 'Fini.'}
+    assert L.put_words(entry, items(), fr, None, USER)['problems'] == [{'id': 'S001', 'problem': 'is the English sentence itself: translate it'}]
+    assert L.put_words(entry, items(), {'S001': 'Filler Slab Technology.'}, 'keep the name', USER)['problems'] == []   # the operator's word stands
+
+
 def test_the_assistants_instructions_name_the_language_commands():
     from pathlib import Path
     md = (Path(__file__).resolve().parents[2] / 'plugin' / 'commands' / 'vw.md').read_text(encoding='utf-8')
     assert '**A language version**' in md and all(f'`vw language {c}' in md for c in ('status', 'start', 'list', 'words', 'approve')) and 'Never approve for the operator' in md
+    part = md.split('**A language version**')[1].split('\n')[0]
+    assert 'ElevenLabs' in part and 'not on the voices page' in part   # a paid step names its provider; the sample is a file the tool saves

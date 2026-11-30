@@ -4189,7 +4189,7 @@ def cmd_language(a):
                 rel = 'work/languages/{}/sample-{}.mp3'.format(lang['code'], str(s.get('job_id') or '')[:8])
                 shown.append(str(workspace(m['code']) / rel) if (workspace(m['code']) / rel).exists() else _download(m, s['audio_key'], rel))
         emit({**out, 'show_files': shown}, 0, ' | '.join('{}: {}'.format(lang['language'], lang['next']) for lang in out['languages'])
-             + (' Play each sample for the operator: it is the chosen voice speaking that language.' if shown else ''))
+             + (' Play each sample for the operator: it is the chosen voice speaking that language. Files: {}.'.format('; '.join(shown)) if shown else ''))
     said = (a.language or '').strip()
     if not said:
         emit({'action': 'refused', 'message': 'Name the language: `vw language {} --language <name>`.'.format(a.what)}, 2)

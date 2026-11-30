@@ -4,7 +4,7 @@ approval 1. The record is one file of the run (`<run>/languages/session.json`), 
 changes the English film. Speaking the narration, the redraw, the language proof film and the package folder are later parts.
 
 The checks. A problem stops approval 1; a mark is shown and does not. Problems: a line with no translation, a line that is no line of the film, a
-number that changed, on screen a sign (% ° and the money signs) or a unit after a number that is gone (a sentence is spoken: only its numbers are
+number that changed (3,5 for 3.5 is the same number), a sentence that is the English sentence itself, on screen a sign (% ° and the money signs) or a unit after a number that is gone (a sentence is spoken: only its numbers are
 held), a sentence with no letter of the language's script. Marks: a sentence over its length limit, an on-screen text with no letter of the language's script. A line
 the operator worded themselves is not checked for numbers, signs, units or script: their word stands."""
 import json
@@ -285,7 +285,8 @@ def _fault(entry, item, line):
         a, b = numbers(eng), numbers(text)
         gone = None if spoken else next((s for s in SIGNS if s in eng and s not in text), None)
         unit = None if spoken else next((u for u in re.findall(r'\d\s?([^\W\d_]+)', eng) if u in UNITS and not re.search(r'\d\s?' + re.escape(u) + r'(?![^\W\d_])', text)), None)
-        if a != b:
+        plain = lambda xs: sorted(re.sub(r'[.,]', '', x) for x in xs)   # ponytail: 3,5 and 3.5 are one number, so 1.5 against 15 passes too; compare values if that ever bites
+        if plain(a) != plain(b):
             problem = f"the numbers differ: the English has {', '.join(a) or 'none'}; the translation has {', '.join(b) or 'none'}"
         elif gone:
             problem = f'the sign {gone} is gone: keep it with its number'
@@ -293,6 +294,8 @@ def _fault(entry, item, line):
             problem = f'the unit {unit} is gone: keep it with its number'
         elif spoken and lacks_script:
             problem = f"is not written in {entry['name']} letters"
+        elif spoken and text == eng:
+            problem = 'is the English sentence itself: translate it'
     cap = limit_of(entry, item)
     mark = (f'is over its limit: {len(text)} characters, the limit is {cap}' if cap is not None and len(text) > cap else
             f"has no {entry['name']} letters: it stays as written if that is meant" if lacks_script and not spoken and not own_words else None)
@@ -339,7 +342,7 @@ def put_words(entry, items_, lines, quote, user):
             refused.append({'id': lid, 'problem': 'stays in English: leave it out'})
         elif it.get('keep') and by != 'operator' and text and text != it['english']:
             refused.append({'id': lid, 'problem': 'is a number or a unit: it stays as it is; only the operator changes it'})
-        elif text and not (old and old['text'] == text and old['english'] == it['english']):
+        elif text and not (old and old['text'] == text and old['english'] == it['english'] and old['by'] in (by, 'operator')):   # the operator's yes to a line as it is makes it theirs
             entry['lines'][lid] = {'text': text, 'english': it['english'], 'by': by, 'at': _now(), **({'quote': _flat(quote), 'user': user['id']} if by == 'operator' else {}),
                                    **({'after_approval': True} if entry.get('approval') else {})}
     out = check(entry, items_)
@@ -377,7 +380,7 @@ def view(entry, items_):
     over = sum('over its limit' in m['mark'] for m in c['marks'])
     again = f'`vw language start --language {code} --sample <file>`'
     nxt = {
-        'sample': (f"The sample failed: {s.get('failed')}. Send it again: {again}." if s.get('failed') else
+        'sample': (f"The sample failed: {s.get('failed')}. Send it again with other lines of the film (the same text is not spoken twice, so it would fail the same way): {again}." if s.get('failed') else
                    f"The sample in the voice {entry['voice'].get('name') or entry['voice']['voice_id']} is being spoken: run `vw language status` again in a moment." if s.get('job_id') else
                    f'Translate the sample lines into {name} (everyday words of today; technical terms written in {name} letters), save them as one text file, and send it: {again}. '
                    f'It is paid: a few lines, spoken once. It lets the operator hear the voice in {name} and measures its speed.'
