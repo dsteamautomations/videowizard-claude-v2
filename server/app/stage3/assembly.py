@@ -111,17 +111,25 @@ def package_first(session, outputs, overlays=''):
 
 
 def _overlays(store, run):
+    return overlay_marks(store, run)[0]
+
+
+def overlay_marks(store, run):
+    """Ticket 75: the overlays as the package compares them and as the proof film's render records them; ('', '') for a film without any."""
     from .. import overlay_stage
-    return overlay_stage.package_digest(overlay_stage.session_of(store, run))
+    o = overlay_stage.session_of(store, run)
+    laid = overlay_stage.film_rows(o)
+    return overlay_stage.package_digest(o), S2.digest(laid)[:8] if laid else ''
 
 
 HANDOVER = '`vw delivery check`, `vw delivery download`, then `vw delivery open`'
 
 
-def progress(session, outputs):
+def progress(session, outputs, overlays=('', '')):
     """Handover (SK, 11 Nov 2026): where the assembly and delivery stages stand, from the session and the recorded outputs alone, so a run taken
     over on another computer redoes nothing. `do_next` is the one next thing to do in the stage; `handover` is the DaVinci step when it is open
-    (a current package not yet reported from DaVinci), else None. The caller refreshes the render status first (`_refresh`)."""
+    (a current package not yet reported from DaVinci), else None. The caller refreshes the render status first (`_refresh`).
+    `overlays` is `overlay_marks(store, run)` (ticket 75): a package or a proof film made before the overlays were approved is not current."""
     s = session or {}
     b = s.get('bundle') or {}
     asm_o = next((o for o in outputs if o['stage'] == 'assembly' and o['unit'] is None), None)
@@ -130,14 +138,15 @@ def progress(session, outputs):
         why = None if b and not b.get('early') and b.get('film_sha256') == approved else '`vw delivery bundle`: the full package with the approved film is not made yet'
     else:
         try:
-            package_first(s, outputs)
+            package_first(s, outputs, overlays[0])
             why = None
         except Problem as exc:
             why = exc.message
     package = {'state': 'current' if not why else 'stale' if b else 'none', 'why': why, 'early': bool(b.get('early')), 'files': b.get('files'), 'bytes': b.get('bytes')}
     entry = next((v for v in s.get('versions') or [] if v['digest'] == s.get('current')), None) if s.get('current') else None
     r = (s.get('renders') or {}).get('assembly') or {}
-    of_build = bool(entry) and r.get('digest') == entry['digest']
+    of_film = bool(entry) and r.get('digest') == entry['digest']
+    of_build = of_film and (bool(asm_o) or (r.get('overlays') or '') == overlays[1])   # ticket 75: an approved film is not asked again
     film = {'state': (r.get('status') or 'none') if of_build else 'stale' if r else 'none', 'version': r.get('version') if of_build else None, 'current': of_build and r.get('status') == 'ready'}
     last = (s.get('reviews') or [None])[-1]
     seen = bool(last) and last.get('film_sha256') == (r.get('result') or {}).get('sha256')   # the last review is of the film the session points at
@@ -164,6 +173,8 @@ def progress(session, outputs):
         do = f"the film (version {entry['version']}) is rendering: wait with `vw assembly status --wait 900` (it says how long is left); do not start another"
     elif film['state'] == 'failed':
         do = f"the render failed ({r.get('error') or 'see the render record'}): `vw assembly render` again"
+    elif of_film and not of_build:
+        do = f"the text overlays changed after the proof film (version {entry['version']}) was rendered: `vw assembly render` makes it again with them, then the operator watches and listens"
     elif film['state'] != 'ready':
         do = f"version {entry['version']} is built from the settled fills: `vw assembly render`"
     elif seen and last['decision'] == 'accepted':
@@ -301,7 +312,7 @@ def prepare(conn, store, user, run, outputs):
     if settled:
         _refresh(conn, session)
         out.update(settled=True, choices=session['choices'], stabilize=session['stabilize'],
-                   next='the fills are settled and the film is built from them: nothing to put to the operator again. ' + progress(session, outputs)['do_next'])
+                   next='the fills are settled and the film is built from them: nothing to put to the operator again. ' + progress(session, outputs, overlay_marks(store, run))['do_next'])
     return out
 
 
@@ -408,7 +419,7 @@ def build(conn, store, user, run, outputs):
     nxt = '`vw assembly render`, poll, `vw assembly fetch`, let the operator watch and listen, then `vw assembly review`'
     if unchanged:
         _refresh(conn, session)
-        nxt = progress(session, outputs)['do_next']
+        nxt = progress(session, outputs, overlay_marks(store, run))['do_next']
     save_session(store, run, session)
     return {'version': entry['version'], 'digest': d, 'events': len(events), 'stabilized': [e['sub_clip_id'] for e in events if e.get('stabilize')], 'finishing_items': len(assembly['finishing']),
             'unchanged': unchanged, 'next': nxt}
@@ -512,6 +523,12 @@ def status(conn, store, run):
             'render_rate_fps': float(last['rate']) if last and last['rate'] else None}
 
 
+def _with_overlays(store, run, film):
+    """Ticket 75: a proof film rendered before the text overlays were approved or changed is not the film to review or record."""
+    if (film.get('overlays') or '') != overlay_marks(store, run)[1]:
+        raise Problem(409, 'NOT_ALLOWED', 'The text overlays changed after this proof film was rendered: `vw assembly render` makes it again with them, then the operator watches and listens.')
+
+
 def review(conn, store, user, run, decision, notes, frame_notes, quote):
     session = session_of(store, run)
     assembly, entry = current(store, session)
@@ -519,6 +536,7 @@ def review(conn, store, user, run, decision, notes, frame_notes, quote):
     film = session['renders'].get('assembly') or {}
     if film.get('status') != 'ready' or film.get('digest') != entry['digest']:
         raise Problem(409, 'NOT_ALLOWED', 'Render the current assembly and let the operator watch it before reviewing.')
+    _with_overlays(store, run, film)
     if decision not in ('accepted', 'changes', 'rejected'):
         fail('decision is accepted, changes or rejected')
     q = (quote or '').lower()
@@ -540,6 +558,7 @@ def record(conn, store, user, run, quote):
     film = session['renders'].get('assembly') or {}
     if film.get('status') != 'ready' or film.get('digest') != entry['digest']:
         raise Problem(409, 'NOT_ALLOWED', 'The current assembly is not rendered.')
+    _with_overlays(store, run, film)
     last = session['reviews'][-1] if session['reviews'] else None
     if not last or last['decision'] != 'accepted' or last['film_sha256'] != film['result']['sha256']:
         q = (quote or '').lower()

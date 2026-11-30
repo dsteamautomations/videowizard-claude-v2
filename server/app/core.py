@@ -393,7 +393,7 @@ def next_for(conn, run):
                 assembly._refresh(conn, session)   # read only: the session is not saved here
             except Problem:
                 session = None   # nothing prepared or bundled yet
-            nxt['stage3'] = assembly.progress(session, outputs)
+            nxt['stage3'] = assembly.progress(session, outputs, assembly.overlay_marks(storage(), run))
         except Exception:   # the report never blocks `next`, which every stage 3 write reads first
             nxt['stage3'] = None
     if nxt.get('stage') == 'assembly':   # SK, 28 Nov 2026: the open text overlays step is named here too
