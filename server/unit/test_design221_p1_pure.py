@@ -260,7 +260,7 @@ def test_a_verdicts_log_line_carries_the_round_the_counts_and_the_failed_rules()
     out = VS.motion_verdict(store, USER, MRUN, [], {'shot_id': 'MO1', 'sha256': sha, 'round': 2, 'rules': rules})
     assert out['log'] == 'round 1: 1 of 2 rules failed: "The two leaves are the same thickness."'   # ticket 76: the animation's first check is round 1, whatever number was sent
     e = L.entry_from('/api/runs/' + '0' * 36 + '/visuals/motion/verdict', {'shot_id': 'MO1'}, 200, out)
-    assert e['entry'] == 'visuals/motion/verdict: round 2: 1 of 2 rules failed: "The two leaves are the same thickness."' and 'shot_id MO1' in e['about']
+    assert e['entry'] == 'visuals/motion/verdict: round 1: 1 of 2 rules failed: "The two leaves are the same thickness."' and 'shot_id MO1' in e['about']
 
 
 def test_a_refusal_by_the_form_check_keeps_its_reason_in_the_log():
