@@ -250,15 +250,25 @@ def zip_edit(edit_dir, code):
 COPY_ENDINGS = ('_proxy', '_lowres', '_compressed', '_copy', '-1', '(1)', '_1')
 
 
+def tc_frames(text, rate):
+    """A start timecode ('hh:mm:ss:ff', or 'hh:mm:ss;ff' for drop-frame) as a count of the file's own frames; '' is 0, an unreadable tag is None.
+    Review set 3 (ticket 79): the same reading as the server's `timeline.tc_frames`; keep the two alike."""
+    if not text:
+        return 0
+    m = re.fullmatch(r'(\d\d):([0-5]\d):([0-5]\d)([:;])(\d\d)', str(text).strip())
+    nominal = round(float(Fraction(str(rate))))
+    if not m or int(m.group(5)) >= nominal:
+        return None
+    h, mi, s, ff = (int(m.group(i)) for i in (1, 2, 3, 5))
+    minutes = h * 60 + mi
+    drop = nominal // 30 * 2 if m.group(4) == ';' and nominal % 30 == 0 else 0
+    return (minutes * 60 + s) * nominal + ff - drop * (minutes - minutes // 10)
+
+
 def tc_seconds(tc, fps):
-    """'14:23:10:05' at fps -> seconds (a Fraction); '' -> 0."""
-    if not tc:
-        return Fraction(0)
-    parts = re.split(r'[:;]', tc.strip())
-    if len(parts) != 4 or not all(p.isdigit() for p in parts):
-        raise ValueError(f'timecode {tc!r} is not hh:mm:ss:ff')   # review 27 Oct: a refusal, not a traceback
-    h, m, s, ff = (int(x) for x in parts)
-    return Fraction(h * 3600 + m * 60 + s) + Fraction(ff) / Fraction(str(fps))
+    """The real time of a start timecode at the file's rate (a Fraction): its frame count times the length of a frame, as the timeline file
+    writes it. '' and an unreadable tag are 0, as on the server."""
+    return Fraction(tc_frames(tc, fps) or 0) / Fraction(str(fps))
 
 
 def _norm_stem(name):
@@ -341,7 +351,7 @@ def relink_check(edit_dir, code, rows, originals_dir, probe=None, grab=None):
             lines.append({**line, 'outcome': 'by_hand', 'original': p.name, 'cuts': grabs, 'line': f'{name}: {why}. This clip must be lined up by hand (cuts listed below).'})
             checklist.append(f"{name} → {p.name}: {why}; line up cut{'s' if len(grabs) != 1 else ''} {', '.join(str(g['cut']) for g in grabs)} by hand ({'; '.join(f'{g[chr(97)+chr(116)+chr(95)+chr(115)]:.1f} s' for g in grabs)} into the copy; grab in Timeline/grabs/)".replace("f'{g[chr(97)+chr(116)+chr(95)+chr(115)]:.1f} s'", ''))
             continue
-        offset = tc_seconds(o['start_timecode'], fps) - tc_seconds(row.get('start_timecode'), fps)
+        offset = tc_seconds(o['start_timecode'], o['fps']) - tc_seconds(row.get('start_timecode'), o['fps'])   # review set 3: at the original's exact rate (the list holds 23.976, the file 24000/1001)
         if offset:
             lines.append({**line, 'outcome': 'timecode', 'original': p.name, 'line': f"{name}: the copy has {'no timecode' if not row.get('start_timecode') else 'timecode ' + row['start_timecode']}; the original starts at {o['start_timecode']}. A corrected timeline is written."})
             relink[name.lower()] = (p, offset)
