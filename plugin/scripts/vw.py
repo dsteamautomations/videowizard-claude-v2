@@ -3882,17 +3882,19 @@ def download_words(manifest, skip, studio, code):
     return how, copies
 
 
-def from_source_film(m, f, folder):
+def from_source_film(m, f, folder, also=None):
     """SK, 1 Dec 2026 (a language run): a file of the source film that this computer already holds in the source's own edit folder, with the same
     size and fingerprint, is copied from there, so the download then finds it here and fetches nothing. Anything else is left to the download."""
-    src = workspace(f['source_film']) / 'edit' / f['name'] if f.get('source_film') and f.get('sha256') else None
     dest = workspace(m['code']) / folder / f['name']
-    try:
-        if src and not dest.exists() and src.is_file() and (not f.get('bytes') or src.stat().st_size == f['bytes']) and _sha256_of(src) == f['sha256']:
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(src, dest)
-    except OSError:
-        pass   # the copy is a saving, never a need: the download fetches the file
+    # review set 3 (A17): a library clip names the film it was taken from; the folder that holds it on this computer is the source film's (`also`)
+    for code in dict.fromkeys(c for c in (f.get('source_film'), also) if c and f.get('source_film') and f.get('sha256')):
+        src = workspace(code) / 'edit' / f['name']
+        try:
+            if not dest.exists() and src.is_file() and (not f.get('bytes') or src.stat().st_size == f['bytes']) and _sha256_of(src) == f['sha256']:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(src, dest)
+        except OSError:
+            pass   # the copy is a saving, never a need: the download fetches the file
 
 
 def download_bundle(m, manifest, into=None, roles=('original', 'normalised', 'narration')):
@@ -3905,7 +3907,7 @@ def download_bundle(m, manifest, into=None, roles=('original', 'normalised', 'na
 
     def one(f):
         try:
-            from_source_film(m, f, folder)
+            from_source_film(m, f, folder, (manifest.get('language_of') or {}).get('code'))
             p = _download(m, f['key'], folder + '/' + f['name'], expect=f)   # design/108 D2, D4: skipped when already here, verified when not
         except SystemExit:
             raise RuntimeError(f['name'])

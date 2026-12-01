@@ -20,9 +20,8 @@ def test_a_unc_path_keeps_its_host_in_the_file_url():
 
 def test_a_malformed_timecode_tag_is_named_not_a_traceback():
     assert H.tc_seconds('00:00:01:05', 25) == 1 + H.Fraction(5, 25) and H.tc_seconds('', 25) == 0
-    for bad in ('00:00:00:00:00', 'free run', '1:2'):
-        with pytest.raises(ValueError, match='hh:mm:ss:ff'):
-            H.tc_seconds(bad, 25)
+    for bad in ('00:00:00:00:00', 'free run', '1:2'):   # review set 3 (1 Dec 2026): an unreadable tag counts as zero, as on the server; before, a refusal
+        assert H.tc_seconds(bad, 25) == 0
 
 
 def test_relink_check_refuses_on_a_bad_timecode_and_writes_its_section_once(cli, monkeypatch, capsys):
