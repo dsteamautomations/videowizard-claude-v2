@@ -103,3 +103,34 @@ All of these are inside the approved list, so no new requirement is needed; each
 2. **Set 2, the requirements not met:** the client without a mascot is asked; the mascot's own cost line; the clip waits at the cost limit; the library written with a check; the drawn-graphic fact and the facts after a change; the moment moves with its words when the cut changes; the moving clip shown before approval; A3 in the chat; the "out of date" words.
 3. **Set 3, the smaller faults**, or parked with SK's word.
 4. Then a first real run on the server (one film with camera footage, one mascot moment, one conversion), which is the only way these paths are proven.
+
+---
+
+## Set 1: fixed (1 Dec 2026, on SK's "Yes, fix Set 1")
+
+Local branch `fixes-27-nov`, commit `f17190e`. Nothing pushed, nothing deployed. Each fix has a test on data shaped like the real thing, and its older way in design/35 (rows 467 to 474).
+
+| Fault | Fix | Row |
+|---|---|---|
+| A-F1 camera footage in the language film | The copied render plan gives every camera clip its key under the source run | 467 |
+| A-F2 the editor's download of the source's files | A language run may download a file that its own package names from its source; any other key of the source stays refused | 468 |
+| A-F3 an unwanted language run | `vw close --drop "<the operator's words>"` ends it and frees the language; paid narration is counted and said as not refunded | 469 |
+| A13 pronunciations | The sample and the narration request carry the source film's pronunciations | 470 |
+| B-F1 clip upload | A clip or picture goes up as a file, the way camera files do; the request carries its key | 471 |
+| B-F2 a clip a little under 6 s | The last frame is held so the moment has every frame (tested through FFmpeg with a 5.8 s clip) | 472 |
+| B-F3 stuck job, B-F4 list sent again | A stopped worker or an unknown answer is failed in words and can be asked again; a moment keeps its paid clip; a moment is not dropped while its paid call is on its way | 473 |
+| B-F5 film made with a moment open | Render, review and record refuse while a text overlay or a mascot moment is open | 474 |
+
+**Tests (run by the builder's scripts on this PC, on `f17190e`):**
+- `plugin/tests`: 779 passed, 0 failed. Every plugin file compiles.
+- `server/unit`: 4538 passed, 9 skipped, 2 failed: `test_design221_p4_pure` (a procedure text) and `test_review_page_browser` (the film stops at every shot). I ran both on the code as it stood before this release (`d2c4fd2`): they fail there too, so they are older faults, not from this release.
+- `server/tests` (database): not run.
+
+**Not covered by Set 1:**
+- Nothing was run for real: no database, no provider, no film, no Resolve.
+- A-F3: a job already running when a run is dropped finishes and is paid, and is not in the count; the dropped run's files are not removed; the drop is on the chat path only.
+- A13: pronunciations match written words; a name spelled in another script in the translation may not be matched.
+- B-F1: the uploaded file stays in the film's `mascot-upload` folder after it is taken into the library (a copy, not removed).
+- B-F3: the 15 and 30 minute waits are my figures, not measured. A video marked failed this way may still have been made at the provider; it is not looked for.
+- B-F5: the same gate now holds the text overlays; no film was in that state to try it on.
+- Set 2 (the requirements not met) and Set 3 (the smaller faults) are untouched.
