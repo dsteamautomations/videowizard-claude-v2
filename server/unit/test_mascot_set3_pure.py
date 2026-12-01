@@ -89,3 +89,11 @@ def test_a_changed_mascot_is_named_beside_the_text_overlays():
     src = inspect.getsource(A)
     assert 'The text overlays changed' not in src and 'the text overlays changed after' not in src
     assert src.count('text overlays or the mascot changed') == 3
+
+
+@pytest.mark.parametrize('footage', ['own', 'none'])
+def test_the_assembly_instruction_names_the_mascot_step_before_the_package(footage):
+    from test_overlays_package_pure import steps_of
+    asm = steps_of('assembly', footage)
+    assert asm[0].count('After the text overlays comes the mascot step') == 1 and '`vw mascot start`' in asm[0]
+    assert asm[0].index('the mascot step') < asm[0].index('The server refuses the package while the overlays step is open')

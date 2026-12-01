@@ -220,6 +220,8 @@ if __name__ == '__main__':
         d132(list(later.values()))
         from overlays_wording import apply_steps as overlays   # text overlays, 28 Nov 2026 (parts I and J): the package names the overlays; the hand-over after the proof film; no question before the film but a fill with an issue
         overlays(list(later.values()))
+        from mascot_wording import apply_steps as mascot   # the mascot step named in the assembly step, 1 Dec 2026 (the final check of the instructions)
+        mascot(list(later.values()))
         assert all(later[s['name']] == s for s in d['stages'] if s['name'] in later), 'v3.json assembly and delivery are not design/132\'s'
         assert (st['prompt'], st['parts'], st['steps']) == (prompt, parts, steps), 'v3.json does not hold the split (with the part references)'
         print('ok: v3.json holds the split (common + parts == the Phase B text, asserted in build) with the part references')
