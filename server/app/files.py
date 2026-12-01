@@ -59,6 +59,9 @@ def download(run_id: UUID, key: str, user=User):
         if not row:   # defect 59: a library clip, a media file of another film of the same client (design/147 L3; the page's rule, web.client_key)
             from .web import client_key
             row = client_key(conn, run, key) and storage().exists(key)
+        if not row:   # review set 1 (A-F2): a file of the source film that this language run's own package names
+            from .stage3 import delivery
+            row = delivery.named_from_source(storage(), run, key) and storage().exists(key)
     store = storage()
     if not row:  # working files (planning package, ledger…) live under the run prefix without a receipt row
         from . import visuals_stage   # fix set B1 (defect 55): a brief's picture kept under another name is served from where its file is

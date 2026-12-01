@@ -167,6 +167,10 @@ class Write(Strict):
     request_id: UUID
 
 
+class Close(Write):
+    drop: str | None = None   # the operator's words that a language version is not wanted
+
+
 class NewRun(Write):
     client: str = Field(min_length=1, max_length=200)
     title: str = ''
@@ -876,9 +880,10 @@ def post_adopt(run_id: UUID, body: Adopt, user=User, conn=DB):
 
 
 @app.post('/api/runs/{run_id}/close')
-def post_close(run_id: UUID, body: Write, user=User, conn=DB):
+def post_close(run_id: UUID, body: Close, user=User, conn=DB):
     run = core.load_run(conn, user, run_id, lock=True)
-    status, resp = core.with_receipt(conn, user, body_dict(body), lambda: (200, _close_with_retention(conn, user, run)))
+    from . import language   # review set 1 (A-F3): with the operator's words (`drop`), a language run that is not wanted ends here, whatever its step
+    status, resp = core.with_receipt(conn, user, body_dict(body), lambda: (200, language.drop(conn, user, run, body.drop) if body.drop is not None else _close_with_retention(conn, user, run)))
     return Response(resp, status_code=status)
 
 
@@ -2797,6 +2802,8 @@ def _language_write(conn, user, run_id, body, fn):
     """One write of the language step: answered once per request id, the record saved after it."""
     def work():
         language, run, store, session, lines, own = _language_film(conn, user, run_id)
+        if run.get('status') == 'closed':   # review set 1 (A-F3): nothing more is spoken or made for a run that was dropped or delivered and closed
+            raise Problem(409, 'RUN_CLOSED', 'This run is closed.')
         if any(o['stage'] == 'language' for o in core.current_outputs(conn, run['id'])):   # the film of the run is recorded: a change would leave it and the approved film out of step
             raise Problem(409, 'NOT_ALLOWED', f"The {own['link']['name']} film is recorded as the film of this run. To change it, reopen the step (`vw revise --stage language`), then `vw language status`.")
         out = fn(language, run, session, lines, own)
@@ -2829,7 +2836,7 @@ def languages_start(run_id: UUID, body: LanguageStart, user=User, conn=DB):
         provider = elevenlabs.ElevenLabs()
         entry = language.start(session, lines, own, _language_said(language, body.language, own), body.voice, provider, lambda v: voices.ensure_on_account(conn, provider, v)[0], user, body.text)
         if body.sample:
-            language.queue_sample(conn, run, entry, language.sample_request(entry, body.sample, own['source_script']))
+            language.queue_sample(conn, run, entry, language.sample_request(entry, body.sample, own['source_script'], own.get('dictionaries')))
         return {**_language_view(language, entry, lines, own), 'sample_english': language.sample_lines(lines)}
     return _language_write(conn, user, run_id, body, fn)
 
