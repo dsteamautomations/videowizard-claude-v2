@@ -17,13 +17,13 @@ if [ "${1:-}" = "--server-only" ]; then SERVICES=vw2-server; fi
 
 cd "$(dirname "$0")/.."
 
-# gcloud needs Python 3.10+; this Mac has 3.9, so use the standalone CPython inside the SDK (also set in ~/.zprofile).
+# gcloud needs Python 3.10+: where an SDK in the home folder brings its own Python, use it (a computer whose own Python is older).
 if [ -z "${CLOUDSDK_PYTHON:-}" ] && [ -x "$HOME/google-cloud-sdk/platform/python3/bin/python3" ]; then
   export CLOUDSDK_PYTHON="$HOME/google-cloud-sdk/platform/python3/bin/python3"
 fi
 if command -v gcloud >/dev/null 2>&1; then GCLOUD=gcloud
 elif [ -x "$HOME/google-cloud-sdk/bin/gcloud" ]; then GCLOUD="$HOME/google-cloud-sdk/bin/gcloud"
-else echo "refusing: gcloud not found (install ~/google-cloud-sdk, see CLAUDE.md)" >&2; exit 1; fi
+else echo "refusing: gcloud not found on PATH (install the Google Cloud SDK, see CLAUDE.md)" >&2; exit 1; fi
 
 # 1. Refuse unless the working tree is clean and main is exactly what is pushed.
 if [ -n "$(git status --porcelain)" ]; then

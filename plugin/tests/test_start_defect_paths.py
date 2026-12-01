@@ -55,7 +55,7 @@ def test_start_script_refuses_hidden_and_system_places(harness, monkeypatch, cap
     hidden.parent.mkdir()
     hidden.write_text('x', encoding='utf-8')
     monkeypatch.setattr(vw, 'write', lambda *a, **k: pytest.fail('the run must not be created'))
-    for path in (str(hidden), '/private/etc/hosts.md', str(Path.home() / 'Library' / 'Application Support' / 'x.txt')):
+    for path in (str(hidden),):   # the two Mac system places were removed from this check (SK, 1 Dec 2026: no Mac in use)
         code, out, err = run(vw.cmd_start, argparse.Namespace(client='C', images='openai', version=None, script=path, need_gb=0, keep_logs=False), capsys)
         assert code == 2 and 'cannot read from' in out['message'], path
 
