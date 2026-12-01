@@ -1024,6 +1024,10 @@ def _validate_plan(document, source_gaps, fps=None, film_frames=None, frozen_lim
                                 if len(people) > PEOPLE_NEAR_MAX:   # design/207 (SK, 16 Nov 2026): told to the operator, not refused; the circling refusal that stood here is gone too
                                     warnings.append({'shot_id': shot.id, 'kind': 'people_many', 'message': f'shot {shot.id} has {len(people)} people; an AI video shot with more than {PEOPLE_NEAR_MAX} often needs a second take: '
                                                      'the operator is told; take people out of the shot if it does not need them'})
+                                if shot.subjects and all(s.behaviour == 'holds' and ekind.get(s.element_id) not in ('person', 'animal') for s in shot.subjects):
+                                    # correction 1 part D (VW-26, 1 Dec 2026): only ambient motion is left; the layout check always fails such a shot. A person who stays put is not warned
+                                    warnings.append({'shot_id': shot.id, 'kind': 'nothing_moves', 'message': f'shot {shot.id} is AI video and nothing in it acts (only the air, smoke or light moves): '
+                                                     'the layout cannot show it; make it a still moved in the edit, or give a thing an action.'})
                                 if shot.recipe == 'transfer_close':
                                     need(shot.size in CLOSE_SIZES, f'shot {shot.id}: a transfer (a pour, a pick-up, a hand-over) is its own close shot: give it the size MCU, CU or ECU.')
                                     down = [p.element_id for p in shot.props if p.end.where == 'set_down']
@@ -1527,7 +1531,7 @@ WARNING_TECHNICAL = ('activity_missing', 'ambient_missing', 'camera_reason_missi
                      'material_bare', 'compare_not_person', 'view_missing', 'look_wide', 'extra_repeated', 'animals_many', 'same_setup',
                      'cue_late', 'cue_twice',   # release 1 of 27 Nov 2026, phase 3 parts E and F: raised by the visuals stage (`cue_warnings`)
                      'people_alike', 'palette_missing',   # raised by the visuals stage: every pair of people whose descriptions read alike, before the reference round refuses them
-                     'camera_words', 'continues_apart', 'end_change_large',   # fix set M1, M2, M4 (19 Nov 2026): settled with the plan, not at the build
+                     'camera_words', 'camera_on_video', 'nothing_moves', 'continues_apart', 'end_change_large',   # fix set M1, M2, M4 (19 Nov 2026): settled with the plan, not at the build
                      'labels_missing')   # release 3, C4 (SK, 20 Nov 2026): a drawn shot that carries text and lists no labels, named at the plan
 
 

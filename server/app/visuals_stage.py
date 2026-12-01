@@ -1261,6 +1261,21 @@ def treatment_length_warnings(entry):
     return out
 
 
+def treatment_move_warnings(entry):
+    """Correction 1 (VW-26, 1 Dec 2026), part C: an AI-video line of the treatment whose picture asks the camera to move. An AI-video shot is made from a
+    layout whose camera is one fixed position; the plan check refuses the move later (visual_contract.video_move_problem), so it is said here first."""
+    out = []
+    for i, sh in enumerate([s for s in entry.get('shots') or [] if isinstance(s, dict)], 1):
+        if not (sh.get('route') == 'video' or 'video' in (sh.get('routes') or [])):
+            continue
+        move = camera_words({'camera': str(sh.get('picture') or '')})
+        if move:
+            out.append({'gap_id': entry['gap_id'], 'shot_id': str(sh.get('id') or f'shot {i}'), 'kind': 'camera_on_video',
+                        'message': f"shot {sh.get('id') or i} is AI video and its picture moves the camera (\"{move}\"): an AI-video shot's camera stands still; "
+                                   'make it a still moved in the edit, or keep the camera still'})
+    return out
+
+
 REASONS = (('fits_why', 'why the picture fits the words'), ('way_why', 'why it is made this way'))
 REASON_CHARS = 300
 
@@ -1620,7 +1635,7 @@ def treatment(store, user, run, outputs, document, quote, accept=(), send_back=(
             video_seconds += float(e['seconds']) if 'video' in routes_ else 0.0
         for r, x in parts:
             totals['seconds'][r] = round(totals['seconds'].get(r, 0.0) + float(x), 2)
-        warnings += graphics_runs(e) + treatment_length_warnings(e)   # design/126 TR1, TR3
+        warnings += graphics_runs(e) + treatment_length_warnings(e) + treatment_move_warnings(e)   # design/126 TR1, TR3; correction 1 part C
         unreasoned += reasons_missing(e)   # design/202
         a, b, c = still_and_moving(e, routes_)
         still_s, moving_s, unsplit_s = still_s + a, moving_s + b, unsplit_s + c

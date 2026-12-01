@@ -127,3 +127,67 @@ def test_the_plan_check_refuses_it_on_an_ai_video_shot_only():
 def test_the_field_no_longer_says_the_camera_has_one_move():
     src = inspect.getsource(VC)
     assert "the camera's one move, in words" not in src and 'empty or a no-move word (correction 1)' in src
+
+
+# ---------- part C: the treatment warns on an AI-video line whose picture moves the camera ----------
+
+def entry(*shots):
+    return {'gap_id': 'G1', 'shots': list(shots)}
+
+
+def test_a_video_line_of_the_treatment_whose_picture_moves_the_camera_is_warned():
+    out = VS.treatment_move_warnings(entry({'id': 'S1', 'route': 'video', 'picture': 'the camera tracks right, parallel to the walls'}))
+    assert out == [{'gap_id': 'G1', 'shot_id': 'S1', 'kind': 'camera_on_video',
+                    'message': "shot S1 is AI video and its picture moves the camera (\"tracks right\"): an AI-video shot's camera stands still; "
+                               'make it a still moved in the edit, or keep the camera still'}]
+
+
+def test_a_line_with_routes_is_read_and_a_line_with_no_id_is_numbered():
+    out = VS.treatment_move_warnings(entry({'route': 'still', 'picture': 'a wall'}, {'routes': ['still', 'video'], 'picture': 'slow dolly forward along the string line'}))
+    assert [(w['shot_id'], w['kind']) for w in out] == [('shot 2', 'camera_on_video')]
+
+
+@pytest.mark.parametrize('sh', [{'id': 'S1', 'route': 'still', 'picture': 'the camera tracks right'}, {'id': 'S1', 'route': 'drawn', 'picture': 'the camera pushes in'},
+                                {'id': 'S1', 'route': 'video', 'picture': 'the mason lays a brick; the camera is fixed'}, {'id': 'S1', 'route': 'video'}, 'not a row'])
+def test_a_still_line_a_still_camera_and_a_line_with_no_picture_are_quiet(sh):
+    assert VS.treatment_move_warnings(entry(sh)) == []
+
+
+def test_the_treatment_check_calls_it():
+    assert 'treatment_length_warnings(e) + treatment_move_warnings(e)' in inspect.getsource(VS)
+
+
+# ---------- part D: an AI-video shot where nothing a layout can show moves ----------
+
+def held(kind='object', behaviour='holds'):
+    """A plan whose first AI-video shot has one subject, E1 (a thing or a person), holding or acting."""
+    from test_visuals_pure import plan, shot as pshot
+    from test_visuals_stage_pure import STATE
+    one = {'element_id': 'E1', 'role': 'primary', 'screen_position': 'centre', 'start': STATE, 'end': STATE, 'behaviour': behaviour, 'hold_reason': 'it stands' if behaviour == 'holds' else ''}
+    d = plan([{**pshot('V1', 0, 250, 'video'), 'subjects': [one], 'fixed': ['L1']}, pshot('V2', 250, 500, 'video'), pshot('V3', 500, 750, 'video'), pshot('IM1', 750, 1000, 'image')])
+    d['elements'][0]['kind'] = kind
+    return d
+
+
+def test_a_video_shot_whose_only_subjects_hold_and_are_not_alive_is_warned():
+    from test_design112_s1s3s4_pure import check
+    hit = [w for w in check(held())[1] if w['kind'] == 'nothing_moves']
+    assert [w['shot_id'] for w in hit] == ['V1']   # V2 and V3 have no subject: nothing to judge, no warning
+    assert hit[0]['message'] == ('shot V1 is AI video and nothing in it acts (only the air, smoke or light moves): the layout cannot show it; '
+                                 'make it a still moved in the edit, or give a thing an action.')
+    assert 'nothing_moves' in VC.WARNING_TECHNICAL and 'camera_on_video' in VC.WARNING_TECHNICAL
+
+
+def test_the_rule_spares_a_person_or_an_animal_who_holds_and_a_thing_that_acts():
+    src = inspect.getsource(VC)
+    assert "if shot.subjects and all(s.behaviour == 'holds' and ekind.get(s.element_id) not in ('person', 'animal') for s in shot.subjects):" in src
+
+
+def test_the_step_e_plan_with_a_person_acting_and_an_animal_holding_is_not_warned():
+    from test_step_e_plan_pure import base, check
+    assert [w for w in check(base())[1] if w['kind'] == 'nothing_moves'] == []
+
+
+def test_an_animal_that_holds_is_not_warned():
+    from test_design112_s1s3s4_pure import check
+    assert [w for w in check(held('animal'))[1] if w['kind'] == 'nothing_moves'] == []
