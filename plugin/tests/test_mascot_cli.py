@@ -60,3 +60,21 @@ def test_the_list_shows_the_end_pose_picture_and_what_the_new_clip_waits_for(har
 def test_a_decision_on_a_moment_needs_the_operators_words(harness, sent, capsys):
     assert run(args(what='approve', item='M03'), capsys)[0] == 2 and sent == []
     assert run(args(what='approve', item='M03', quote='yes'), capsys)[0] == 0 and sent == [('/api/runs/run-1/mascot/decide', {'decision': 'approve', 'quote': 'yes', 'moment': 'M03'})]
+
+
+def test_a_clip_and_the_pictures_go_up_as_files_and_the_request_carries_only_their_keys(harness, sent, capsys, monkeypatch):
+    ws, _ = harness
+    clip = ws / 'welcome.mp4'
+    clip.write_bytes(b'x' * 6_000_000)   # a real clip is larger than a request may be
+    picture = ws / 'main.png'
+    picture.write_bytes(b'PNG')
+    ups = []
+    monkeypatch.setattr(vw, 'upload_file', lambda m, stage, path, sha, size: ups.append((stage, path.name, size)) or {'key': f'run-1/{stage}/{path.name}'})
+    monkeypatch.setattr(vw, '_mascot_library_shown', lambda m, out: [])
+    monkeypatch.setattr(vw, 'write', lambda path, body, wait=None: sent.append((path, body)) or {'mascot': 'Host', 'clips': []})
+    assert run(args(what='clip', item='add', name='welcome', best_for='welcoming', file=str(clip)), capsys)[0] == 0
+    assert run(args(what='add', name='Host', lock='a host in a blue coat', pictures=str(picture), quote='this is our mascot'), capsys)[0] == 0
+    assert ups == [('mascot-upload', 'welcome.mp4', 6_000_000), ('mascot-upload', 'main.png', 3)]
+    assert sent[0] == ('/api/runs/run-1/mascot/clip', {'name': 'welcome', 'best_for': 'welcoming', 'key': 'run-1/mascot-upload/welcome.mp4', 'quote': 'added from a file'})
+    assert sent[1][1]['pictures'] == [{'name': 'main.png', 'key': 'run-1/mascot-upload/main.png'}] and 'content_base64' not in json.dumps(sent)
+

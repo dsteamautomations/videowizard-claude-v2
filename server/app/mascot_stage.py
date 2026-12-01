@@ -188,6 +188,12 @@ def check(doc, film, lib, overlays=()):
     return {'problems': [], 'rows': rows}
 
 
+def _written(row):
+    """A moment as the list writes it: without the facts (they depend on the other moments), and for a new clip without the library clip the moment
+    took once that clip was made and approved (the list still says "new")."""
+    return {**row, 'facts': [], **({'clip': None} if row.get('new') else {})}
+
+
 def _fresh_row(rid, given, row):
     return {'id': rid, 'state': 'proposed', 'given': given, 'row': row, 'still': None, 'clip': None}
 
@@ -207,7 +213,7 @@ def propose(store, run, session, doc, film, lib, overlays=()):
     n = max([int(r['id'][1:]) for r in old] or [0])
     rows, new = [], []
     for given, row in zip(doc['moments'], out['rows']):
-        same = next((r for r in old if r['given'] == given and {**r['row'], 'facts': []} == {**row, 'facts': []}), None)
+        same = next((r for r in old if r['given'] == given and _written(r['row']) == _written(row)), None)
         if same:
             old.remove(same)
             same['row']['facts'] = row['facts']   # the facts depend on the other moments
@@ -216,6 +222,9 @@ def propose(store, run, session, doc, film, lib, overlays=()):
             n += 1
             rows.append(_fresh_row(f'M{n:02d}', given, row))
             new.append(rows[-1]['id'])
+    held = [r['id'] for r in old if N.busy(r)]   # the moments this list drops or changes
+    if held:
+        return {'problems': [f"{', '.join(held)}: its paid picture or video is being made; wait until it is back (`vw mascot show`), then send the list. Nothing was recorded"], 'to_draw': []}
     session.update(rows=rows, proposed=True)
     save_session(store, run, session)
     return {'problems': [], 'to_draw': new}
@@ -229,10 +238,17 @@ def decide(store, run, session, rid, what, film, lib, given=None, overlays=()):
     if what not in ('approve', 'remove', 'change'):
         return {'problems': [f'the decision {what!r} is not one of: approve, remove, change'], 'to_draw': []}
     draw = []
+    being_made = [f"{rid}: its paid picture or video is being made; wait until it is back (`vw mascot show`), then decide"]
+    if what == 'remove' and N.busy(r):
+        return {'problems': being_made, 'to_draw': []}
     if what == 'change':
         out = check({'moments': [given]}, film, lib, overlays)
         if out['problems']:
             return {'problems': [f"{rid}: {out['problems'][0].replace('moment 1: ', '', 1)}"], 'to_draw': []}
+        if N.busy(r) and out['rows'][0].get('new') != r['row'].get('new'):
+            return {'problems': being_made, 'to_draw': []}
+        if _written(out['rows'][0]) == _written(r['row']) and r['row'].get('clip'):   # written as before: the clip it took stays its own
+            out['rows'][0]['clip'] = r['row']['clip']
         if out['rows'][0].get('new') != r['row'].get('new'):
             r.pop('making', None)   # another new clip, or none: the end-pose picture and the video of the old one are not its own
         r.update(_fresh_row(rid, given, out['rows'][0]))

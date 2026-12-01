@@ -170,7 +170,7 @@ def test_the_character_sits_at_its_place_a_part_of_the_frame_high():
 def test_the_key_cuts_the_character_out_with_the_clips_own_green_at_the_films_frame_rate_and_size_without_sound():
     args = M.key_args('in.mp4', 'out.mov', '0x539E47', (0.05, 0.03), [700, 40, 420, 1000], PAGE, 'bottom left', 0.25)
     vf = args[args.index('-vf') + 1]
-    assert vf == 'crop=420:1000:700:40,chromakey=0x539E47:0.05:0.03,despill=type=green,scale=114:270,fps=50,format=yuva444p10le,pad=1920:1080:58:788:color=black@0'
+    assert vf == 'crop=420:1000:700:40,chromakey=0x539E47:0.05:0.03,despill=type=green,scale=114:270,fps=50,tpad=stop_mode=clone:stop_duration=1,format=yuva444p10le,pad=1920:1080:58:788:color=black@0'
     assert '-an' in args and args[args.index('-profile:v') + 1] == '4444' and args[-1] == 'out.mov'
 
 

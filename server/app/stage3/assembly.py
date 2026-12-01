@@ -446,6 +446,7 @@ def current(store, session):
 
 
 def render(conn, store, user, run):
+    settled(store, run)
     session = session_of(store, run)
     assembly, entry = current(store, session)
     _refresh(conn, session)   # handover H4: the job row says whether the film is already there
@@ -523,8 +524,21 @@ def status(conn, store, run):
             'render_rate_fps': float(last['rate']) if last and last['rate'] else None}
 
 
+def settled(store, run):
+    """Set 1 of 1 Dec 2026: the film is not made, reviewed or recorded while a text overlay or a mascot moment still waits for the operator. (Until
+    then only the editor's package waited; a moment changed after the package could be left out of the recorded film.)"""
+    from .. import mascot, mascot_stage, overlay_stage
+    points = overlay_stage.open_points(overlay_stage.session_of(store, run))
+    if points:
+        raise Problem(409, 'NOT_ALLOWED', f"The film waits for the text overlays: {'; '.join(points)}.")
+    points = mascot_stage.open_points(mascot_stage.session_of(store, run), mascot.library(store, run.get('client_id')))
+    if points:
+        raise Problem(409, 'NOT_ALLOWED', f"The film waits for the mascot: {'; '.join(points)}.")
+
+
 def _with_overlays(store, run, film):
     """Ticket 75: a proof film rendered before the text overlays were approved or changed is not the film to review or record."""
+    settled(store, run)
     if (film.get('overlays') or '') != overlay_marks(store, run)[1]:
         raise Problem(409, 'NOT_ALLOWED', 'The text overlays changed after this proof film was rendered: `vw assembly render` makes it again with them, then the operator watches and listens.')
 

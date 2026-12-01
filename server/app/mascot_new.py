@@ -122,7 +122,20 @@ def _job(jobs, jid):
     return next((j for j in jobs if str(j['id']) == str(jid)), None)
 
 
-def collect_poses(session, jobs):
+def _stopped(j, now, minutes):
+    """A job still marked as running long after any worker would have finished it: the worker stopped. Nothing takes such a job up again, so the
+    moment would wait for ever; it is failed in words and the operator may ask again."""
+    at = j.get('updated_at')
+    return bool(now and at and j['status'] == 'running' and (now - at).total_seconds() > minutes * 60)
+
+
+def busy(r):
+    """A paid picture or video of this moment is on its way."""
+    m = r.get('making') or {}
+    return _busy(m.get('pose')) or _busy(m.get('video'))
+
+
+def collect_poses(session, jobs, now=None):
     """The picture worker's results taken into the record. True when anything changed."""
     changed = False
     for r in session.get('rows') or []:
@@ -131,10 +144,13 @@ def collect_poses(session, jobs):
         if j and j['status'] in ('ready', 'failed'):
             pose.update({'state': 'ready'} if j['status'] == 'ready' else {'state': 'failed', 'error': j.get('error') or 'the picture could not be made'})
             changed = True
+        elif j and _stopped(j, now, 15):
+            pose.update(state='failed', error='the worker stopped while the picture was being made; it may have been paid. Ask it again')
+            changed = True
     return changed
 
 
-def collect_videos(session, jobs, run, read, add):
+def collect_videos(session, jobs, run, read, add, now=None):
     """The take worker's results taken into the record: a finished video is added to the client's library (`add(name, best_for, bytes, source)`), where the
     clip checks may still refuse it (a ground that is not green, for one). True when anything changed."""
     changed = False
@@ -142,6 +158,10 @@ def collect_videos(session, jobs, run, read, add):
         m = r.get('making') or {}
         video = m.get('video') or {}
         j = _job(jobs, video.get('job')) if video.get('state') == 'asked' else None
+        if j and (j['status'] == 'submission_unknown' or _stopped(j, now, 30)):   # nothing takes such a job up again
+            video.update(state='failed', error="the provider's answer is not known (the worker stopped or the call was cut); the video may have been paid. It can be asked again, paid again")
+            changed = True
+            continue
         if not j or j['status'] not in ('ready', 'failed', 'cancelled', 'rejected'):
             continue
         changed = True
@@ -211,8 +231,8 @@ def process_pose(job, store, call=None):
     keep-then-store if that ever happens."""
     import base64
     from . import visual_workers as W
-    q = json.loads(store.get(job['request']['request_key']).decode('utf-8'))
     try:
+        q = json.loads(store.get(job['request']['request_key']).decode('utf-8'))
         files = [('image[]', (f'reference-{i}.png', store.get(p['key']), p['mime_type'])) for i, p in enumerate(q['parents'], 1)]
         r = (call or W._openai)('/images/edits', data={'model': q['model'], 'prompt': q['prompt'], 'size': q['size'], 'quality': q['quality']}, files=files)
         if r.status_code != 200:
@@ -221,7 +241,10 @@ def process_pose(job, store, call=None):
         png = base64.b64decode(body['data'][0]['b64_json'])
     except Exception as e:   # noqa: BLE001  whatever went wrong, the job ends in words and nothing is asked again by itself
         return 'failed', {}, f'The end-pose picture could not be made ({e.__class__.__name__}).', None, None
-    store.put(q['out_key'], png, 'image/png')
+    try:
+        store.put(q['out_key'], png, 'image/png')
+    except Exception as e:   # noqa: BLE001  made and paid, but not stored: said in words, never left as a job that runs for ever
+        return 'failed', {}, f'The end-pose picture was made but could not be stored ({e.__class__.__name__}); it was paid. Ask it again.', None, None
     usage = body.get('usage') or {}
     return ('ready', {'key': q['out_key'], 'sha256': hashlib.sha256(png).hexdigest(), 'bytes': len(png)}, None,
             {'model': q['model'], 'quality': q['quality'], 'size': q['size'], 'input_tokens': usage.get('input_tokens'), 'output_tokens': usage.get('output_tokens')}, None)
@@ -269,9 +292,11 @@ def sync(conn, store, run, session, lib):
     if not lib:
         return False, [], lib
     before = json.dumps(session, sort_keys=True, default=str)
-    jobs = conn.execute("select id, status, request, result, error from vw2_jobs where run_id=%s and stage='visuals' and (provider='mascot' or (provider='video' and request->>'mascot'='true'))",
+    jobs = conn.execute("select id, status, request, result, error, updated_at from vw2_jobs where run_id=%s and stage='visuals' and (provider='mascot' or (provider='video' and request->>'mascot'='true'))",
                         (run['id'],)).fetchall()
-    collect_poses(session, jobs)
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    collect_poses(session, jobs, now)
 
     def add(name, best_for, data, source):
         now = M.library(store, run['client_id'])
@@ -279,7 +304,7 @@ def sync(conn, store, run, session, lib):
             return   # added before this record was saved: not added twice
         with tempfile.TemporaryDirectory() as folder:   # ponytail: FFmpeg runs inside the request (a six-second clip, a few seconds), as for a clip added from a file
             M.add_clip(store, run['client_id'], name, best_for, data, folder, source=source)
-    if collect_videos(session, jobs, run, store.get, add):
+    if collect_videos(session, jobs, run, store.get, add, now):
         lib = M.library(store, run['client_id'])
     adopted = adopt(session, lib)
     return before != json.dumps(session, sort_keys=True, default=str), adopted, lib

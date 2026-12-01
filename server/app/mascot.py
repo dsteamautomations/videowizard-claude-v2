@@ -58,6 +58,15 @@ def _clip(lib, name):
     return found
 
 
+def uploaded(store, run, key):
+    """The bytes of a file the operator's tool uploaded for the mascot (a clip, a picture): only this run's own upload folder is read.
+    (Until Set 1 of 1 Dec 2026 the file travelled inside the request, which stops at 4 MB; a real clip is larger.)"""
+    key = str(key or '')
+    if not key.startswith(f"{run['id']}/mascot-upload/") or '..' in key:
+        raise Problem(422, 'MASCOT_UPLOAD', 'That is not a file uploaded for the mascot from this film.')
+    return store.get(key)
+
+
 def usable(lib):
     """The clips a film may be offered: approved by the operator and not marked never-use."""
     return [c for c in (lib or {}).get('clips', []) if c['status'] == 'approved' and not c.get('never_use')]
@@ -150,7 +159,7 @@ def key_args(src, out, green, tolerance, box, page, place, height):
     """FFmpeg's arguments for the transparent clip of a film: the character cut out of its green, at its place and size on a clear frame of the film's size,
     at the film's frame rate (the length stays), no sound. The same clip format as a text overlay, so the film and the package carry it the same way."""
     x, y, w, h = spot(box, page, place, height)
-    return ['-i', str(src), '-vf', f"crop={box[2]}:{box[3]}:{box[0]}:{box[1]},{key_filter(green, tolerance)},scale={w}:{h},fps={page['fps']},format=yuva444p10le,"
+    return ['-i', str(src), '-vf', f"crop={box[2]}:{box[3]}:{box[0]}:{box[1]},{key_filter(green, tolerance)},scale={w}:{h},fps={page['fps']},tpad=stop_mode=clone:stop_duration=1,format=yuva444p10le,"
             f"pad={page['width']}:{page['height']}:{x}:{y}:color=black@0", '-an', '-c:v', 'prores_ks', '-profile:v', '4444', str(out)]
 
 

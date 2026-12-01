@@ -4365,6 +4365,10 @@ def cmd_mascot(a):
             emit({'action': 'refused', 'message': "Ask the operator, then pass their own words with --quote."}, 2)
         return a.quote
 
+    def sent(path):   # a clip or a picture goes up as a file, the way camera files do (a request stops at 4 MB)
+        data = path.read_bytes()
+        return upload_file(m, 'mascot-upload', path, hashlib.sha256(data).hexdigest(), len(data))['key']
+
     def library(out, say):
         files = _mascot_library_shown(m, out)
         waiting = [c['name'] for c in out.get('clips') or [] if c.get('status') == 'pending']
@@ -4382,7 +4386,7 @@ def cmd_mascot(a):
         files = [Path(x.strip()) for x in (a.pictures or '').split(',') if x.strip()]
         if not (a.name and a.lock and files) or any(not f.exists() for f in files):
             emit({'action': 'refused', 'message': 'Give the name, the description and the picture files: `vw mascot add --name "<name>" --lock "<description>" --pictures <main.png>[,<more.png>]`.'}, 2)
-        out = write(base + '/library', {'name': a.name, 'lock': a.lock, 'quote': quoted(), 'pictures': [{'name': f.name, 'content_base64': _b64.b64encode(f.read_bytes()).decode('ascii')} for f in files]})
+        out = write(base + '/library', {'name': a.name, 'lock': a.lock, 'quote': quoted(), 'pictures': [{'name': f.name, 'key': sent(f)} for f in files]})
         emit(out, 0, f"Recorded: this client's mascot is {out['mascot']}. Add its clips, one at a time: `vw mascot clip add --name \"<clip>\" --best-for \"<what it suits>\" --file <clip.mp4>` "
              '(six seconds, 16:9, the character on a plain green ground).')
     if a.what == 'clip':
@@ -4390,7 +4394,7 @@ def cmd_mascot(a):
             f = Path(a.file) if a.file else None
             if not (a.name and a.best_for and f and f.exists()):
                 emit({'action': 'refused', 'message': 'Give the clip\'s name, what it is best for, and the file: `vw mascot clip add --name "<clip>" --best-for "<what it suits>" --file <clip.mp4>`.'}, 2)
-            out = write(base + '/clip', {'name': a.name, 'best_for': a.best_for, 'content_base64': _b64.b64encode(f.read_bytes()).decode('ascii'), 'quote': a.quote or 'added from a file'}, wait=300)
+            out = write(base + '/clip', {'name': a.name, 'best_for': a.best_for, 'key': sent(f), 'quote': a.quote or 'added from a file'}, wait=300)
             return library(out, f"The clip {a.name} is added and waits for the operator.")
         if a.item not in ('approve', 'reject', 'never-use') or not a.name:
             emit({'action': 'refused', 'message': 'One of: `vw mascot clip add|approve|reject|never-use --name "<clip>"`.'}, 2)

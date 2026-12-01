@@ -2440,14 +2440,14 @@ class OverlayStart(Write):
 class MascotAdd(Write):
     name: str = Field(min_length=1, max_length=120)
     lock: str = Field(min_length=1, max_length=2000)      # the character's fixed description
-    pictures: list[dict]                                   # [{'name', 'content_base64'}], the main reference picture first
+    pictures: list[dict]                                   # [{'name', 'key'}], the main reference picture first; each uploaded by the tool (`mascot.uploaded`)
     quote: str = Field(min_length=1, max_length=2000)
 
 
 class MascotClip(Write):
     name: str = Field(min_length=1, max_length=120)
     best_for: str = ''
-    content_base64: str | None = None                      # add: the six-second clip on green
+    key: str | None = None                                 # add: the six-second clip on green, uploaded by the tool (`mascot.uploaded`)
     decision: str | None = None                            # approve, reject, never-use
     quote: str = Field(min_length=1, max_length=2000)
 
@@ -2505,7 +2505,7 @@ def mascot_add(run_id: UUID, body: MascotAdd, user=User, conn=DB):
 
     def fn(run):
         kinds = {'png': 'image/png', 'jpg': 'image/jpeg', 'jpeg': 'image/jpeg'}
-        pictures = [(str(p.get('name') or ''), b64.b64decode(p.get('content_base64') or ''), kinds.get(str(p.get('name') or '').rsplit('.', 1)[-1].lower())) for p in body.pictures]
+        pictures = [(str(p.get('name') or ''), mascot.uploaded(storage(), run, p.get('key')), kinds.get(str(p.get('name') or '').rsplit('.', 1)[-1].lower())) for p in body.pictures]
         mascot.add_mascot(storage(), run['client_id'], body.name, body.lock, pictures)
         return _mascot_library(storage(), run)
     return _mascot_write(conn, user, run_id, body, fn)
@@ -2520,9 +2520,9 @@ def mascot_clip(run_id: UUID, body: MascotClip, user=User, conn=DB):
 
     def fn(run):
         store = storage()
-        if body.content_base64:
+        if body.key:
             with tempfile.TemporaryDirectory() as folder:   # ponytail: FFmpeg runs inside the request (a six-second clip, a few seconds); a worker job if clips ever get long
-                mascot.add_clip(store, run['client_id'], body.name, body.best_for, b64.b64decode(body.content_base64), folder)
+                mascot.add_clip(store, run['client_id'], body.name, body.best_for, mascot.uploaded(store, run, body.key), folder)
         elif body.decision in ('approve', 'reject'):
             mascot.decide_clip(store, run['client_id'], body.name, body.decision == 'approve', body.quote)
         elif body.decision == 'never-use':
