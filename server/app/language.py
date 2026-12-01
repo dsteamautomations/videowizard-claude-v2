@@ -101,6 +101,61 @@ def need_finished(outputs):
         raise Problem(409, 'NOT_ALLOWED', 'A language is added to a finished film: the proof film of this film is not approved and recorded yet (`vw assembly record`).')
 
 
+# ---------- the language version as a run of its own (SK, 1 Dec 2026) ----------
+
+PROCEDURE = 'language'   # the procedure version of a language run (`procedures/language.json`): its stages are language, then delivery
+KEEPS_FROM = '0.133.0'   # the first server version whose close keeps the records a conversion reads (`delivery.conversion_keys`)
+
+
+def source_of(run):
+    """{run_id, code, language, name} when this run is the language version of another film; None for a film."""
+    return ((run or {}).get('film') or {}).get('language_of')
+
+
+def convertible(source, outputs, store):
+    """Refused with the reason when this film cannot be converted; else its base film (`base_of`). Only reads."""
+    code = source['code']
+    if source_of(source) or source.get('procedure_version') == PROCEDURE:
+        of = (source_of(source) or {}).get('code')
+        raise Problem(409, 'NOT_ALLOWED', f"{code} is not a film that can be converted: it is itself a language version{f' of {of}' if of else ''}. Convert the source film{f' {of}' if of else ''}.")
+    if not finished(outputs):
+        raise Problem(409, 'NOT_ALLOWED', f'{code} cannot be converted yet: its proof film is not approved and recorded (`vw assembly record` on {code}).')
+    base = base_of(store, source, outputs)
+    if not base['open'] and source.get('status') == 'closed':
+        raise Problem(409, 'NOT_ALLOWED', f'{code} cannot be converted: its working files were removed when it was closed. Films closed from server version {KEEPS_FROM} on can be converted.')
+    if not base['open']:
+        raise Problem(409, 'SOURCE_FILE_MISSING', f"{code} cannot be converted now: a stored file of it is missing ({base['plan_key'] if base['film'] else 'assembly.mp4'}). Tell the builder (`vw defect`).")
+    return base
+
+
+def convert(conn, store, user, code, said, again=False, outputs_of=None, stages=None):
+    """The entry "convert an existing film to another language": a new run with its own code, linked to the source film. Nothing is copied and
+    nothing is written on the source. `outputs_of(run id)` and `stages(version)` default to the database's."""
+    from psycopg.types.json import Json
+    from . import core
+    lang = language_of(said)
+    code = _flat(code).upper()
+    source = conn.execute('select * from vw2_runs where code = %s', (code,)).fetchone()
+    if not source:
+        raise Problem(404, 'NOT_FOUND', f'{code} is not a film that can be converted: no film has this code.')
+    conn.execute('select pg_advisory_xact_lock(hashtextextended(%s, 0))', ('run:' + str(source['id']),))   # two operators converting the same film at once: the second waits, then sees the first's run
+    convertible(source, (outputs_of or (lambda r: core.current_outputs(conn, r)))(source['id']), store)
+    if (stages or core.stage_table)(PROCEDURE) is None:
+        raise Problem(404, 'VERSION_UNKNOWN', 'The language procedure is not published on this server.')
+    made = conn.execute("select code, status from vw2_runs where film->'language_of'->>'run_id' = %s and film->'language_of'->>'language' = %s order by created_at",
+                        (str(source['id']), lang['code'])).fetchall()
+    live = next((m for m in made if m['status'] != 'closed'), None)
+    if live:
+        raise Problem(409, 'LANGUAGE_RUN_EXISTS', f"A {lang['name']} version of {code} is already being made: {live['code']}. Go on with that one (`/vw:vw what is next for {live['code']}`).", run=live['code'])
+    if made and not again:
+        raise Problem(409, 'LANGUAGE_AGAIN', f"{code} already has a {lang['name']} version: {', '.join(m['code'] for m in made)}. Ask the operator whether a second one is wanted; "
+                                             'on their yes send the same again with `--again`.', codes=[m['code'] for m in made])
+    link = {'language_of': {'run_id': str(source['id']), 'code': code, 'language': lang['code'], 'name': lang['name']}}
+    return conn.execute('insert into vw2_runs(title, client, client_id, owner_id, owner_name, procedure_version, image_provider, drawn_route, film) values (%s,%s,%s,%s,%s,%s,%s,%s,%s) returning *',
+                        (f"{source['title'] or code} ({lang['name']})", source['client'], source['client_id'], user['id'], user['name'], PROCEDURE, source['image_provider'], source['drawn_route'],
+                         Json(link))).fetchone()
+
+
 def start(session, items_, own, said, voice, provider, voice_of, user, text=None):
     """The language started with its on-screen text choice and its voice; started again, it continues where it stood. `own`: the film's own voice;
     `voice`: 'own', a voice id, or None (asked); `text`: 'same', 'language' or None (asked); `voice_of(id)`: the voice as the provider has it.

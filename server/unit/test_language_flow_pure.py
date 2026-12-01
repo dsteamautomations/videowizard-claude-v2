@@ -48,3 +48,136 @@ def test_a_close_of_a_film_with_no_first_cut_or_no_film_still_works():
     store = closing_store(['run-1/visuals/session.json', 'run-1/x.bin'])
     out = delivery.retention(Deleting(), store, {'id': 'run-1'}, [])
     assert store.exists('run-1/visuals/session.json') and not store.exists('run-1/x.bin') and out['deleted'] == 1
+
+
+# ---------- A2: the new run, linked to its source ----------
+
+from app import language as L   # noqa: E402
+
+SOURCE = {'id': 'run-1', 'code': 'VW-25', 'title': 'The brick kiln', 'client': 'Acme', 'client_id': 'c1', 'status': 'open', 'procedure_version': '3',
+          'image_provider': 'gemini', 'drawn_route': 'motion', 'film': {'font': {'value': 'Inter'}}}
+FILM = {'name': 'assembly.mp4', 'key': 'run-1/stage3/a.mp4', 'sha256': 'f' * 64, 'bytes': 9}
+DONE = [{'stage': 'assembly', 'unit': None, 'summary': {'version': 2}, 'files': [FILM]}]
+PLAN_KEY = 'run-1/stage3/render-assembly-v2.json'
+
+
+class Runs:
+    """The runs table, faked: the source by its code, the language runs made from it, the insert of a new run."""
+    def __init__(self, source=SOURCE, made=()):
+        self.source, self.made, self.locks, self.inserted = source, list(made), [], None
+
+    def execute(self, sql, params=()):
+        class R:
+            def __init__(s, rows):
+                s.rows = rows
+
+            def fetchone(s):
+                return s.rows[0] if s.rows else None
+
+            def fetchall(s):
+                return s.rows
+        if 'pg_advisory_xact_lock' in sql:
+            self.locks.append(params[0])
+            return R([])
+        if sql.startswith('insert into vw2_runs'):
+            cols = [c.strip() for c in sql[sql.index('(') + 1:sql.index(')')].split(',')]
+            self.inserted = {**dict(zip(cols, params)), 'id': 'run-2', 'code': 'VW-31', 'status': 'open'}
+            self.inserted['film'] = self.inserted['film'].obj   # psycopg's Json wrapper
+            return R([self.inserted])
+        if "language_of" in sql:
+            return R([m for m in self.made if m['language'] == params[1]])
+        if 'where code' in sql:
+            return R([self.source] if self.source and params[0] == self.source['code'] else [])
+        raise AssertionError(sql)
+
+
+def convert(conn, store=None, code='VW-25', said='Tamil', again=False, outputs=DONE, monkeypatch=None):
+    if store is None:
+        store = Store()
+        store.put(PLAN_KEY, b'{}')
+    return L.convert(conn, store, USER, code, said, again, outputs_of=lambda run_id: outputs, stages=lambda v: [{'name': 'language'}, {'name': 'delivery'}])
+
+
+def refused(**kw):
+    with pytest.raises(Problem) as e:
+        convert(**kw)
+    return e.value
+
+
+def test_a_conversion_makes_a_new_run_linked_to_its_source_and_writes_nothing_on_the_source():
+    conn, store = Runs(), Store()
+    store.put(PLAN_KEY, b'{}')
+    before = dict(store.f)
+    run = convert(conn, store, code='vw-25', said='ta')
+    assert run['code'] == 'VW-31' and run['procedure_version'] == L.PROCEDURE and run['title'] == 'The brick kiln (Tamil)'
+    assert run['film'] == {'language_of': {'run_id': 'run-1', 'code': 'VW-25', 'language': 'ta', 'name': 'Tamil'}} and L.source_of(run)['code'] == 'VW-25'
+    assert (run['client'], run['client_id'], run['image_provider'], run['drawn_route'], run['owner_id']) == ('Acme', 'c1', 'gemini', 'motion', USER['id'])
+    assert conn.locks == ['run:run-1'] and store.f == before   # two operators at once wait on the source; nothing is copied at the start
+    assert L.source_of(SOURCE) is None and L.source_of({'film': None}) is None
+
+
+def test_a_code_that_is_no_film_or_is_itself_a_language_version_is_refused():
+    e = refused(conn=Runs(), code='VW-99')
+    assert e.code == 'NOT_FOUND' and 'VW-99 is not a film that can be converted' in e.message
+    lang = {**SOURCE, 'code': 'VW-31', 'procedure_version': L.PROCEDURE, 'film': {'language_of': {'run_id': 'run-1', 'code': 'VW-25', 'language': 'ta', 'name': 'Tamil'}}}
+    e = refused(conn=Runs(lang), code='VW-31')
+    assert 'VW-31 is not a film that can be converted' in e.message and 'VW-25' in e.message
+
+
+def test_a_source_that_is_not_approved_yet_is_refused_with_what_is_missing():
+    e = refused(conn=Runs(), outputs=[{'stage': 'visuals', 'unit': 'G1', 'summary': {}, 'files': []}])
+    assert e.code == 'NOT_ALLOWED' and 'VW-25' in e.message and 'vw assembly record' in e.message
+
+
+def test_a_source_closed_before_this_release_is_refused_and_a_missing_file_of_an_open_one_is_named():
+    e = refused(conn=Runs({**SOURCE, 'status': 'closed'}), store=Store())
+    assert 'removed when it was closed' in e.message and L.KEEPS_FROM in e.message
+    e = refused(conn=Runs(), store=Store())
+    assert PLAN_KEY in e.message and 'removed when it was closed' not in e.message
+    closed = Store()
+    closed.put(PLAN_KEY, b'{}')
+    assert convert(Runs({**SOURCE, 'status': 'closed'}), closed)['code'] == 'VW-31'   # a film closed under the new keep-list is converted
+
+
+def test_a_language_the_application_cannot_make_is_refused_before_anything_is_read():
+    conn = Runs()
+    assert refused(conn=conn, said='Urdu').code == 'LANGUAGE' and refused(conn=conn, said='Klingon').code == 'LANGUAGE' and conn.locks == []
+
+
+def test_the_same_language_twice_names_the_open_run_and_asks_before_a_second_after_a_close():
+    e = refused(conn=Runs(made=[{'code': 'VW-31', 'status': 'open', 'language': 'ta'}]))
+    assert e.code == 'LANGUAGE_RUN_EXISTS' and 'VW-31' in e.message and e.extra['run'] == 'VW-31'
+    assert convert(Runs(made=[{'code': 'VW-31', 'status': 'open', 'language': 'ta'}]), said='Hindi')['title'] == 'The brick kiln (Hindi)'   # another language is another run
+    e = refused(conn=Runs(made=[{'code': 'VW-31', 'status': 'closed', 'language': 'ta'}]))
+    assert e.code == 'LANGUAGE_AGAIN' and 'VW-31' in e.message and '--again' in e.message
+    assert convert(Runs(made=[{'code': 'VW-31', 'status': 'closed', 'language': 'ta'}]), again=True)['code'] == 'VW-31'
+
+
+def test_a_server_without_the_language_procedure_refuses():
+    store = Store()
+    store.put(PLAN_KEY, b'{}')
+    with pytest.raises(Problem) as e:
+        L.convert(Runs(), store, USER, 'VW-25', 'Tamil', False, outputs_of=lambda r: DONE, stages=lambda v: None)
+    assert e.value.code == 'VERSION_UNKNOWN'
+
+
+def test_a_film_names_its_language_versions_and_a_version_names_its_source_where_films_are_listed():
+    from app import core
+    rows = [{'id': 'run-2', 'code': 'VW-31', 'status': 'open', 'language_of': {'run_id': 'run-1', 'code': 'VW-25', 'language': 'ta', 'name': 'Tamil'}},
+            {'id': 'run-1', 'code': 'VW-25', 'status': 'closed', 'language_of': None}]
+    out = core.with_languages(rows)
+    assert out[1]['languages'] == [{'code': 'VW-31', 'language': 'Tamil', 'status': 'open'}] and out[0]['languages'] == [] and out[0]['language_of']['code'] == 'VW-25'
+
+
+def test_the_entry_is_a_route_with_a_receipt():
+    import uuid
+    from app import core, main
+    seen = {}
+
+    def convert(conn, store, user, code, said, again):
+        seen.update(code=code, said=said, again=again)
+        return {'code': 'VW-31'}
+    from unittest import mock
+    with mock.patch.object(L, 'convert', convert), mock.patch.object(core, 'with_receipt', lambda c, u, b, fn: fn()), mock.patch.object(main, 'storage', lambda: None):
+        r = main.convert_run(main.Conversion(request_id=uuid.uuid4(), source='VW-25', language='Tamil'), user=USER, conn=None)
+    assert r.status_code == 201 and json.loads(r.body) == {'code': 'VW-31'} and seen == {'code': 'VW-25', 'said': 'Tamil', 'again': False}

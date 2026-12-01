@@ -272,8 +272,23 @@ def defect_open(d, shots=()):
 
 
 def list_runs(conn, user):
-    sql = 'select id, code, title, client, owner_id, owner_name, procedure_version, image_provider, drawn_route, status, created_at, closed_at from vw2_runs'   # design/192: `vw last`
-    return conn.execute(sql + ' order by created_at desc limit 200').fetchall()   # SK, 23 Nov 2026: every member sees every film; `vw last` picks the member's own by owner_id
+    sql = "select id, code, title, client, owner_id, owner_name, procedure_version, image_provider, drawn_route, status, created_at, closed_at, film->'language_of' as language_of from vw2_runs"   # design/192: `vw last`
+    return with_languages(conn.execute(sql + ' order by created_at desc limit 200').fetchall())   # SK, 23 Nov 2026: every member sees every film; `vw last` picks the member's own by owner_id
+
+
+def with_languages(rows):
+    """SK, 1 Dec 2026: a film names its language versions and a language version names its source (`language_of`), wherever films are listed."""
+    made = {}
+    for r in rows:
+        of = r.get('language_of')
+        if of:
+            made.setdefault(of['run_id'], []).append({'code': r['code'], 'language': of['name'], 'status': r.get('status')})
+    return [{**r, 'languages': made.get(str(r['id'])) or []} for r in rows]   # ponytail: read from the 200 newest runs listed; a version older than that is named on the film's own view (`languages_of`)
+
+
+def languages_of(conn, run_id):
+    rows = conn.execute("select code, status, film->'language_of'->>'name' as language from vw2_runs where film->'language_of'->>'run_id' = %s order by created_at", (str(run_id),)).fetchall()
+    return [{'code': r['code'], 'language': r['language'], 'status': r['status']} for r in rows]
 
 
 def current_outputs(conn, run_id):

@@ -800,6 +800,20 @@ def create_run(body: NewRun, user=User, conn=DB):
     return Response(resp, status_code=status)
 
 
+class Conversion(Write):
+    source: str = Field(min_length=1, max_length=20)      # the code of the film to convert (VW-n)
+    language: str = Field(min_length=1, max_length=40)
+    again: bool = False                                   # the operator's yes to a second version in a language the film already has
+
+
+@app.post('/api/runs/convert', status_code=201)
+def convert_run(body: Conversion, user=User, conn=DB):
+    """SK, 1 Dec 2026: "convert an existing film to another language". A new run linked to the source film; the source is only read."""
+    from . import language
+    status, resp = core.with_receipt(conn, user, body_dict(body), lambda: (201, dict(language.convert(conn, storage(), user, body.source, body.language, body.again))))
+    return Response(resp, status_code=status)
+
+
 @app.get('/api/clients')
 def clients(search: str = '', user=User):
     term = search.strip().lower()
@@ -815,7 +829,7 @@ def list_runs(user=User, conn=DB):
 def get_run(run_id: UUID, user=User, conn=DB):
     run = core.load_run(conn, user, run_id)
     outputs, attempts = core.current_outputs(conn, run_id), core.attempts_for(conn, run_id)
-    return Response({**run, 'outputs': outputs, 'attempts': list(attempts.values()),
+    return Response({**run, 'outputs': outputs, 'attempts': list(attempts.values()), 'languages': core.languages_of(conn, run_id),   # SK, 1 Dec 2026: the film's language versions; a language version's source is in its `film.language_of`
                      'next': core.compute_next(run, core.stage_table(run['procedure_version']), outputs, attempts)})   # from the rows in hand (design/37 2.9)
 
 
