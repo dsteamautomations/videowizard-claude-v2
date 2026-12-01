@@ -134,3 +134,44 @@ Local branch `fixes-27-nov`, commit `f17190e`. Nothing pushed, nothing deployed.
 - B-F3: the 15 and 30 minute waits are my figures, not measured. A video marked failed this way may still have been made at the provider; it is not looked for.
 - B-F5: the same gate now holds the text overlays; no film was in that state to try it on.
 - Set 2 (the requirements not met) and Set 3 (the smaller faults) are untouched.
+
+---
+
+## Set 2: fixed (1 Dec 2026, on SK's "Yes, fix Set 2")
+
+Local branch `fixes-27-nov`, commit `daa17c4` (the mascot's part `0c5858f`, the languages session's part `4fa9d6c`, merged by the builder thread). Nothing pushed, nothing deployed. Older ways: design/35 rows 475 to 478 and 480 to 485 (479 is not used).
+
+| Requirement not met | Fix | Row |
+|---|---|---|
+| A3 each film names the other wherever listed | One sentence links a film and its language versions in every `next` answer, in `vw last`, on the runs page and the run page; a version older than the 200 newest runs is still named | 475 |
+| Source changed after the conversion started | A new proof film of the source is said as "out of date" in the status and the next line, with the offer to make the language film again (nothing paid); the sign-off checks again and refuses | 476 |
+| The package records the source film's fingerprint | The language package's manifest holds it; the sign-off compares it and refuses a mismatch | 477 |
+| A7 the source is never changed | The conversion has its own lock; the sign-off of a language run writes no file record of the source | 478 |
+| B3 / B7 a client without a mascot is asked | The operator of every client is asked once; the package and the film wait for the answer; "none" leaves the film untouched | 480 |
+| Decision 6.4 own cost line; the clip waits at the limit | The spend names the mascot's pictures, seconds and rupees; a picture or video over the limit waits with its words and is sent when the owner raises the limit | 481 |
+| Two films add clips at once | Every write of a client's library takes that client's lock first | 482 |
+| B12 the drawn-graphic fact; facts after a change | What a shot is comes from the visuals record, not from a note; the facts of every moment are told again after a change or a removal | 483 |
+| The cut is changed after the mascot | A moment tied to a word moves with it, loses its picture and film clip, and waits for the operator again; a moment the film can no longer hold is shown again once with that fact | 484 |
+| B18 the moving clip before approval | The waiting clip is downloaded and played beside the mascot's picture; only a file of the film's own client is served | 485 |
+
+**My own review round found two faults in the Set 2 code, both fixed with a test:** a first request over the cost limit failed on a moment that had no making record yet; a moment whose word was gone after the cut changed stayed silent with its old frames.
+
+**Tests (run by the builder's scripts on this PC, on the merged `daa17c4`):**
+- `plugin/tests`: 782 passed, 0 failed. `plugin/scripts/vw.py` passes the Python 3.9 grammar check.
+- `server/unit`: 4565 passed, 9 skipped, 2 failed: the same two older failures (`test_design221_p4_pure`, `test_review_page_browser`), which fail on the code before this release too.
+- `server/tests` (database): not run.
+- Eight older test files of films without a mascot were changed: their test film now answers the mascot question "none", as a real operator must.
+
+**Not covered by Set 2:**
+- Nothing was run for real: no database, no provider, no film, no browser, no Resolve. The library lock is a database lock and was tested only as "the lock is asked for first".
+- A film already in progress on the live server will be asked the mascot question once before its package or its film; this is the approved behaviour, said here so it is no surprise.
+- A language package built before this change must be built again before its sign-off.
+- The moved-moment check runs at every showing of the mascot step and before the early package; a moment that moves after the package is caught by the film gate only when the operator next opens the step.
+- The waiting clip: the uploaded copy stays in the library folder if it is rejected.
+- Languages: the pages were not opened in a browser; the plugin's `vw delivery check` does not compare the fingerprint (the server's sign-off does); the out-of-date words say "the source film", not its code.
+
+**Still open from the review (Set 3, the smaller faults, and items of the approved list still met only in part):**
+- B13: the still does not draw a text overlay at the same corner (said in words only); a failed still is not asked again.
+- The green tolerance is stored per mascot but nothing can change it.
+- A2: the on-screen text is not asked at conversion (sent as "same", per decision 6.1).
+- Smaller faults: a never-use mark from another film refuses this film's list whole; a mascot change is reported as "The text overlays changed"; the chat's working list calls a mascot job a take; a mascot video job can be reviewed as a take by its id; a failing film clip queues one more job at each showing; a damaged library file gives a raw error; the plugin's relink check reads timecode without drop-frame (ticket 79, plugin side); a library clip from a third film is fetched again; a closed language run still names its open source's files; the command file `plugin/commands/vw.md` has no mascot entry.
