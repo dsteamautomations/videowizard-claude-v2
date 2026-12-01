@@ -191,3 +191,29 @@ def test_the_step_e_plan_with_a_person_acting_and_an_animal_holding_is_not_warne
 def test_an_animal_that_holds_is_not_warned():
     from test_design112_s1s3s4_pure import check
     assert [w for w in check(held('animal'))[1] if w['kind'] == 'nothing_moves'] == []
+
+
+# ---------- part E: the limits are said where the treatment and the plan are written ----------
+
+def test_the_served_plan_and_treatment_say_what_an_ai_video_shot_can_be():
+    import json
+    import sys
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    d = json.loads((root / 'server' / 'procedures' / 'v3.json').read_text(encoding='utf-8'))
+    st = next(s for s in d['stages'] if s['name'] == 'visuals')
+    plan, treatment = (next(p for p in st['parts'] if p['name'] == n)['text'] for n in ('plan', 'treatment'))
+    assert plan.count('An AI-video shot is made from a box layout whose camera is one fixed position. So its `camera_move` stays empty') == 2   # once for each kind of film
+    assert plan.count('a shot whose only movement is smoke, water or cloth, is a still or a close shot.') == 2
+    assert plan.count("a slow push draws in (a still's `motion: push_in`); no angle has one fixed meaning;") == 2 and 'a slow push draws in; no angle' not in plan
+    assert treatment.count('AI video; else a still, with the reason. Write an AI-video line with a still camera and an action the layout can show') == 2
+    assert treatment.count('is a still moved in the edit; say so in the line.') == 2
+    retired = json.loads((root / 'server' / 'retired-sentences.json').read_text(encoding='utf-8'))['sentences']
+    assert 'a slow push draws in; no angle has one fixed meaning;' in retired
+    sys.path.insert(0, str(root / 'scripts'))
+    import corr1_wording
+    parts = json.loads(json.dumps(st['parts']))
+    corr1_wording.apply(st['prompt'], parts)
+    assert parts == st['parts']   # applying twice changes nothing
+    split = (root / 'scripts' / 'c1_split_v3.py').read_text(encoding='utf-8')
+    assert split.index('from rel27nov_wording import') < split.index('from corr1_wording import apply as corr1') < split.index('from shortshots_wording import')
