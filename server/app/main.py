@@ -2512,6 +2512,7 @@ class LanguageStart(Write):
     language: str = Field(min_length=1, max_length=40)
     voice: str | None = Field(default=None, max_length=100)    # 'own' (the film's own voice) or a voice id; none: the started language's voice, else asked
     sample: str | None = Field(default=None, max_length=4000)  # a few sentences in the language: spoken once (paid), to hear the voice and measure its speed
+    text: str | None = Field(default=None, max_length=20)      # the on-screen text: 'same' (as in the base film) or 'language' (made in the language)
 
 
 class LanguageWords(Write):
@@ -2525,6 +2526,10 @@ class LanguageApproval(Write):
     quote: str = Field(min_length=1, max_length=2000)
 
 
+class LanguageNamed(Write):
+    language: str = Field(min_length=1, max_length=40)
+
+
 def _language_film(conn, user, run_id):
     """Language versions (30 Nov 2026): the run under its lock, the record, the lines of the finished film as it is now and the film's own voice.
     The step is open from the recorded proof film on, also on a closed film; a sample the worker finished is taken into the record."""
@@ -2533,11 +2538,19 @@ def _language_film(conn, user, run_id):
     store = storage()
     session = language.session_of(store, run)
     before = json.dumps(session, sort_keys=True)
-    lines, own = language.film_now(store, run, core.current_outputs(conn, run['id']), session)
+    outputs = core.current_outputs(conn, run['id'])
+    lines, own = language.film_now(store, run, outputs, session)
+    own = {**own, 'base': language.base_of(store, run, outputs)}
     language.refresh(conn, store, run, session)
-    if json.dumps(session, sort_keys=True) != before:   # a sample's result, or a project read for the first time: kept whatever the call then does
+    for entry in session['languages'].values():
+        language.fitted(entry, language.lines_of(entry, lines))
+    if json.dumps(session, sort_keys=True) != before:   # a job's result, or a project read for the first time: kept whatever the call then does
         language.save_session(store, run, session)
     return language, run, store, session, lines, own
+
+
+def _language_view(language, entry, lines, own):
+    return language.view(entry, language.lines_of(entry, lines), own['base'])
 
 
 def _language_entry(language, session, said):
@@ -2562,7 +2575,7 @@ def _language_write(conn, user, run_id, body, fn):
 def languages_show(run_id: UUID, user=User, conn=DB):
     """Every language of the film: where it stands and its next step."""
     language, run, store, session, lines, own = _language_film(conn, user, run_id)
-    return Response({'languages': [language.view(e, lines) for e in session['languages'].values()], 'own_voice': own.get('name'), 'sample_english': language.sample_lines(lines)})
+    return Response({'languages': [_language_view(language, e, lines, own) for e in session['languages'].values()], 'own_voice': own.get('name'), 'sample_english': language.sample_lines(lines)})
 
 
 @app.get('/api/runs/{run_id}/languages/{said}/list')
@@ -2570,18 +2583,27 @@ def languages_list(run_id: UUID, said: str, user=User, conn=DB):
     """The list to translate: one line per item, in parts."""
     language, run, store, session, lines, own = _language_film(conn, user, run_id)
     entry = _language_entry(language, session, said)
+    lines = language.lines_of(entry, lines)
     language.need_speed(entry, lines)
-    return Response({**language.view(entry, lines), 'parts': language.listing(entry, lines)})
+    return Response({**language.view(entry, lines, own['base']), 'parts': language.listing(entry, lines)})
+
+
+@app.get('/api/runs/{run_id}/languages/{said}/package')
+def languages_package(run_id: UUID, said: str, user=User, conn=DB):
+    """The language's files for the editor, listed once the operator approved the language film."""
+    language, run, store, session, lines, own = _language_film(conn, user, run_id)
+    return Response(language.package_of(store, _language_entry(language, session, said)))
 
 
 @app.post('/api/runs/{run_id}/languages/start')
 def languages_start(run_id: UUID, body: LanguageStart, user=User, conn=DB):
     def fn(language, run, session, lines, own):
         provider = elevenlabs.ElevenLabs()
-        entry = language.start(session, lines, own, body.language, body.voice, provider, lambda v: voices.ensure_on_account(conn, provider, v)[0], user)
+        language.need_open(own['base'])
+        entry = language.start(session, lines, own, body.language, body.voice, provider, lambda v: voices.ensure_on_account(conn, provider, v)[0], user, body.text)
         if body.sample:
             language.queue_sample(conn, run, entry, language.sample_request(entry, body.sample, own['source_script']))
-        return {**language.view(entry, lines), 'sample_english': language.sample_lines(lines)}
+        return {**_language_view(language, entry, lines, own), 'sample_english': language.sample_lines(lines)}
     return _language_write(conn, user, run_id, body, fn)
 
 
@@ -2589,15 +2611,42 @@ def languages_start(run_id: UUID, body: LanguageStart, user=User, conn=DB):
 def languages_words(run_id: UUID, body: LanguageWords, user=User, conn=DB):
     def fn(language, run, session, lines, own):
         entry = _language_entry(language, session, body.language)
-        refused = language.put_words(entry, lines, body.lines, body.quote, user)['refused']   # the lines that were not taken, named with what stands
-        out = language.view(entry, lines)
+        refused = language.put_words(entry, language.lines_of(entry, lines), body.lines, body.quote, user)['refused']   # the lines that were not taken, named with what stands
+        out = _language_view(language, entry, lines, own)
         return {**out, 'refused': refused, 'problems': refused + out['problems']}
     return _language_write(conn, user, run_id, body, fn)
 
 
 @app.post('/api/runs/{run_id}/languages/approve')
 def languages_approve(run_id: UUID, body: LanguageApproval, user=User, conn=DB):
-    return _language_write(conn, user, run_id, body, lambda language, run, session, lines, own: language.approve(_language_entry(language, session, body.language), lines, body.quote, user))
+    def fn(language, run, session, lines, own):   # the operator's yes: to the words (approval 1), or, once the language film is ready, to the film (approval 2)
+        entry = _language_entry(language, session, body.language)
+        mine = language.lines_of(entry, lines)
+        if language.film_waits(entry, mine, own['base']):
+            language.approve_film(conn, storage(), run, entry, mine, body.quote, user)
+        else:
+            language.approve(entry, mine, body.quote, user)
+        return _language_view(language, entry, lines, own)
+    return _language_write(conn, user, run_id, body, fn)
+
+
+@app.post('/api/runs/{run_id}/languages/make')
+def languages_make(run_id: UUID, body: LanguageNamed, user=User, conn=DB):
+    """The next thing the server makes for an approved language: the narration (paid), then the language film."""
+    def fn(language, run, session, lines, own):
+        entry = _language_entry(language, session, body.language)
+        language.make(conn, storage(), run, entry, language.lines_of(entry, lines), own, own['base'])
+        return _language_view(language, entry, lines, own)
+    return _language_write(conn, user, run_id, body, fn)
+
+
+@app.post('/api/runs/{run_id}/languages/accept')
+def languages_accept(run_id: UUID, body: LanguageApproval, user=User, conn=DB):
+    """The operator's word that the sentences that start late stay as they are."""
+    def fn(language, run, session, lines, own):
+        entry = language.accept(_language_entry(language, session, body.language), body.quote, user)
+        return _language_view(language, entry, lines, own)
+    return _language_write(conn, user, run_id, body, fn)
 
 
 @app.post('/api/runs/{run_id}/delivery/bundle', status_code=201)

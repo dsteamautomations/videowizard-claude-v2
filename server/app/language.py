@@ -1,13 +1,23 @@
 """Language versions, part 1 (SK, 30 Nov 2026: "approve the requirements"): a finished film (its proof film approved and recorded) is given one or more
 languages. This part holds the start, the voice and its spoken sample, the list to translate, the checks of a translation, the words record and
 approval 1. The record is one file of the run (`<run>/languages/session.json`), so another computer continues where the work stood. Nothing here
-changes the English film. Speaking the narration, the redraw, the language proof film and the package folder are later parts.
+changes the English film.
+
+Release 1 of the film (SK, 1 Dec 2026): at the start the operator says whether the on-screen text stays as in the base film (`same`) or is made in
+the language (`language`: the next release). With `same` only the narration is worded again. After approval 1 the voice worker speaks the narration
+in small groups of sentences, each sentence is measured from the voice's own letter times and fitted to its slot (as spoken, up to 8 % faster, else
+it starts late and is named), the language film is the proof film's own render with the fitted voice, the operator watches it (approval 2), and the
+language's files are listed for the editor. The redraw of overlays and labels is the next release.
 
 The checks. A problem stops approval 1; a mark is shown and does not. Problems: a line with no translation, a line that is no line of the film, a
 number that changed (3,5 for 3.5 is the same number), a sentence that is the English sentence itself, on screen a sign (% ° and the money signs) or a unit after a number that is gone (a sentence is spoken: only its numbers are
 held), a sentence with no letter of the language's script. Marks: a sentence over its length limit, an on-screen text with no letter of the language's script. A line
 the operator worded themselves is not checked for numbers, signs, units or script: their word stands."""
+import csv
+import hashlib
+import io
 import json
+import math
 import re
 import unicodedata
 from datetime import datetime, timezone
@@ -27,6 +37,11 @@ SAMPLE_ENGLISH, SAMPLE_LINES = 200, 6
 PART_BYTES = 200_000   # one part of the list, so a page made of it stays under 256 KiB
 SIGNS = '%°₹$€£'
 UNITS = set('mm cm m km g kg t ml l L s min h Hz kHz W kW MW V A Pa kPa MPa GPa N kN K C F'.split())
+AIR, MAX_SPEED, LATE = 0.15, 1.08, 0.3   # seconds of air before the next sentence; the most a sentence is played faster; the lateness that needs no word of the operator
+GROUP = 4   # sentences spoken in one request: a reworded sentence is spoken again with its group, the others are kept
+ROUNDS = 3   # the first narration and two rounds of shorter wording; then the operator decides
+TEXT = ('same', 'language')   # the on-screen text: as in the base film, or made in the language
+TEXT_READY = ('same',)   # release 1: the redraw of overlays and labels is the next release
 LIVE = ('queued', 'running', 'storage_pending', 'ready')   # a sample job that is being spoken or was spoken
 STAYS = 'stays in English: the server cannot find it as one plain piece of text in the drawing'
 PARTS = {'narration': 'The English narration changed: the slots changed, so every length limit is new; the words are kept.',
@@ -86,11 +101,24 @@ def need_finished(outputs):
         raise Problem(409, 'NOT_ALLOWED', 'A language is added to a finished film: the proof film of this film is not approved and recorded yet (`vw assembly record`).')
 
 
-def start(session, items_, own, said, voice, provider, voice_of, user):
-    """The language started with its voice; started again, it continues where it stood. `own`: the film's own voice; `voice`: 'own', a voice id, or
-    None (asked); `voice_of(id)`: the voice as the provider has it. Returns the language's entry of the record."""
+def start(session, items_, own, said, voice, provider, voice_of, user, text=None):
+    """The language started with its on-screen text choice and its voice; started again, it continues where it stood. `own`: the film's own voice;
+    `voice`: 'own', a voice id, or None (asked); `text`: 'same', 'language' or None (asked); `voice_of(id)`: the voice as the provider has it.
+    Returns the language's entry of the record."""
     lang = language_of(said)
     entry = session['languages'].get(lang['code'])
+    text = _flat(text).lower() or None
+    if text and text not in TEXT:
+        raise Problem(422, 'LANGUAGE_TEXT', '`--text` takes `same` (the on-screen text stays as in the base film) or `language` (it is made in the language).')
+    if text and text not in TEXT_READY:
+        raise Problem(422, 'LANGUAGE_TEXT', f"On-screen text in {lang['name']} comes in the next release. This release makes the film with the on-screen text of the base film and "
+                                            f"the narration in {lang['name']}: `--text same`.")
+    if not entry and not text:
+        raise Problem(422, 'LANGUAGE_TEXT', f"Ask the operator first: does the on-screen text (overlays, labels, the corner note) stay as in the base film, with only the narration in "
+                                            f"{lang['name']} (`--text same`), or is it made in {lang['name']} too (`--text language`: the next release)? Ask also which voice speaks "
+                                            f"{lang['name']}: the film's own voice ({own.get('name') or 'its narration voice'}) is `--voice own`.")
+    if entry and text:
+        entry['on_screen'] = text
     if voice == 'own':
         voice = own['voice_id']
     if entry and voice in (None, entry['voice']['voice_id']):
@@ -111,10 +139,10 @@ def start(session, items_, own, said, voice, provider, voice_of, user):
              'verified': any(x.get('language') == lang['code'] for x in p.get('verified_languages') or [])}
     if entry:   # another voice: its speed is not the first voice's; the words are kept
         entry['voice'] = v
-        entry.pop('speed', None)
-        entry.pop('sample', None)
+        for k in ('speed', 'sample', 'narration', 'accepted', 'film', 'film_approval', 'package'):
+            entry.pop(k, None)
         return entry
-    entry = session['languages'][lang['code']] = {**lang, 'voice': v, 'lines': {}, 'started': {'by': user['id'], 'at': _now()}}
+    entry = session['languages'][lang['code']] = {**lang, 'on_screen': text, 'voice': v, 'lines': {}, 'started': {'by': user['id'], 'at': _now()}}
     return entry
 
 
@@ -141,16 +169,22 @@ def sample_request(entry, text, source_script):
             'text': text, 'characters': len(text), 'format': 'mp3_44100_128', 'source_script': source_script, 'timing_mode': 'generation'}
 
 
-def queue_sample(conn, run, entry, request):
-    """The sample handed to the voice worker, once: the same sample asked again is not spoken or paid again. True when a new job was made."""
+def _queue(conn, run, unit, request):
+    """(the job's row, the request's digest, whether a new job was made). The same request asked again is not spoken or paid again."""
     from psycopg.types.json import Jsonb
     d = S2.digest(request)
     row = conn.execute("select id, status from vw2_jobs where run_id=%s and stage='language' and request->>'digest'=%s and status = any(%s) order by created_at desc limit 1",
-                       (run['id'], d, list(LIVE))).fetchone()   # a failed sample, or one whose outcome is unknown, is asked again: the worker's journal keeps a paid answer from being paid twice
+                       (run['id'], d, list(LIVE))).fetchone()   # a failed job, or one whose outcome is unknown, is asked again: the worker's journal keeps a paid answer from being paid twice
     made = not row
     if made:   # its own stage, so the voice step's pages and counts never see it
         row = conn.execute("insert into vw2_jobs(run_id, stage, unit, provider, request, request_id) values (%s,'language',%s,'elevenlabs',%s, gen_random_uuid()) returning id, status",
-                           (run['id'], entry['code'], Jsonb({**request, 'digest': d}))).fetchone()
+                           (run['id'], unit, Jsonb({**request, 'digest': d}))).fetchone()
+    return row, d, made
+
+
+def queue_sample(conn, run, entry, request):
+    """The sample handed to the voice worker, once: the same sample asked again is not spoken or paid again. True when a new job was made."""
+    row, _d, made = _queue(conn, run, entry['code'], request)
     if (entry.get('sample') or {}).get('job_id') != str(row['id']):
         entry['sample'] = {'job_id': str(row['id']), 'text': request['text'], 'characters': request['characters'], 'at': _now()}
         entry.pop('speed', None)
@@ -186,6 +220,18 @@ def refresh(conn, store, run, session):
         job = job or {'status': 'lost', 'error': 'the sample did not reach the voice worker'}
         ready = job['status'] == 'ready' and (job['result'] or {}).get('timing_key')
         changed = take_sample(entry, job, S2.load_json(store, job['result']['timing_key']) if ready else None) or changed
+    for entry in session['languages'].values():
+        n, f = entry.get('narration') or {}, entry.get('film') or {}
+        if n.get('job_id') and not n.get('times'):
+            job = conn.execute('select id, status, result, error from vw2_jobs where id=%s and run_id=%s', (n['job_id'], run['id'])).fetchone()
+            job = job or {'status': 'lost', 'error': 'the narration did not reach the voice worker'}
+            ready = job['status'] == 'ready' and (job['result'] or {}).get('timing_key')
+            changed = take_narration(entry, job, S2.load_json(store, job['result']['timing_key']) if ready else None) or changed
+        if f.get('job_id') and f.get('status') in ('queued', 'running'):
+            job = conn.execute('select status, result, error from vw2_jobs where id=%s and run_id=%s', (f['job_id'], run['id'])).fetchone() or {'status': 'failed', 'error': 'the film did not reach the worker', 'result': None}
+            if job['status'] != f['status']:
+                f.update(status=job['status'], error=job['error'], result={k: (job['result'] or {}).get(k) for k in ('key', 'sha256', 'bytes', 'duration_s', 'track')} if job['status'] == 'ready' else None)
+                changed = True
     return changed
 
 
@@ -367,16 +413,41 @@ def approve(entry, items_, quote, user):
         more = f' and {len(faults) - 5} more' if len(faults) > 5 else ''
         raise Problem(409, 'LANGUAGE_WORDS', f"The words of {entry['name']} are not ready to approve: " + '; '.join(f"{p['id']} {p['problem']}" for p in faults[:5]) + more + '.', problems=faults)
     entry['approval'] = {'quote': _flat(quote), 'by': user['id'], 'by_name': user.get('name') or '', 'at': _now(), 'english': digests(items_)}
+    n = entry.get('narration')
+    if n:   # approved again after the English film changed: the slots are new, so the fit is made again; what was spoken is kept while the sentences are the same
+        n.pop('fit', None)
+        if set(n.get('times') or n.get('texts') or {}) != {i['id'] for i in items_ if i['kind'] == 'sentence'}:
+            entry.pop('narration')
+    for k in ('accepted', 'film', 'film_approval', 'package'):
+        entry.pop(k, None)
     for line in entry['lines'].values():
         line.pop('after_approval', None)
     return view(entry, items_)
 
 
-def view(entry, items_):
+def after_words(entry, items_, base=None):
+    """Where an approved language stands on its way to the film: speak, speaking, fit, film, rendering, watch or done."""
+    n, f = entry.get('narration') or {}, entry.get('film') or {}
+    if n.get('texts') != words_now(entry, items_) or n.get('failed'):
+        return 'speak'
+    if not n.get('fit'):
+        return 'speaking'
+    if late_rows(entry) and (entry.get('accepted') or {}).get('digest') != n['digest']:
+        return 'fit'
+    if f.get('narration') != n['digest'] or f.get('status') == 'failed' or (base and f.get('base') != base['film']['sha256']):
+        return 'film'
+    if f.get('status') != 'ready':
+        return 'rendering'
+    return 'done' if (entry.get('film_approval') or {}).get('film_sha256') == f['result']['sha256'] else 'watch'
+
+
+def view(entry, items_, base=None):
     """A language as both front ends read it: where it stands and the one next step, in plain words."""
     c, stale, s, code, name = check(entry, items_), out_of_date(entry, items_), entry.get('sample') or {}, entry['code'], entry['name']
     waits_speed = not entry.get('speed') and any(i['kind'] == 'sentence' for i in items_)
-    state = 'sample' if waits_speed else 'out of date' if stale else 'approved' if entry.get('approval') else 'translate' if c['problems'] else 'approve'
+    state = 'sample' if waits_speed else 'out of date' if stale else 'translate' if c['problems'] else 'approve' if not entry.get('approval') else after_words(entry, items_, base)
+    n, f, make = entry.get('narration') or {}, entry.get('film') or {}, f'`vw language make --language {code}`'
+    late = late_rows(entry)
     over = sum('over its limit' in m['mark'] for m in c['marks'])
     again = f'`vw language start --language {code} --sample <file>`'
     nxt = {
@@ -391,14 +462,274 @@ def view(entry, items_):
         'approve': f"The translation is complete{f'; {over} sentences are over their limit and are marked' if over else ''}. Show the operator the words, English beside {name}. "
                    f'Their change to a line: `vw language words --language {code} --file <file> --quote "<their words>"`. '
                    f'Their yes to the words: `vw language approve --language {code} --quote "<their words>"`.',
-        'approved': f'The words of {name} are approved. Speaking the narration is the next part of the language module; it is not in this release yet.',
+        'speak': (f"The narration failed: {n.get('failed')}. Send it again: {make} (what was spoken is kept and not paid again)." if n.get('failed') else
+                  f"The words of {name} are approved. Tell the operator: ElevenLabs now speaks the narration in {name}, about {sum(map(len, words_now(entry, items_).values()))} characters, paid"
+                  + ('; only the groups of sentences that changed are spoken again' if n.get('texts') else '') + f'. Then: {make}.'),
+        'speaking': f'The narration in {name} is being spoken: run `vw language status` again in a moment.',
+        'fit': fit_words(entry, items_) if state == 'fit' else '',
+        'film': (f"The film failed: {f.get('error')}. Make it again: {make}." if f.get('status') == 'failed' and f.get('narration') == n.get('digest') else
+                 f"The narration fits. Make the {name} film: {make}. It is the proof film's own picture and on-screen text with the {name} voice; nothing is paid."),
+        'rendering': f'The {name} film is being made: run `vw language status` again in a few minutes.',
+        'watch': f'The {name} film is ready: `vw language status` saves it. The operator watches it and listens to it. Their change to a line: `vw language words --language {code} --file <file> '
+                 f'--quote "<their words>"`, then {make}. Their yes, saying they watched and listened: `vw language approve --language {code} --quote "<their words>"`.',
+        'done': f"The {name} version is approved. Its files for the editor: `vw language download --language {code}`.",
         'out of date': ' '.join(PARTS[p] for p in stale) + f' Get the list again (`vw language list --language {code}`), translate the lines named as changed, look at the lines '
                        f'marked over their limit, and ask the operator to approve the words again (`vw language approve --language {code} --quote "<their words>"`).'}[state]
-    return {'code': code, 'language': name, 'voice': {k: entry['voice'].get(k) for k in ('voice_id', 'name', 'own', 'verified')}, 'speed': entry.get('speed'), 'state': state, 'next': nxt,
+    return {'code': code, 'language': name, 'on_screen': entry.get('on_screen'), 'voice': {k: entry['voice'].get(k) for k in ('voice_id', 'name', 'own', 'verified')}, 'speed': entry.get('speed'),
+            'state': state, 'next': nxt, 'late': late, 'accepted': (entry.get('accepted') or {}).get('digest') == n.get('digest') and bool(late),
+            'narration': {k: n[k] for k in ('job_id', 'characters', 'rounds', 'failed', 'audio_key') if k in n},
+            'film': {**{k: f[k] for k in ('job_id', 'status', 'error') if f.get(k)}, **(f.get('result') or {})} if f else None,
+            'film_approval': {k: entry['film_approval'][k] for k in ('quote', 'by_name', 'at')} if entry.get('film_approval') else None, 'package': entry.get('package'),
             'total': c['total'], 'translated': c['translated'], 'problems': c['problems'], 'marks': c['marks'], 'out_of_date': stale,
             'stays_in_english': [i['id'] for i in items_ if i.get('stays')], 'changed_after_approval': [k for k, v in entry['lines'].items() if v.get('after_approval')],
             'sample': {k: s[k] for k in ('job_id', 'characters', 'seconds', 'audio_key', 'failed') if k in s},
             'approval': {k: entry['approval'][k] for k in ('quote', 'by_name', 'at')} if entry.get('approval') else None}
+
+
+# ---------- the narration in the language: spoken, measured, fitted ----------
+
+def words_now(entry, items_):
+    """{sentence id: its words in the language as they stand now} (a sentence that is only numbers keeps its English)."""
+    return {i['id']: (entry['lines'].get(i['id']) or {}).get('text') or i['english'] for i in items_ if i['kind'] == 'sentence'}
+
+
+def spoken(entry, items_):
+    """(the text the voice reads, its pieces, {sentence id: [offset, length] in the text}). Sentences in film order, GROUP to a piece."""
+    words, text, pieces, spans = list(words_now(entry, items_).items()), '', [], {}
+    for g in range(0, len(words), GROUP):
+        text += '\n\n' if text else ''
+        a = len(text)
+        for lid, t in words[g:g + GROUP]:
+            text += ' ' if len(text) > a else ''
+            spans[lid] = [len(text), len(t)]
+            text += t
+        pieces.append({'offset': a, 'characters': len(text) - a})
+    return text, pieces, spans
+
+
+def narration_request(entry, items_, source_script):
+    """The request of the language's narration, as the voice worker reads one: timed, in pieces."""
+    text, pieces, _ = spoken(entry, items_)
+    v = entry['voice']
+    return {'kind': 'language-narration', 'language': entry['code'], 'voice_id': v['voice_id'], 'name': v.get('name'), 'model_id': elevenlabs.DEFAULT_MODEL, 'settings': v['settings'],
+            'text': text, 'characters': len(text), 'format': 'mp3_44100_128', 'source_script': source_script, 'timing_mode': 'generation', 'pieces': pieces}
+
+
+def queue_narration(conn, run, entry, items_, request):
+    """The narration handed to the voice worker, once per wording. True when a new job was made."""
+    row, d, made = _queue(conn, run, entry['code'], request)
+    n = entry.get('narration') or {}
+    if n.get('job_id') != str(row['id']):
+        entry['narration'] = {'job_id': str(row['id']), 'digest': d, 'characters': request['characters'], 'texts': words_now(entry, items_), 'spans': spoken(entry, items_)[2],
+                              'rounds': (n.get('rounds') or 0) + 1, 'at': _now()}
+    return made
+
+
+def fit(items_, times):
+    """Each sentence against its slot, in film order. `times`: {sentence id: (start, end) in the recording}. As spoken when it fits its slot less
+    the air; else up to MAX_SPEED faster; else it runs on and the next starts late. A row is `ok` when it starts and ends at most LATE seconds late;
+    `too_long` when it cannot fit its own slot even at the most speed (the one to word shorter)."""
+    rows, prev = [], None
+    for i in items_:
+        if i['kind'] != 'sentence':
+            continue
+        t0, t1 = times[i['id']]
+        d = max(t1 - t0, 0.01)
+        start = i['start_s'] if prev is None else max(i['start_s'], prev + AIR)
+        room = i['start_s'] + i['slot_s'] - start - AIR   # what is left of its slot: a sentence that starts late is played faster to end on time, so lateness does not run through the film
+        k = min(MAX_SPEED, max(1.0, d / room)) if room > 0 else MAX_SPEED
+        end = start + d / k
+        late, over = start - i['start_s'], max(0.0, end - (i['start_s'] + i['slot_s']))
+        rows.append({'id': i['id'], 'source': [round(t0, 3), round(t1, 3)], 'spoken_s': round(d, 2), 'speed': round(k, 3), 'start_s': round(start, 2), 'end_s': round(end, 2),
+                     'late_s': round(late, 2), 'over_s': round(over, 2), 'too_long': d / MAX_SPEED > i['slot_s'] - AIR, 'ok': late <= LATE and over <= LATE})
+        prev = end
+    return rows
+
+
+def take_narration(entry, job, timing):
+    """The worker's narration taken into the record: every sentence's time in the recording, and its fit. True when anything changed."""
+    n = entry['narration']
+    if job['status'] == 'ready' and timing:
+        a = timing['alignments']['alignment']
+        if not timing.get('script_characters_match'):
+            job = {'status': 'failed', 'error': 'the letter times of the voice do not match the words sent'}
+        else:
+            starts, ends = a['character_start_times_seconds'], a['character_end_times_seconds']
+            n['times'] = {lid: [starts[o], ends[o + length - 1]] for lid, (o, length) in n['spans'].items()}
+            n.update(audio_key=job['result'].get('audio_key'), seconds=job['result'].get('duration_s'))
+            n.pop('failed', None)
+            return True
+    if job['status'] not in LIVE:
+        why = job.get('error') or f"the job ended as {job['status']}"
+        changed, n['failed'] = n.get('failed') != why, why
+        return changed
+    return False
+
+
+def fitted(entry, items_):
+    """The narration's fit put into the record once its times are there (the slots are the film's as it is now). True when it was made."""
+    n = entry.get('narration') or {}
+    if n.get('times') and not n.get('fit') and set(n['times']) == {i['id'] for i in items_ if i['kind'] == 'sentence'}:
+        n['fit'] = fit(items_, n['times'])
+        return True
+    return False
+
+
+def late_rows(entry):
+    return [{k: r[k] for k in ('id', 'late_s', 'over_s', 'spoken_s', 'speed')} for r in (entry.get('narration') or {}).get('fit') or [] if not r['ok']]
+
+
+def fit_words(entry, items_):
+    """What to do about the sentences that do not fit: shorter words for two rounds, then the operator's word."""
+    n, code, slots = entry['narration'], entry['code'], {i['id']: i for i in items_}
+    rows = [r for r in n['fit'] if r['too_long']] or [r for r in n['fit'] if not r['ok']]
+    caps = []
+    for r in rows[:8]:
+        room = (slots[r['id']]['slot_s'] - AIR) * MAX_SPEED
+        caps.append(f"{r['id']} is spoken in {r['spoken_s']} s and has {round(room, 2)} s: at most {max(1, int(len(n['texts'][r['id']]) * room / r['spoken_s']))} characters")
+    named = '; '.join(caps) + (f' and {len(rows) - 8} more' if len(rows) > 8 else '')
+    if n.get('rounds', 1) < ROUNDS:
+        return (f"{len(late_rows(entry))} sentences do not fit their place in the film, also played {round((MAX_SPEED - 1) * 100)} % faster: {named}. Write each of these shorter, send them "
+                f"(`vw language words --language {code} --file <file>`), then `vw language make --language {code}`: only their groups are spoken again (paid).")
+    worst = max(late_rows(entry), key=lambda r: max(r['late_s'], r['over_s']))
+    return (f"After two rounds of shorter wording {len(late_rows(entry))} sentences still do not fit: {named}. Ask the operator one question: accept the late start (the latest is "
+            f"{worst['id']}, {max(worst['late_s'], worst['over_s'])} s late): `vw language accept --language {code} --quote \"<their words>\"`; or give a shorter line themselves: "
+            f"`vw language words --language {code} --file <file> --quote \"<their words>\"`, then `vw language make --language {code}`.")
+
+
+def accept(entry, quote, user):
+    """The operator's word that the sentences that start late stay as they are."""
+    if not _flat(quote):
+        raise Problem(422, 'LANGUAGE_APPROVAL', "Ask the operator, then pass their own words with --quote.")
+    late = late_rows(entry)
+    if not late:
+        raise Problem(409, 'NOT_ALLOWED', 'No sentence of this language starts late: there is nothing to accept.')
+    entry['accepted'] = {'digest': entry['narration']['digest'], 'lines': [r['id'] for r in late], 'quote': _flat(quote), 'by': user['id'], 'at': _now()}
+    return entry
+
+
+# ---------- the language film: the proof film's own render with the fitted voice ----------
+
+def lay(rows, fps, total):
+    """The fitted sentences as the film render lays a narration: each cut from the recording at whole frames, played at its speed, placed at its start.
+    No piece starts before the one before it ends; one that would start after the film's end is left out."""
+    out, cursor = [], 0
+    for k, r in enumerate(rows):
+        t0, t1 = r['source']
+        a, b = int(max(0.0, t0 - 0.03) * fps), math.ceil((t1 + 0.1) * fps)
+        if k + 1 < len(rows):   # never into the next sentence's first letter
+            b = max(min(b, int(rows[k + 1]['source'][0] * fps)), math.ceil(t1 * fps), a + 1)
+        frames = math.ceil((b - a) / r['speed'])
+        start = max(round(r['start_s'] * fps), cursor)
+        if start >= total:
+            break
+        out.append({'timeline_start_frame': start, 'source_start_frame': a, 'source_end_frame': b, 'speed': r['speed'], 'frames': frames})
+        cursor = start + frames
+    return out
+
+
+def queue_film(conn, store, run, entry, base):
+    """The language film handed to the render worker, once per narration and base film: the base film's plan with the language's voice laid sentence by
+    sentence. Nothing of the base film is written again. True when a new job was made."""
+    from psycopg.types.json import Jsonb
+    n = entry['narration']
+    plan = S2.load_json(store, base['plan_key'])
+    if plan.get('out_key') != base['film']['key']:
+        raise Problem(409, 'NOT_ALLOWED', 'The proof film on record is not the one last rendered: render and record the proof film again (`vw assembly render`), then make the language film.')
+    fps = plan['timeline']['fps']
+    total = (plan.get('narration') or {}).get('total_frames') or sum(int(it.get('timeline_frames') or 0) for it in plan['items'])
+    pieces = lay(n['fit'], fps, total)
+    d = S2.digest([n['digest'], pieces, base['film']['sha256']])
+    f = entry.get('film') or {}
+    if f.get('digest') == d and f.get('status') in ('queued', 'running', 'ready'):
+        return False
+    folder = f"{run['id']}/languages/{entry['code']}"
+    made = {**plan, 'items': [{**it, 'normalised_key': None} for it in plan['items']], 'narration_key': n['audio_key'], 'narration': {'pieces': pieces, 'total_frames': total},
+            'out_key': f'{folder}/film-{d[:12]}.mp4', 'track_key': f'{folder}/track-{d[:12]}.wav', 'language': entry['code'], 'digest': d}
+    rk = S2.save_json(store, f'{folder}/render-{d[:12]}.json', made)
+    job = conn.execute("insert into vw2_jobs(run_id, stage, unit, provider, request, request_id) values (%s,'language',%s,'render',%s, gen_random_uuid()) returning id",
+                       (run['id'], entry['code'], Jsonb({'kind': 'render', 'film': 'language', 'plan_key': rk['key'], 'out_key': made['out_key']}))).fetchone()
+    entry['film'] = {'job_id': str(job['id']), 'digest': d, 'narration': n['digest'], 'base': base['film']['sha256'], 'status': 'queued', 'at': _now()}
+    for k in ('film_approval', 'package'):
+        entry.pop(k, None)
+    return True
+
+
+def make(conn, store, run, entry, items_, own, base):
+    """The next thing the server makes for an approved language: the narration (paid, once per wording), then the film. Asked again, nothing is made twice."""
+    need_open(base)
+    if not entry.get('approval') or out_of_date(entry, items_):
+        raise Problem(409, 'NOT_ALLOWED', f"The words of {entry['name']} are not approved yet: `vw language status` says the next step.")
+    faults = check(entry, items_)['problems']
+    if faults:
+        raise Problem(409, 'LANGUAGE_WORDS', f"The words of {entry['name']} are not ready to speak: " + '; '.join(f"{p['id']} {p['problem']}" for p in faults[:5]) + '.', problems=faults)
+    state = after_words(entry, items_, base)
+    if state == 'speak':
+        queue_narration(conn, run, entry, items_, narration_request(entry, items_, own['source_script']))
+        for k in ('accepted', 'film', 'film_approval', 'package'):
+            entry.pop(k, None)
+    elif state == 'fit':
+        raise Problem(409, 'LANGUAGE_FIT', fit_words(entry, items_), late=late_rows(entry))
+    elif state == 'film':
+        queue_film(conn, store, run, entry, base)
+    return entry
+
+
+# ---------- approval 2 and the language's files for the editor ----------
+
+def film_waits(entry, items_, base):
+    """True when the language film is ready and waits for the operator's yes."""
+    return bool(entry.get('approval')) and not out_of_date(entry, items_) and not check(entry, items_)['problems'] and after_words(entry, items_, base) == 'watch'
+
+
+def approve_film(conn, store, run, entry, items_, quote, user):
+    """Approval 2: the operator's yes to the language film, watched and listened to. Only then are the language's files listed for the editor."""
+    q = _flat(quote).lower()
+    if 'watch' not in q or 'listen' not in q:
+        raise Problem(409, 'LANGUAGE_APPROVAL', "The operator's yes must say they watched the film and listened to it (both words).")
+    entry['film_approval'] = {'quote': _flat(quote), 'by': user['id'], 'by_name': user.get('name') or '', 'at': _now(), 'film_sha256': entry['film']['result']['sha256']}
+    for line in entry['lines'].values():
+        line.pop('after_approval', None)
+    package(conn, store, run, entry, items_)
+    return entry
+
+
+def package(conn, store, run, entry, items_):
+    """`Languages/<language>/` for the editor: the language film, the narration laid on the film's time, the subtitles, the timing of every sentence, and a
+    note saying what each file replaces. A list of its own: the base film's package is not written again."""
+    from . import jobs
+    from .stage3.delivery import srt_time
+    n, res, name, folder = entry['narration'], entry['film']['result'], entry['name'], f"Languages/{entry['name']}/"
+    eng = {i['id']: i['english'] for i in items_}
+    files = [{'role': 'language_film', 'name': f"{folder}{run['code']}-{name}.mp4", **{k: res[k] for k in ('key', 'sha256', 'bytes')}}]
+    if res.get('track'):
+        files.append({'role': 'language_narration', 'name': f'{folder}Narration-{name}.wav', **{k: res['track'][k] for k in ('key', 'sha256', 'bytes')}})
+    srt = ''.join(f"{k}\n{srt_time(r['start_s'])} --> {srt_time(r['end_s'])}\n{n['texts'][r['id']]}\n\n" for k, r in enumerate(n['fit'], 1))
+    table = io.StringIO()
+    w = csv.writer(table, lineterminator='\n')
+    w.writerow(['Line', 'Start s', 'End s', 'Played faster by %', 'Starts late by s', 'English', name])
+    for r in n['fit']:
+        w.writerow([r['id'], r['start_s'], r['end_s'], round((r['speed'] - 1) * 100, 1), r['late_s'], eng.get(r['id'], ''), n['texts'][r['id']]])
+    note = (f"# {name} version of {run['code']}\n\nThe picture, the cut and the on-screen text are the base film's. Only the narration is in {name}.\n\n"
+            f"- `{run['code']}-{name}.mp4`: the approved {name} film, to check against.\n"
+            + (f"- `Narration-{name}.wav`: replaces the narration track of the timeline. Lay it from the first frame; it is as long as the film.\n" if res.get('track') else '')
+            + f"- `{run['code']}-{name}.srt`: the subtitles in {name}, at the times the sentences are spoken.\n- `Timing-{name}.csv`: every sentence with its start, its end and its English.\n")
+    for fname, data, mime in ((f"{run['code']}-{name}.srt", srt, 'text/plain'), (f'Timing-{name}.csv', table.getvalue(), 'text/csv'), ('READ-ME.md', note, 'text/markdown')):
+        blob, k = data.encode('utf-8'), f"{run['id']}/languages/{entry['code']}/package/{fname}"
+        store.put(k, blob, mime)
+        files.append({'role': 'generated', 'name': folder + fname, 'key': k, 'sha256': hashlib.sha256(blob).hexdigest(), 'bytes': len(blob)})
+        jobs.record_file(conn, run['id'], 'language', k, fname, files[-1]['sha256'], len(blob), mime)
+    manifest = {'contract': 'vw2-language-package-v1', 'run': run['code'], 'language': name, 'code': entry['code'], 'on_screen': entry.get('on_screen'), 'film_sha256': res['sha256'],
+                'created_at': _now(), 'files': files}
+    mk = S2.save_json(store, f"{run['id']}/languages/{entry['code']}/package.json", manifest)
+    entry['package'] = {'manifest': mk['key'], 'film_sha256': res['sha256'], 'files': len(files), 'bytes': sum(f['bytes'] or 0 for f in files)}
+    return manifest
+
+
+def package_of(store, entry):
+    if not entry.get('package'):
+        raise Problem(409, 'NOT_ALLOWED', f"The {entry['name']} version is not approved yet: its files reach the editor after the operator's yes to the language film.")
+    return S2.load_json(store, entry['package']['manifest'])
 
 
 # ---------- read from the run ----------
@@ -424,6 +755,25 @@ def drawings(store, run, outputs, cache):
             cache[req['sha256']] = motion.text_nodes(motion.unpack(store.get(req['project_key'])))
         out.append({'shot': sh['shot_id'], 'sha256': req['sha256'], 'labels': req.get('labels') or [], 'note': (req.get('note') or {}).get('text') or '', 'nodes': cache[req['sha256']]})
     return out
+
+
+def lines_of(entry, items_):
+    """The lines this language words again: every line, or the sentences only when the on-screen text stays as in the base film."""
+    return items_ if entry.get('on_screen') == 'language' else [i for i in items_ if i['kind'] == 'sentence']
+
+
+def base_of(store, run, outputs):
+    """The base film a language film is made from: the recorded proof film and the plan it was rendered from. `open`: the plan is still kept
+    (a closed film's working files are removed)."""
+    asm = S2._output(outputs, 'assembly')
+    film = next((f for f in asm.get('files') or [] if f['name'] == 'assembly.mp4'), None)
+    plan_key = f"{run['id']}/stage3/render-assembly-v{(asm.get('summary') or {}).get('version')}.json"
+    return {'film': {k: film.get(k) for k in ('key', 'sha256', 'bytes')} if film else None, 'plan_key': plan_key, 'open': bool(film) and store.exists(plan_key)}
+
+
+def need_open(base):
+    if not base['open']:
+        raise Problem(409, 'NOT_ALLOWED', "This film is closed and its working files are removed, so its language film cannot be made. A language is added before the film is closed.")
 
 
 def film_now(store, run, outputs, session):

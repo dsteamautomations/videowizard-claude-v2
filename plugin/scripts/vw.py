@@ -531,8 +531,8 @@ def request(method, path, wait=None, **kw):
         except httpx.RequestError as exc:
             cause = f'{exc.__class__.__name__}: {exc}'
             if time.monotonic() - started + RETRY_EVERY_S > RETRY_S:
-                return {'action': 'unreachable', 'message': f"VideoWizard server not reachable from this Mac for {RETRY_S // 60} minutes ({cause}). Tell the operator to check "
-                                                            "this Mac's network, wait a minute, and run the same command again. File a defect only if it is unreachable again."}, 2
+                return {'action': 'unreachable', 'message': f"VideoWizard server not reachable from this computer for {RETRY_S // 60} minutes ({cause}). Tell the operator to check "
+                                                            "this computer's network, wait a minute, and run the same command again. File a defect only if it is unreachable again."}, 2
             print(f'server not reachable ({cause}); trying again in {RETRY_EVERY_S} s', file=sys.stderr, flush=True)
             time.sleep(RETRY_EVERY_S)
     if r.status_code == 401:
@@ -4171,30 +4171,41 @@ def _named(rows, key, limit=12):
 
 
 def cmd_language(a):
-    """Language versions, part 1 (30 Nov 2026): a finished film is given a language. `vw language status` says where each language stands and brings a
-    spoken sample to play. `start --language <name> [--voice own|<voice id>] [--sample <text file>]` starts it, then sends the sample (paid, a few lines).
+    """Language versions (30 Nov 2026; the film, 1 Dec 2026): a finished film is given a language. `vw language status` says where each language stands
+    and brings a spoken sample to play and the language film to watch. `start --language <name> --text same|language [--voice own|<voice id>]
+    [--sample <text file>]` starts it (the on-screen text as in the base film, or in the language), then sends the sample (paid, a few lines).
     `list --language` saves the list to translate; `words --language --file <json> [--quote]` sends a translation, or the operator's own wording of
-    lines; `approve --language --quote` records the operator's yes to the words."""
+    lines; `approve --language --quote` records the operator's yes: to the words, and later to the language film. `make --language` speaks the
+    narration (paid), then makes the language film; `accept --language --quote` records the operator's word on sentences that start late;
+    `download --language` saves the language's files beside the editor's package."""
     m = active()
     base = '/api/runs/{}/languages'.format(m['run_id'])
     if a.what == 'status':
         out = call('GET', base, wait=120)
         if not out['languages']:
-            emit(out, 0, "No language is started on this film. Ask the operator which language, and which voice speaks it: the film's own voice ({}) is offered first. "
-                         'Then `vw language start --language <name> --voice own` (another voice: `--voice <voice id>`).'.format(out.get('own_voice') or 'its narration voice'))
+            emit(out, 0, "No language is started on this film. Ask the operator three things first: which language; whether the on-screen text (overlays, labels, the corner note) stays as in "
+                         "the base film, with only the narration in the language, or is made in the language too (the next release); and which voice speaks it: the film's own voice ({}) is "
+                         'offered first. Then `vw language start --language <name> --text same --voice own` (another voice: `--voice <voice id>`).'.format(out.get('own_voice') or 'its narration voice'))
         shown = []
         for lang in out['languages']:
             s = lang.get('sample') or {}
             if s.get('audio_key'):
                 rel = 'work/languages/{}/sample-{}.mp3'.format(lang['code'], str(s.get('job_id') or '')[:8])
                 shown.append(str(workspace(m['code']) / rel) if (workspace(m['code']) / rel).exists() else _download(m, s['audio_key'], rel))
-        emit({**out, 'show_files': shown}, 0, ' | '.join('{}: {}'.format(lang['language'], lang['next']) for lang in out['languages'])
-             + (' Play each sample for the operator: it is the chosen voice speaking that language. Files: {}.'.format('; '.join(shown)) if shown else ''))
+        films = []
+        for lang in out['languages']:
+            f = lang.get('film') or {}
+            if lang['state'] == 'watch' and f.get('key'):
+                rel = 'work/languages/{}/film-{}.mp4'.format(lang['code'], str(f.get('sha256') or '')[:8])
+                films.append(str(workspace(m['code']) / rel) if (workspace(m['code']) / rel).exists() else _download(m, f['key'], rel, f))
+        emit({**out, 'show_files': shown + films}, 0, ' | '.join('{}: {}'.format(lang['language'], lang['next']) for lang in out['languages'])
+             + (' Play each sample for the operator: it is the chosen voice speaking that language. Files: {}.'.format('; '.join(shown)) if shown else '')
+             + (' The film to watch and listen to: {}.'.format('; '.join(films)) if films else ''))
     said = (a.language or '').strip()
     if not said:
         emit({'action': 'refused', 'message': 'Name the language: `vw language {} --language <name>`.'.format(a.what)}, 2)
     if a.what == 'start':
-        body = {'language': said, **({'voice': a.voice} if a.voice else {})}
+        body = {'language': said, **({'voice': a.voice} if a.voice else {}), **({'text': a.text} if a.text else {})}
         if a.sample:
             text = Path(a.sample).read_text(encoding='utf-8').strip() if Path(a.sample).exists() else ''
             if not text:
@@ -4245,9 +4256,18 @@ def cmd_language(a):
         if not failed:
             say += ' The words so far, English beside {}: {}.'.format(out['language'], _language_files(m, listed)[1])
         emit(out, 0, say)
+    if a.what == 'make':
+        out = write(base + '/make', {'language': said}, wait=120)
+        emit(out, 0, out['next'])
+    if a.what == 'download':
+        manifest, ws = call('GET', '{}/{}/package'.format(base, urllib.parse.quote(said)), wait=120), workspace(m['code'])
+        saved = [_download(m, f['key'], 'edit/' + f['name'], f) for f in manifest['files']]
+        folder = str(Path(saved[0]).parent)
+        emit({'language': manifest['language'], 'files': saved, 'folder': folder}, 0, 'The {} files for the editor are in {}: the film, the narration laid on the film, the subtitles, the timing '
+             'and a note saying what each replaces. The base film\'s package is unchanged.'.format(manifest['language'], folder))
     if not (a.quote or '').strip():
         emit({'action': 'refused', 'message': "Ask the operator, then pass their own words with --quote."}, 2)
-    out = write(base + '/approve', {'language': said, 'quote': a.quote})
+    out = write(base + ('/accept' if a.what == 'accept' else '/approve'), {'language': said, 'quote': a.quote})
     emit(out, 0, out['next'])
 
 
@@ -4507,8 +4527,8 @@ def build_parser():
     s.add_argument('--generic', help='mark: the clip names to mark brand-generic, comma-separated; empty for none'); s.add_argument('--clip'); s.add_argument('--quote'); s.set_defaults(fn=cmd_library)
     s = sub.add_parser('overlays', help='the text overlays (28 Nov 2026): the start card and its answer'); s.add_argument('what', choices=['start', 'list', 'show', 'approve', 'remove', 'change', 'approve-all']); s.add_argument('overlay', nargs='?'); s.add_argument('--file')
     s.add_argument('--answer', choices=['defaults', 'change', 'none']); s.add_argument('--kinds'); s.add_argument('--look'); s.add_argument('--quote'); s.set_defaults(fn=cmd_overlays)
-    s = sub.add_parser('language', help='a language version of a finished film (30 Nov 2026): start, the list to translate, the words, approval 1'); s.add_argument('what', choices=['start', 'list', 'words', 'approve', 'status'])
-    s.add_argument('--language'); s.add_argument('--voice'); s.add_argument('--sample'); s.add_argument('--file'); s.add_argument('--quote'); s.set_defaults(fn=cmd_language)
+    s = sub.add_parser('language', help='a language version of a finished film (30 Nov 2026): start, the words, the narration, the language film, its files'); s.add_argument('what', choices=['start', 'list', 'words', 'approve', 'status', 'make', 'accept', 'download'])
+    s.add_argument('--language'); s.add_argument('--voice'); s.add_argument('--sample'); s.add_argument('--file'); s.add_argument('--quote'); s.add_argument('--text', help='the on-screen text: same (as in the base film) or language'); s.set_defaults(fn=cmd_language)
     for key, helptext in (('category', "the film's video category, read from the script and confirmed by the operator (design/137)"),
                           ('shape', "the film's shape, then the AI video shape, from the clip count (design/139 R1); with no value: the count and the recommendation"),
                           ('colours', 'the colours the operator prefers when the client card has none, or "no preference" (design/139 R3)'),

@@ -15,7 +15,7 @@ PARTS = [[{'id': 'S001', 'kind': 'sentence', 'english': 'Filler | slab.', 'limit
 
 
 def args(**kw):
-    return argparse.Namespace(**{**{'what': 'status', 'language': None, 'voice': None, 'sample': None, 'file': None, 'quote': None}, **kw})
+    return argparse.Namespace(**{**{'what': 'status', 'language': None, 'voice': None, 'sample': None, 'file': None, 'quote': None, 'text': None}, **kw})
 
 
 @pytest.fixture
@@ -45,7 +45,7 @@ def test_status_with_no_language_says_to_ask_the_language_and_the_voice(harness,
     answers[('GET', '')] = {'languages': [], 'own_voice': 'Asha', 'sample_english': ['One.']}
     code, out, err = run(args(), capsys)
     assert code == 0 and sent == [('GET', '/api/runs/run-1/languages', {})]
-    assert 'No language is started' in err and 'Asha' in err and '`vw language start --language <name> --voice own`' in err
+    assert 'No language is started' in err and 'Asha' in err and '`vw language start --language <name> --text same --voice own`' in err and 'as in the base film' in err
 
 
 def test_status_says_each_languages_next_step_and_brings_the_sample_to_play(harness, monkeypatch, capsys):
@@ -68,8 +68,8 @@ def test_start_sends_the_language_and_the_voice_and_saves_the_lines_to_translate
     ws, sent, answers = harness
     nxt = 'Translate the sample lines into Tamil and send it: `vw language start --language ta --sample <file>`.'
     answers[('POST', '/start')] = {**VIEW, 'state': 'sample', 'next': nxt, 'speed': None, 'sample_english': ['One.', 'Two.']}
-    code, out, err = run(args(what='start', language='Tamil', voice='own'), capsys)
-    assert code == 0 and sent == [('POST', '/api/runs/run-1/languages/start', {'language': 'Tamil', 'voice': 'own'})]
+    code, out, err = run(args(what='start', language='Tamil', voice='own', text='same'), capsys)
+    assert code == 0 and sent == [('POST', '/api/runs/run-1/languages/start', {'language': 'Tamil', 'voice': 'own', 'text': 'same'})]
     f = ws / 'work' / 'languages' / 'ta' / 'sample-english.txt'
     assert f.read_text(encoding='utf-8') == 'One.\nTwo.' and err.startswith(nxt) and str(f) in err
 
@@ -163,4 +163,41 @@ def test_approve_needs_the_operators_words_and_sends_them(harness, capsys):
 
 def test_the_command_is_registered_with_few_words():
     import inspect
-    assert "choices=['start', 'list', 'words', 'approve', 'status']" in inspect.getsource(vw)
+    assert "choices=['start', 'list', 'words', 'approve', 'status', 'make', 'accept', 'download']" in inspect.getsource(vw)
+
+
+def test_make_asks_the_server_for_the_next_thing_and_says_its_answer(harness, capsys):
+    ws, sent, answers = harness
+    answers[('POST', '/make')] = {**VIEW, 'state': 'speaking', 'next': 'The narration in Tamil is being spoken.'}
+    code, out, err = run(args(what='make', language='ta'), capsys)
+    assert code == 0 and sent == [('POST', '/api/runs/run-1/languages/make', {'language': 'ta'})] and err == 'The narration in Tamil is being spoken.'
+
+
+def test_accept_needs_the_operators_words(harness, capsys):
+    ws, sent, answers = harness
+    code, out, err = run(args(what='accept', language='ta'), capsys)
+    assert code == 2 and '--quote' in out['message'] and sent == []
+    answers[('POST', '/accept')] = {**VIEW, 'state': 'film', 'next': 'The narration fits.'}
+    code, out, err = run(args(what='accept', language='ta', quote='leave them late'), capsys)
+    assert code == 0 and sent == [('POST', '/api/runs/run-1/languages/accept', {'language': 'ta', 'quote': 'leave them late'})] and err == 'The narration fits.'
+
+
+def test_status_brings_the_language_film_to_watch(harness, monkeypatch, capsys):
+    ws, sent, answers = harness
+    got = []
+    monkeypatch.setattr(vw, '_download', lambda m, key, rel, expect=None: got.append((key, rel)) or str(ws / rel))
+    answers[('GET', '')] = {'languages': [{**VIEW, 'state': 'watch', 'next': 'The Tamil film is ready.', 'film': {'key': 'run-1/languages/ta/film-1.mp4', 'sha256': 'c0ffee11' + 'a' * 56, 'bytes': 5}}]}
+    code, out, err = run(args(), capsys)
+    f = str(ws / 'work/languages/ta/film-c0ffee11.mp4')
+    assert code == 0 and got == [('run-1/languages/ta/film-1.mp4', 'work/languages/ta/film-c0ffee11.mp4')] and out['show_files'] == [f] and 'film to watch and listen to: ' + f in err
+
+
+def test_download_saves_the_language_folder_beside_the_editors_package(harness, monkeypatch, capsys):
+    ws, sent, answers = harness
+    got = []
+    monkeypatch.setattr(vw, '_download', lambda m, key, rel, expect=None: got.append((key, rel, expect['sha256'])) or str(ws / rel))
+    answers[('GET', '/Tamil/package')] = {'language': 'Tamil', 'files': [{'name': 'Languages/Tamil/VW-9-Tamil.mp4', 'key': 'k1', 'sha256': 'a', 'bytes': 1},
+                                                                         {'name': 'Languages/Tamil/VW-9-Tamil.srt', 'key': 'k2', 'sha256': 'b', 'bytes': 2}]}
+    code, out, err = run(args(what='download', language='Tamil'), capsys)
+    assert code == 0 and got == [('k1', 'edit/Languages/Tamil/VW-9-Tamil.mp4', 'a'), ('k2', 'edit/Languages/Tamil/VW-9-Tamil.srt', 'b')]
+    assert out['folder'].replace('\\', '/').endswith('edit/Languages/Tamil') and "base film's package is unchanged" in err

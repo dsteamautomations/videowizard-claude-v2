@@ -22,6 +22,11 @@ OWN = {'voice_id': 'v-own', 'name': 'Asha', 'settings': {'stability': 0.4, 'simi
 TA = {'S001': 'ஃபில்லர் ஸ்லாப் தொழில்நுட்பம்.', 'S002': 'இது 25 % சேமிக்கிறது.', 'S003': 'முடிந்தது.'}
 
 
+@pytest.fixture(autouse=True)
+def _every_text_choice(monkeypatch):
+    monkeypatch.setattr(L, 'TEXT_READY', L.TEXT)   # part 1 lists overlays and labels too: the choice the next release opens
+
+
 def film(words=WORDS, events=EVENTS, frames=300):
     return OS.film_of(events, words, 50, frames, 'Inter', ['latin'])
 
@@ -68,9 +73,9 @@ def voice_of(vid):
     return {'voice_id': vid, 'name': 'Meera', 'verified_languages': [{'language': 'ta'}]}
 
 
-def started(session=None, said='Tamil', voice='own', provider=None, its=None):
+def started(session=None, said='Tamil', voice='own', provider=None, its=None, text='language'):
     session = session if session is not None else L.new_session()
-    return session, L.start(session, its or items(), OWN, said, voice, provider or Provider(), voice_of, USER)
+    return session, L.start(session, its or items(), OWN, said, voice, provider or Provider(), voice_of, USER, text)
 
 
 def ready(speed=15.0, its=None, **kw):
@@ -94,7 +99,7 @@ class Conn:
                     conn.rows.append({'id': f'job-{len(conn.rows) + 1}', 'status': 'queued', 'request': params[2].obj, 'result': None, 'error': None})
                     return conn.rows[-1]
                 if 'digest' in sql:
-                    return next((r for r in reversed(conn.rows) if r['request']['digest'] == params[1] and r['status'] in params[2]), None)
+                    return next((r for r in reversed(conn.rows) if r['request'].get('digest') == params[1] and r['status'] in params[2]), None)
                 return next((r for r in conn.rows if r['id'] == params[0]), None)
         return R()
 
@@ -131,7 +136,7 @@ def test_the_start_asks_for_the_voice_and_offers_the_films_own_first():
     assert e.value.code == 'LANGUAGE_VOICE' and 'Asha' in e.value.message and '--voice own' in e.value.message
     for voice in (None, 'own'):   # an older film whose voice is not on record: said, and a voice is asked by its id
         with pytest.raises(Problem) as e:
-            L.start(L.new_session(), items(), {'voice_id': None, 'name': None}, 'Tamil', voice, Provider(), voice_of, USER)
+            L.start(L.new_session(), items(), {'voice_id': None, 'name': None}, 'Tamil', voice, Provider(), voice_of, USER, 'language')
         assert 'not on record' in e.value.message and '--voice own' not in e.value.message
 
 
@@ -435,7 +440,7 @@ def test_approval_1_is_recorded_with_the_operators_words():
     L.put_words(entry, items(), TA, None, USER)
     L.approve(entry, items(), 'yes, the Tamil words are right', USER)
     v = L.view(entry, items())
-    assert entry['approval']['quote'] == 'yes, the Tamil words are right' and entry['approval']['by'] == 'u1' and v['state'] == 'approved' and v['out_of_date'] == []
+    assert entry['approval']['quote'] == 'yes, the Tamil words are right' and entry['approval']['by'] == 'u1' and v['state'] == 'speak' and v['out_of_date'] == []
 
 
 def test_approval_waits_for_the_speed_a_complete_translation_and_the_operators_words():
@@ -458,7 +463,7 @@ def test_lines_over_their_limit_do_not_stop_the_approval_and_are_counted():
     _, entry = ready(10.0)
     L.put_words(entry, items(), TA, None, USER)
     out = L.approve(entry, items(), 'approved as it is', USER)
-    assert out['state'] == 'approved' and len(out['marks']) == 1
+    assert out['state'] == 'speak' and len(out['marks']) == 1
 
 
 def test_approving_twice_keeps_the_first_approval():
@@ -475,7 +480,7 @@ def test_a_line_changed_after_the_approval_is_marked_and_the_approval_stands():
     L.approve(entry, items(), 'yes', USER)
     L.put_words(entry, items(), {'S003': 'நிறைவு.'}, 'this word instead', USER)
     v = L.view(entry, items())
-    assert v['state'] == 'approved' and entry['lines']['S003']['after_approval'] is True and v['changed_after_approval'] == ['S003']
+    assert v['state'] == 'speak' and entry['lines']['S003']['after_approval'] is True and v['changed_after_approval'] == ['S003']
 
 
 # ---------- out of date after an English change ----------
@@ -494,7 +499,7 @@ def test_new_word_times_mark_the_language_out_of_date_and_keep_the_words():
     assert v['state'] == 'out of date' and v['out_of_date'] == ['narration'] and 'slots changed' in v['next'] and 'words are kept' in v['next']
     assert v['problems'] == [] and entry['lines']['S001']['text'] == TA['S001']
     L.approve(entry, items(later), 'yes again', USER)
-    assert L.view(entry, items(later))['state'] == 'approved'
+    assert L.view(entry, items(later))['state'] == 'speak'
 
 
 def test_a_changed_overlay_marks_the_language_out_of_date_and_asks_for_its_lines_only():
@@ -554,7 +559,7 @@ def test_a_film_with_no_camera_footage_gives_its_list(world):
     its, own = L.film_now(w['store'], w['run'], w['outputs'], session)
     assert [i['english'] for i in its] == ['The brick is pressed.', 'It is cured for a week.', 'Then it goes to the site.'] and {i['kind'] for i in its} == {'sentence'}
     assert its[0]['slot_s'] == 1.6 and len(its[0]['on_screen']) == 1 and own['voice_id'] == 'v-own' and own['name'] == 'Asha'
-    _, entry = L.start(session, its, own, 'Tamil', 'own', Provider(), voice_of, USER), None
+    _, entry = L.start(session, its, own, 'Tamil', 'own', Provider(), voice_of, USER, 'language'), None
     assert session['languages']['ta']['voice']['own'] is True
 
 
@@ -586,7 +591,9 @@ def test_the_routes_carry_a_language_from_the_start_to_approval_1(world, monkeyp
     import uuid
     from app import core, main
     w = recorded(world)
-    w['outputs'].append({'id': 'a1', 'stage': 'assembly', 'unit': None, 'summary': {}, 'files': [], 'accepted_quote': 'watched and listened'})
+    w['outputs'].append({'id': 'a1', 'stage': 'assembly', 'unit': None, 'summary': {'version': 1}, 'files': [{'name': 'assembly.mp4', 'key': 'run-1/stage3/a.mp4', 'sha256': 'f' * 64, 'bytes': 9}],
+                         'accepted_quote': 'watched and listened'})
+    w['store'].put('run-1/stage3/render-assembly-v1.json', b'{}')
     next(o for o in w['outputs'] if o['stage'] == 'voice')['summary'].update(voice_id='v-own', name='Asha', settings=OWN['settings'], source_script='d' * 64)
     conn, store = Conn(), w['store']
     monkeypatch.setattr(core, 'load_run', lambda c, user, run_id, lock=False, stage=None: w['run'])
@@ -599,8 +606,8 @@ def test_the_routes_carry_a_language_from_the_start_to_approval_1(world, monkeyp
     assert body(main.languages_show(rid, USER, conn)) == {'languages': [], 'own_voice': 'Asha', 'sample_english': ['The brick is pressed.', 'It is cured for a week.', 'Then it goes to the site.']}
     with pytest.raises(Problem) as e:
         main.languages_start(rid, new(main.LanguageStart, language='Tamil'), USER, conn)
-    assert e.value.code == 'LANGUAGE_VOICE' and not store.exists('run-1/languages/session.json')   # a refused start records nothing
-    out = body(main.languages_start(rid, new(main.LanguageStart, language='Tamil', voice='own'), USER, conn))
+    assert e.value.code == 'LANGUAGE_TEXT' and 'base film' in e.value.message and not store.exists('run-1/languages/session.json')   # a refused start records nothing
+    out = body(main.languages_start(rid, new(main.LanguageStart, language='Tamil', voice='own', text='language'), USER, conn))
     assert out['state'] == 'sample' and 'Translate the sample lines' in out['next'] and len(out['sample_english']) == 3 and not conn.rows
     with pytest.raises(Problem) as e:   # no limit before the speed is measured
         main.languages_list(rid, 'ta', USER, conn)
@@ -624,8 +631,8 @@ def test_the_routes_carry_a_language_from_the_start_to_approval_1(world, monkeyp
         main.languages_words(rid, new(main.LanguageWords, language='Hindi', lines=ta), USER, conn)
     assert 'not started' in e.value.message
     out = body(main.languages_approve(rid, new(main.LanguageApproval, language='ta', quote='yes, approved'), USER, conn))
-    assert out['state'] == 'approved' and out['approval']['quote'] == 'yes, approved'
-    assert body(main.languages_show(rid, USER, conn))['languages'][0]['state'] == 'approved'
+    assert out['state'] == 'speak' and out['approval']['quote'] == 'yes, approved'
+    assert body(main.languages_show(rid, USER, conn))['languages'][0]['state'] == 'speak'
 
 
 def test_a_number_written_the_languages_way_is_the_same_number():

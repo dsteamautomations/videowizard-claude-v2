@@ -419,9 +419,14 @@ def timeline_narration(r, narration, pieces, total_frames, out):
             parts.append(r.silence(float(Fraction(p['timeline_start_frame'] - cursor) / fps), r.work / f'a1-pause-{j}.wav'))
         seg = r.work / f'a1-piece-{j}.wav'
         a, b = Fraction(p['source_start_frame']) / fps, Fraction(p['source_end_frame']) / fps
-        run([ffmpeg(), '-y', '-v', 'error', '-i', str(narration), '-af', f'atrim=start={float(a):.6f}:end={float(b):.6f},asetpts=N/SR/TB', '-ar', '48000', '-ac', '2', str(seg)])
+        cut = f'atrim=start={float(a):.6f}:end={float(b):.6f},asetpts=N/SR/TB'
+        length = p['source_end_frame'] - p['source_start_frame']
+        if p.get('frames'):   # a language's sentence (1 Dec 2026): played at its speed, then exactly its frames long
+            cut += (f",atempo={float(p['speed']):.4f}" if float(p.get('speed') or 1) > 1.0005 else '') + ',apad'
+            length = int(p['frames'])
+        run([ffmpeg(), '-y', '-v', 'error', '-i', str(narration), '-af', cut, *(['-t', f'{float(Fraction(length) / fps):.6f}'] if p.get('frames') else []), '-ar', '48000', '-ac', '2', str(seg)])
         parts.append(seg)
-        cursor = p['timeline_start_frame'] + (p['source_end_frame'] - p['source_start_frame'])
+        cursor = p['timeline_start_frame'] + length
     lst = r.work / 'a1-timeline.txt'
     lst.write_text(''.join(f"file '{Path(x).as_posix()}'\n" for x in parts), encoding='utf-8')
     run([ffmpeg(), '-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', str(lst), '-af', 'apad', '-t', f'{float(Fraction(total_frames) / fps):.6f}', '-ar', '48000', '-ac', '2', str(out)])

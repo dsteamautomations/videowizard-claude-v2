@@ -102,6 +102,16 @@ def piece_cost(pieces, metas, paid):
     return total
 
 
+def timing_checked(snap, timing):
+    """The timing of a recording, checked. A narration of the film: every word in order with a length (`check_words`). A language recording (1 Dec 2026)
+    is read sentence by sentence, never word by word, so a word the provider gives no length does not fail it; its letters must be the words sent."""
+    if not str(snap.get('kind') or '').startswith('language'):
+        return check_words(timing)
+    if not timing.get('script_characters_match') or not timing.get('words'):
+        raise ValueError('The letter times of the voice do not match the words sent.')
+    return timing
+
+
 def process_voice(job, provider=None, store=None, renew=None):
     """Returns (status, result, error, cost, retry_in_minutes). A timed narration is one or more pieces (design/40); an audition is one request."""
     provider, store = provider or ElevenLabs(), store or storage()
@@ -141,7 +151,7 @@ def process_voice(job, provider=None, store=None, renew=None):
                   'history_item_id': metas[0]['headers'].get('history-item-id'), 'pieces': piece_results}
         timing = timing_evidence(snap, alignments)
         timing['audio'] = inspect_audio(audio_path)
-        check_words(clamp_words(timing, ALIGNMENT_TOLERANCE_S))
+        timing_checked(snap, clamp_words(timing, ALIGNMENT_TOLERANCE_S))
         timing_key = key.removesuffix('.mp3') + '.timing.json'
         timing_data = json.dumps(timing, ensure_ascii=False).encode('utf-8')
         store.put(timing_key, timing_data, 'application/json')
