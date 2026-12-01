@@ -11,11 +11,11 @@ def test_a_package_with_camera_files_reads_as_before():
     assert '--originals "<folder>"' in how and 'The camera copies were left out' in copies
     assert vw.download_words(CAMERA, (), True, 'VW-T')[1] == ''
     assert 'relink-check' in vw.download_words({**CAMERA, 'camera_copies': 'copies'}, (), True, 'VW-T')[1]
-    assert vw.download_words(CAMERA, ('original',), False, 'VW-T')[0] == vw.handoff.free_route_text('VW-T')
+    assert vw.download_words(CAMERA, ('original',), False, 'VW-T')[0] == vw.handoff.try_route_text(True) and '--originals "<folder>"' in vw.handoff.try_route_text(True)
 
 
 def test_a_package_with_no_camera_file_names_no_originals_and_no_copies():
     how, copies = vw.download_words(NONE, ('original',), True, 'VW-T')
     assert copies == '' and '`vw delivery open`' in how and 'Resolve must be running' in how
     assert not [w for w in ('camera', 'original', 'relink') if w in how.lower()]
-    assert vw.download_words(NONE, ('original',), False, 'VW-T') == (vw.handoff.free_route_text('VW-T'), '')
+    assert vw.download_words(NONE, ('original',), False, 'VW-T') == (vw.handoff.try_route_text(False), '') and 'originals' not in vw.handoff.try_route_text(False)

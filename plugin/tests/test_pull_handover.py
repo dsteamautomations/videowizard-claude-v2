@@ -53,8 +53,9 @@ def test_pull_with_resolve_and_a_current_package_offers_the_hand_over_first(pull
     assert ('GET', '/api/runs/run-1/next') in calls and not [c for c in calls if c[0] == 'POST']   # the run is this computer's already: nothing is written
 
 
-def test_pull_with_free_resolve_names_the_edition(pulled):
-    assert 'DaVinci Resolve (free) is on this computer' in pulled(nxt(), FREE)[2]
+def test_pull_with_a_resolve_not_named_studio_does_not_call_it_free(pulled):   # VW-25, 1 Dec 2026: a paid Resolve under the plain name
+    text = pulled(nxt(), FREE)[2]
+    assert 'DaVinci Resolve is on this computer' in text and '(free)' not in text
 
 
 def test_he5_pull_without_resolve_says_so_and_names_what_can_be_done_here(pulled):

@@ -173,9 +173,35 @@ def test_open_on_studio_imports_and_reports_and_on_free_shows_the_steps(cli, mon
     monkeypatch.setattr(vw.handoff, 'find_resolve', lambda: {'found': True, 'version': '21.1', 'edition': 'studio'})
     code, out, err = run(args(what='open'), capsys)
     assert code == 0 and out['report']['drt_verified'] and [s[0] for s in sent] == ['resolve/reserve', 'resolve/mark', 'resolve/mark'] and sent[2][1]['report']['route'] == 'studio'
+    # VW-25, 1 Dec 2026: a paid Resolve whose installed name does not say Studio is imported by scripting all the same
+    del sent[:]
     monkeypatch.setattr(vw.handoff, 'find_resolve', lambda: {'found': True, 'version': '21.1', 'edition': 'free'})
     code, out, err = run(args(what='open'), capsys)
-    assert code == 0 and 'File > Import > Timeline' in out['open']
+    assert code == 0 and out['report']['drt_verified'] and [s[0] for s in sent] == ['resolve/reserve', 'resolve/mark', 'resolve/mark'] and sent[2][1]['report']['route'] == 'studio'
+    # Resolve refuses (the free edition, not running, or external scripting off): the three hand steps, nothing written to the record
+    del sent[:]
+    import resolve_bridge
+    def refuses(*a, **k):
+        raise RuntimeError('no scripting')
+    monkeypatch.setattr(resolve_bridge, 'studio_import', refuses)
+    code, out, err = run(args(what='open'), capsys)
+    assert code == 0 and 'File > Import > Timeline' in out['open'] and sent == [] and 'External scripting using: Local' in err
+    # Resolve not found: the hand steps as before
+    monkeypatch.setattr(vw.handoff, 'find_resolve', lambda: {'found': False, 'version': None, 'edition': None})
+    code, out, err = run(args(what='open'), capsys)
+    assert code == 0 and 'File > Import > Timeline' in out['open'] and sent == []
+
+
+def test_a_reported_step_is_refused_with_the_way_to_do_it_again_and_close_sends_closed(cli, monkeypatch, capsys):
+    m, sent, tmp_path = cli
+    d, manifest = edit(tmp_path)
+    st = listed(tmp_path, manifest, resolve={'state': 'reported', 'machine': 'OTHER-PC'})
+    monkeypatch.setattr(vw, 'call', lambda *a, **k: st)
+    monkeypatch.setattr(vw.handoff, 'find_resolve', lambda: {'found': True, 'version': '21.1', 'edition': 'free'})
+    code, out, err = run(args(what='open'), capsys)
+    assert code == 2 and 'resolve --close' in out['message'] and sent == []
+    code, out, err = run(args(what='resolve', close=True, note='redo with the paid Resolve'), capsys)
+    assert code == 0 and sent[0][0] == 'resolve/mark' and sent[0][1]['state'] == 'closed' and sent[0][1]['note'] == 'redo with the paid Resolve'
 
 
 def test_relink_check_needs_the_originals_folder_and_reports_each_line(cli, monkeypatch, capsys):

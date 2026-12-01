@@ -60,7 +60,7 @@ def test_the_resolve_check_reads_windows_and_mac_and_says_studio_free_or_not_fou
 def test_the_check_is_said_in_plain_words():
     gb = 1024 ** 3
     assert H.check_words({'found': True, 'version': '21.1', 'edition': 'studio'}, int(3.2 * gb), 140 * gb) == 'Resolve 21.1 Studio found. 3.2 GB needed, 140 GB free.'
-    assert H.check_words({'found': True, 'version': '21.1', 'edition': 'free'}, gb, 10 * gb) == 'Resolve 21.1 (free) found. The edit will open by one import step, shown at the end. 1.0 GB needed, 10 GB free.'
+    assert H.check_words({'found': True, 'version': '21.1', 'edition': 'free'}, gb, 10 * gb) == 'Resolve 21.1 found. Its name does not say Studio: `vw delivery open` tries the import by itself, and gives one import step by hand if Resolve refuses. 1.0 GB needed, 10 GB free.'
     assert H.check_words({'found': False, 'version': None, 'edition': None}, gb, 10 * gb) == 'Resolve not found. Install it, then press the button again.'
     assert H.check_words({'found': True, 'version': '21.1', 'edition': 'studio'}, 50 * gb, 10 * gb) == 'Resolve 21.1 Studio found. Not enough disk space: 50.0 GB needed, 10 GB free. Free some space, then press the button again.'
 
@@ -175,7 +175,7 @@ def test_download_checks_downloads_cross_checks_and_writes_the_timeline(cli, mon
     got = []
     monkeypatch.setattr(vw, 'download_bundle', lambda m, man, into=None, **kw: got.append(into) or {})
     code, out, err = run(args(what='download'), capsys)
-    assert code == 0 and got == [d] and out['check']['ok'] and out['resolve']['edition'] == 'free' and 'free' in out['open'].lower()
+    assert code == 0 and got == [d] and out['check']['ok'] and out['resolve']['edition'] == 'free' and '`vw delivery open' in out['open'] and 'External scripting using: Local' in out['open']   # VW-25, 1 Dec 2026: the tool tries, nobody guesses the edition
     assert 'file:///' in (d / 'Timeline' / 'VW-9.fcpxml').read_text(encoding='utf-8')
 
 

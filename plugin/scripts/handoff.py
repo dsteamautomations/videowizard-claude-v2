@@ -61,7 +61,9 @@ def _short(version):
 
 
 def find_resolve(system=None, entries=None, plist=None):
-    """{'found', 'version', 'edition'}: edition is 'studio' or 'free'. Windows reads the installed programs; Mac the app's Info.plist."""
+    """{'found', 'version', 'edition'}: edition is 'studio' or 'free'. Windows reads the installed programs; Mac the app's Info.plist.
+    'free' means only that the name does not say Studio (VW-25, 1 Dec 2026: a paid Resolve installed under the plain name): nothing is decided
+    by it any more, `vw delivery open` tries the import by itself either way."""
     system = system or platform.system()
     none = {'found': False, 'version': None, 'edition': None}
     if system == 'Windows':
@@ -101,12 +103,12 @@ def check_words(resolve, needed, free):
     """The answer in plain words (design/107 Step B)."""
     if not resolve.get('found'):
         return 'Resolve not found. Install it, then press the button again.'
-    head = f"Resolve {resolve.get('version') or ''} {'Studio' if resolve.get('edition') == 'studio' else '(free)'} found.".replace('  ', ' ')
+    head = f"Resolve {resolve.get('version') or ''} {'Studio ' if resolve.get('edition') == 'studio' else ''}found.".replace('  ', ' ')
     sizes = f'{needed / GB:.1f} GB needed, {free / GB:.0f} GB free.'
     if needed > free:
         return f'{head} Not enough disk space: {sizes[:-1]}. Free some space, then press the button again.'
     if resolve.get('edition') == 'free':
-        return f'{head} The edit will open by one import step, shown at the end. {sizes}'
+        return f'{head} Its name does not say Studio: `vw delivery open` tries the import by itself, and gives one import step by hand if Resolve refuses. {sizes}'
     return f'{head} {sizes}'
 
 
@@ -219,6 +221,13 @@ def write_timeline_for(edit_dir, manifest, base=None):
 
 
 # ---------- Step F (free Resolve) and Step G ----------
+
+def try_route_text(camera):
+    """VW-25, 1 Dec 2026: what follows a download when the program's name does not say Studio. The tool tries; nobody guesses the edition."""
+    cmd = '`vw delivery open --originals "<folder>"`' if camera else '`vw delivery open`'
+    return (f"Next: {cmd}, with Resolve running and external scripting on (Preferences > System > General > External scripting using: Local). "
+            'The paid Resolve (Studio) then imports the timeline by itself and checks it; when Resolve refuses, the command gives the three hand steps.')
+
 
 def free_route_text(code):
     return (f"Free Resolve: three steps. 1. Open DaVinci Resolve and make a new project. 2. File > Import > Timeline, and pick Timeline/{code}.fcpxml in runs/{code}/edit/. "

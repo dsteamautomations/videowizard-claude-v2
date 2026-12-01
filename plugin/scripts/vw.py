@@ -710,7 +710,7 @@ def pull_line(code, nxt, found):
     With Resolve and a current package the hand-over is named first; without Resolve, what can be done here and what waits."""
     s3 = (nxt or {}).get('stage3') or {}
     hand, do = s3.get('handover'), s3.get('do_next')
-    here = (f"DaVinci Resolve {'Studio' if found.get('edition') == 'studio' else '(free)'} is on this computer" if found.get('found')
+    here = (f"DaVinci Resolve {'Studio ' if found.get('edition') == 'studio' else ''}is on this computer" if found.get('found')
             else 'DaVinci Resolve is not on this computer')
     if not hand:
         return f'Pulled {code}. {next_line(nxt)} {here}.'
@@ -3853,7 +3853,7 @@ def download_words(manifest, skip, studio, code):
     """(how to open the edit, what to say of the camera copies) after a download. SK, 23 Nov 2026: a package with no camera file (a film with no
     clip in its cut) names no originals, no copies and no relink."""
     camera = any(f.get('role') == 'original' for f in manifest['files'])
-    how = handoff.free_route_text(code) if not studio else \
+    how = handoff.try_route_text(camera) if not studio else \
         'Resolve Studio found: `vw delivery open --originals "<folder>"` links the camera cuts to the originals and imports the timeline into Resolve (Resolve must be running with external scripting on).' if camera else \
         'Resolve Studio found: `vw delivery open` imports the timeline into Resolve (Resolve must be running with external scripting on).'
     copies = " The camera copies were left out: the cuts name your originals (`vw delivery download --camera` brings the copies)." if skip and camera else ''
@@ -3982,11 +3982,11 @@ def cmd_delivery(a):
         emit({'resolve': found, 'check': rep, 'edit': str(edit_dir), 'open': how, 'camera_copies': manifest.get('camera_copies')}, 0, f"{words} {rep['present']} checked, {rep['cuts']} cuts, {rep['timeline_frames']} frames: the edit is in {edit_dir}.{copies} {how}")
     if a.what == 'open':   # design/107 Step F: Studio imports the timeline by scripting and reads it back; free Resolve gets the three steps
         found = handoff.find_resolve()
-        if found.get('edition') == 'studio':
+        if found.get('found'):   # VW-25, 1 Dec 2026: tried on any Resolve found (the name does not tell a paid one); before: only when the name said Studio
             st = call('GET', f'/api/runs/{run}/stage3')
             led = st.get('resolve') or {}   # review 27 Oct: never imported twice
             if led.get('state') in ('reserved', 'dispatched', 'reported'):
-                emit({'action': 'refused', 'ledger': led, 'message': f"The Resolve step is already {led['state']} on {led.get('machine')}: the timeline is in Resolve there. Next: `vw delivery zip`, or `vw delivery resolve --inspect`."}, 2)
+                emit({'action': 'refused', 'ledger': led, 'message': f"The Resolve step is already {led['state']} on {led.get('machine')}: the timeline is in Resolve there. Next: `vw delivery zip`, or `vw delivery resolve --inspect`. To do the step again: `vw delivery resolve --close --note \"<why>\"`, then `vw delivery open`."}, 2)
             sys.path.insert(0, str(Path(__file__).resolve().parent))
             import resolve_bridge
             manifest = _current_list(m, st)
@@ -4006,7 +4006,7 @@ def cmd_delivery(a):
             try:
                 report = resolve_bridge.studio_import(resolve_bridge.adapter(), ws / 'edit', manifest, m['code'], timeline=relinked)
             except (SystemExit, Exception) as exc:   # Resolve not running, scripting off, or an import failure: the free route still works
-                emit({'open': handoff.free_route_text(m['code']), 'studio_error': str(exc)}, 0, f'Resolve Studio could not import by scripting ({exc}). ' + handoff.free_route_text(m['code']))
+                emit({'open': handoff.free_route_text(m['code']), 'studio_error': str(exc)}, 0, f'Resolve did not take the import by scripting ({exc}): it is the free edition, or it is not running, or external scripting is off (Preferences > System > General > External scripting using: Local). ' + handoff.free_route_text(m['code']))
             report = _kept_timeline(m, report)
             kept = ' The timeline file is kept on the server too.' if isinstance(report.get('drt'), dict) else ' The timeline file could not be uploaded: the delivery record will hold no Resolve timeline file; the hand-over goes on.'
             write(base + '/resolve/reserve', {'machine': machine_id(), 'authorization': 'Resolve Studio import by the plugin'})
