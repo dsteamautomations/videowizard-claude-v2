@@ -2435,6 +2435,177 @@ class OverlayStart(Write):
     quote: str = Field(min_length=1, max_length=2000)
 
 
+# ---------- the mascot (big release of 1 Dec 2026, Part B): a client's mascot and its clips; the step of the film after the text overlays ----------
+
+class MascotAdd(Write):
+    name: str = Field(min_length=1, max_length=120)
+    lock: str = Field(min_length=1, max_length=2000)      # the character's fixed description
+    pictures: list[dict]                                   # [{'name', 'content_base64'}], the main reference picture first
+    quote: str = Field(min_length=1, max_length=2000)
+
+
+class MascotClip(Write):
+    name: str = Field(min_length=1, max_length=120)
+    best_for: str = ''
+    content_base64: str | None = None                      # add: the six-second clip on green
+    decision: str | None = None                            # approve, reject, never-use
+    quote: str = Field(min_length=1, max_length=2000)
+
+
+class MascotStart(Write):
+    answer: str
+    quote: str = Field(min_length=1, max_length=2000)
+
+
+class MascotList(Write):
+    document: dict
+
+
+class MascotDecision(Write):
+    moment: str
+    decision: str                                          # approve, remove, change
+    row: dict | None = None                                # change: the moment written whole
+    quote: str = Field(min_length=1, max_length=2000)
+
+
+def _mascot_write(conn, user, run_id, body, fn):
+    """A write on the client's mascot: it belongs to the client, so it is not tied to a step of the film; the film only names the client."""
+    run = core.load_run(conn, user, run_id, lock=True)
+    if not run.get('client_id'):
+        raise Problem(409, 'NOT_ALLOWED', 'This film names no client yet; a mascot belongs to a client.')
+    st, resp = core.with_receipt(conn, user, body_dict(body), lambda: (200, fn(run)))
+    return Response(resp, status_code=st)
+
+
+def _mascot_library(store, run, pictures=False):
+    import base64
+    from . import mascot
+    lib = mascot.library(store, run.get('client_id'))
+    if not lib:
+        return {'mascot': None, 'clips': []}
+    out = {'mascot': lib['name'], 'lock': lib['lock'], 'clips': [{k: c.get(k) for k in ('name', 'best_for', 'status', 'never_use', 'words', 'source')} for c in lib['clips']]}
+    if pictures:   # for the chat: the main reference picture, and the dark-and-light picture of each clip that waits for the operator
+        out['picture_base64'] = base64.b64encode(store.get(lib['pictures'][0]['key'])).decode()
+        for c, shown in zip(lib['clips'], out['clips']):
+            if c['status'] == 'pending':
+                shown['check_base64'] = base64.b64encode(store.get(c['check_key'])).decode()
+    return out
+
+
+@app.get('/api/runs/{run_id}/mascot/library')
+def mascot_library(run_id: UUID, user=User, conn=DB):
+    """The mascot of this film's client: its clips, and the pictures the operator approves a new clip on."""
+    return Response(_mascot_library(storage(), core.load_run(conn, user, run_id), pictures=True))
+
+
+@app.post('/api/runs/{run_id}/mascot/library', dependencies=[Depends(plan_size_guard)])
+def mascot_add(run_id: UUID, body: MascotAdd, user=User, conn=DB):
+    import base64 as b64
+    from . import mascot
+
+    def fn(run):
+        kinds = {'png': 'image/png', 'jpg': 'image/jpeg', 'jpeg': 'image/jpeg'}
+        pictures = [(str(p.get('name') or ''), b64.b64decode(p.get('content_base64') or ''), kinds.get(str(p.get('name') or '').rsplit('.', 1)[-1].lower())) for p in body.pictures]
+        mascot.add_mascot(storage(), run['client_id'], body.name, body.lock, pictures)
+        return _mascot_library(storage(), run)
+    return _mascot_write(conn, user, run_id, body, fn)
+
+
+@app.post('/api/runs/{run_id}/mascot/clip', dependencies=[Depends(plan_size_guard)])
+def mascot_clip(run_id: UUID, body: MascotClip, user=User, conn=DB):
+    """Add a clip to the client's mascot (it then waits for the operator, shown on dark and light), or record the operator's word on one."""
+    import base64 as b64
+    import tempfile
+    from . import mascot
+
+    def fn(run):
+        store = storage()
+        if body.content_base64:
+            with tempfile.TemporaryDirectory() as folder:   # ponytail: FFmpeg runs inside the request (a six-second clip, a few seconds); a worker job if clips ever get long
+                mascot.add_clip(store, run['client_id'], body.name, body.best_for, b64.b64decode(body.content_base64), folder)
+        elif body.decision in ('approve', 'reject'):
+            mascot.decide_clip(store, run['client_id'], body.name, body.decision == 'approve', body.quote)
+        elif body.decision == 'never-use':
+            mascot.never_use(store, run['client_id'], body.name, body.quote)
+        else:
+            raise Problem(422, 'MASCOT_CLIP', 'Give the clip as a file to add it, or a decision: approve, reject, never-use.')
+        return _mascot_library(store, run)
+    return _mascot_write(conn, user, run_id, body, fn)
+
+
+@app.get('/api/runs/{run_id}/mascot/start')
+def mascot_start_card(run_id: UUID, user=User, conn=DB):
+    """The start question: does this film have a mascot? With the client's mascot when it has one."""
+    from . import mascot_stage
+    run = core.load_run(conn, user, run_id)
+    store = storage()
+    return Response({**_mascot_library(store, run, pictures=True), 'answers': [{'id': a, 'label': label} for a, label in mascot_stage.ANSWERS],
+                     'recorded': mascot_stage.session_of(store, run).get('start')})
+
+
+@app.post('/api/runs/{run_id}/mascot/start')
+def mascot_start_answer(run_id: UUID, body: MascotStart, user=User, conn=DB):
+    from . import mascot, mascot_stage, overlay_stage
+
+    def fn(run, outputs):
+        store = storage()
+        lib = mascot.library(store, run.get('client_id'))
+        session = mascot_stage.session_of(store, run)
+        problems = mascot_stage.answer(store, run, session, body.answer, lib)
+        if problems:
+            raise Problem(422, 'MASCOT_START', problems[0])
+        out = {'start': session['start'], 'open': mascot_stage.open_points(session, lib)}
+        if body.answer == 'yes':   # the advice, the client's mascot and the film's shots with their numbered words: what the list is written from
+            guide = (Path(__file__).resolve().parents[1] / 'procedures' / 'mascot-guide.md').read_text(encoding='utf-8') + mascot_stage.library_part(lib)
+            try:
+                film_, _page, events, _keys, _overlays, _lib = mascot_stage.context(store, run, outputs)
+            except Problem:
+                film_, events = None, ()
+            out['guide'] = guide + overlay_stage.film_part(film_, events)
+        return out
+    return _s2(conn, user, run_id, ('visuals', 'assembly'), body, fn)
+
+
+@app.get('/api/runs/{run_id}/mascot')
+def mascot_show(run_id: UUID, user=User, conn=DB):
+    """The mascot step: the moments with their pictures, what the worker is busy with, what the editor's package still waits for."""
+    from . import mascot_stage
+    run = core.load_run(conn, user, run_id)
+    store = storage()
+    film_, page, _events, _keys, _overlays, lib = mascot_stage.context(store, run, core.current_outputs(conn, run['id']))
+    return Response(mascot_stage.report(conn, store, run, mascot_stage.session_of(store, run), film_, page, lib))
+
+
+@app.post('/api/runs/{run_id}/mascot/list', dependencies=[Depends(size_guard)])
+def mascot_list(run_id: UUID, body: MascotList, user=User, conn=DB):
+    from . import mascot_stage
+
+    def fn(run, outputs):
+        store = storage()
+        film_, page, events, keys, overlays, lib = mascot_stage.context(store, run, outputs)
+        session = mascot_stage.session_of(store, run)
+        out = mascot_stage.propose(store, run, session, body.document, film_, lib, overlays)
+        if out['problems']:
+            raise Problem(422, 'MASCOT_LIST', 'The list was not recorded. ' + ' | '.join(out['problems']), problems=out['problems'])
+        return mascot_stage.after(conn, store, run, session, film_, page, events, keys, lib, out['to_draw'])
+    return _s2(conn, user, run_id, ('visuals', 'assembly'), body, fn)
+
+
+@app.post('/api/runs/{run_id}/mascot/decide', dependencies=[Depends(size_guard)])
+def mascot_decide(run_id: UUID, body: MascotDecision, user=User, conn=DB):
+    from . import mascot_stage
+
+    def fn(run, outputs):
+        store = storage()
+        film_, page, events, keys, overlays, lib = mascot_stage.context(store, run, outputs)
+        session = mascot_stage.session_of(store, run)
+        out = mascot_stage.decide(store, run, session, body.moment, body.decision, film_, lib, body.row, overlays)
+        if out['problems']:
+            raise Problem(422, 'MASCOT_DECISION', out['problems'][0])
+        return mascot_stage.after(conn, store, run, session, film_, page, events, keys, lib, out['to_draw'])
+    return _s2(conn, user, run_id, ('visuals', 'assembly'), body, fn)
+
+
 def _overlay_film(run, outputs):
     """What the start card needs of the film: its font and the scripts it is written in."""
     return {'font': film.font(run), 'scripts': sorted(_film_scripts(outputs)) or ['latin']}

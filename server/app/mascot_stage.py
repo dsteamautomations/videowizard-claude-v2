@@ -417,3 +417,35 @@ def package_digest(session):
 def film_rows(session):
     """The mascot clips as the proof film lays them, before the text overlays (so the text lies on top)."""
     return [{'id': r['id'], 'key': r['key'], 'record_in_frame': r['record_in_frame'], 'frames': r['frames']} for r in package_rows(session)]
+
+
+# ---------- the film, read from the run (the part that needs the run's outputs) ----------
+
+def context(store, run, outputs):
+    """(film, page, events, keys, overlays, library) of a run whose visuals are all recorded and whose text overlays are settled: what the moment list is
+    checked against and what the worker draws on. Each cut carries its kind (the package's own note), each text overlay its place and time."""
+    from . import overlay_stage as OS
+    try:
+        film, page, events, keys = OS.context(store, run, outputs)
+    except Problem as e:
+        raise Problem(e.status, e.code, e.message.replace('The text overlays come after the visuals', 'The mascot comes after the visuals'))
+    o = OS.session_of(store, run)
+    points = OS.open_points(o)
+    if points:
+        raise Problem(409, 'NOT_ALLOWED', f"The mascot comes after the text overlays: {'; '.join(points)}.")
+    notes = {}
+    for i, e in enumerate(events, 1):
+        m = e.get('marker') or {}
+        notes.setdefault(m.get('name') or f'cut {i}', str(m.get('note') or e.get('kind') or ''))
+    film = {**film, 'cuts': [{**c, 'kind': notes.get(c['name'], '')} for c in film['cuts']]}
+    overlays = [{'id': r['id'], 'kind': r['row']['kind'], 'place': r['row']['place'], 'start_frame': r['row']['start_frame'], 'end_frame': r['row']['end_frame']}
+                for r in o.get('rows') or [] if r['state'] != 'removed']
+    return film, page, events, keys, overlays, M.library(store, run.get('client_id'))
+
+
+def library_part(lib):
+    """The client's mascot as the assistant needs it to write the list: the character and each clip a film may use, with what it is best for."""
+    clips = M.usable(lib)
+    rows = [f"- `{c['name']}` | best for: {c['best_for']}" for c in clips] or ['- (no clip yet: every moment is a new clip)']
+    return (f"\n\n## The mascot: {lib['name']}\n\nThe character, never changed: {lib['lock']}\n\nIts clips ({len(clips)}), each six seconds; use each at most once in a film:\n\n"
+            + '\n'.join(rows) + '\n')

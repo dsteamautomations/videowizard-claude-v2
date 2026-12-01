@@ -4282,6 +4282,121 @@ def cmd_language(a):
     emit(out, 0, out['next'])
 
 
+def _mascot_library_shown(m, out):
+    """The client's mascot beside the chat: its main picture, and the dark-and-light picture of each clip that waits for the operator."""
+    import base64 as _b64
+    folder = workspace(m['code']) / 'work' / 'chat'
+    folder.mkdir(parents=True, exist_ok=True)
+    files = []
+    if out.get('picture_base64'):
+        (folder / 'mascot.png').write_bytes(_b64.b64decode(out.pop('picture_base64')))
+        files.append(str(folder / 'mascot.png'))
+    for c in out.get('clips') or []:
+        data = c.pop('check_base64', None)
+        if data:
+            path = folder / f"mascot-clip-{re.sub(r'[^a-z0-9]+', '-', c['name'].lower()).strip('-')}.png"
+            path.write_bytes(_b64.b64decode(data))
+            c['check_file'] = str(path)
+            files.append(str(path))
+    return files
+
+
+def _mascot_shown(m, out):
+    """The pictures of the moments saved beside the chat, and the lines to say: facts only, the operator judges."""
+    files = []
+    for o in out.get('moments') or []:
+        if o.get('still'):
+            o['still_file'] = _download(m, o['still'], f"work/chat/mascot-{o['id']}.jpg")
+            if o['state'] == 'proposed':
+                files.append(o['still_file'])
+    lines = [f"{o['id']} ({o['state']}): {o['clip'] or 'NEW clip (' + o['new']['way'] + '): ' + o['new']['action']}, {o['shot']}, {o['start_s']:g} to {o['end_s']:g} s, {o['place']}"
+             + (f"; {'; '.join(o['facts'])}" if o['facts'] else '') + (f". Why: {o['why']}" if o.get('why') else '') for o in out.get('moments') or []]
+    say = ' | '.join(lines) or 'No moment is proposed yet.'
+    if out.get('busy'):
+        say += f" The server is still making {', '.join(out['busy'])}: run `vw mascot show` again in a moment."
+    if out.get('failed'):
+        say += ' Could not be made: ' + '; '.join(f'{k}: {v}' for k, v in out['failed'].items()) + '.'
+    say += (' The package waits for: ' + '; '.join(out['open']) + '.') if out.get('open') else " The mascot is settled: the editor's package can be made (`vw delivery bundle`)."
+    emit({**out, 'show_files': files}, 0, say + ' Show each waiting moment with its picture and its facts; say no judgment of your own. The operator answers Approve, Change (their words) or Remove: '
+         '`vw mascot approve|remove M01`, `vw mascot change M01 --file <moment.json>`, each with --quote.')
+
+
+def cmd_mascot(a):
+    """The mascot (1 Dec 2026): a client's own character at chosen moments of the film, after the text overlays. `vw mascot start` asks whether this film
+    has a mascot; `--answer yes|none --quote` records it. `vw mascot library` shows the client's mascot and its clips; `vw mascot add --name --lock --pictures`
+    gives a client its mascot; `vw mascot clip add --name --best-for --file`, `vw mascot clip approve|reject|never-use --name` keep its clips.
+    `vw mascot list --file <list.json>` records the assistant's moments; `vw mascot show` shows them; `vw mascot approve|remove|change M01` record the operator's word."""
+    import base64 as _b64
+    m = active()
+    base = f"/api/runs/{m['run_id']}/mascot"
+
+    def quoted():
+        if not (a.quote or '').strip():
+            emit({'action': 'refused', 'message': "Ask the operator, then pass their own words with --quote."}, 2)
+        return a.quote
+
+    def library(out, say):
+        files = _mascot_library_shown(m, out)
+        waiting = [c['name'] for c in out.get('clips') or [] if c.get('status') == 'pending']
+        emit({**out, 'show_files': files}, 0, say + (f" Waiting for the operator: {', '.join(waiting)}. Show each clip's picture (the character on a dark and on a light ground) and ask: are the "
+             'edges clean and is the character whole? Record `vw mascot clip approve|reject --name "<clip>" --quote "<their words>"`.' if waiting else ''))
+    if a.what == 'show':
+        return _mascot_shown(m, call('GET', base, wait=120))
+    if a.what == 'library':
+        out = call('GET', base + '/library')
+        if not out.get('mascot'):
+            emit(out, 0, 'This client has no mascot. To give it one, ask the operator for its name, the character\'s description (what never changes) and its main picture, then '
+                 '`vw mascot add --name "<name>" --lock "<description>" --pictures <main.png>[,<more.png>] --quote "<their words>"`.')
+        return library(out, f"The mascot of this client is {out['mascot']}, with {len(out['clips'])} clip(s).")
+    if a.what == 'add':
+        files = [Path(x.strip()) for x in (a.pictures or '').split(',') if x.strip()]
+        if not (a.name and a.lock and files) or any(not f.exists() for f in files):
+            emit({'action': 'refused', 'message': 'Give the name, the description and the picture files: `vw mascot add --name "<name>" --lock "<description>" --pictures <main.png>[,<more.png>]`.'}, 2)
+        out = write(base + '/library', {'name': a.name, 'lock': a.lock, 'quote': quoted(), 'pictures': [{'name': f.name, 'content_base64': _b64.b64encode(f.read_bytes()).decode('ascii')} for f in files]})
+        emit(out, 0, f"Recorded: this client's mascot is {out['mascot']}. Add its clips, one at a time: `vw mascot clip add --name \"<clip>\" --best-for \"<what it suits>\" --file <clip.mp4>` "
+             '(six seconds, 16:9, the character on a plain green ground).')
+    if a.what == 'clip':
+        if a.item == 'add':
+            f = Path(a.file) if a.file else None
+            if not (a.name and a.best_for and f and f.exists()):
+                emit({'action': 'refused', 'message': 'Give the clip\'s name, what it is best for, and the file: `vw mascot clip add --name "<clip>" --best-for "<what it suits>" --file <clip.mp4>`.'}, 2)
+            out = write(base + '/clip', {'name': a.name, 'best_for': a.best_for, 'content_base64': _b64.b64encode(f.read_bytes()).decode('ascii'), 'quote': a.quote or 'added from a file'}, wait=300)
+            return library(out, f"The clip {a.name} is added and waits for the operator.")
+        if a.item not in ('approve', 'reject', 'never-use') or not a.name:
+            emit({'action': 'refused', 'message': 'One of: `vw mascot clip add|approve|reject|never-use --name "<clip>"`.'}, 2)
+        out = write(base + '/clip', {'name': a.name, 'decision': a.item, 'quote': quoted()})
+        return library(out, f"Recorded: {a.name}, {a.item}.")
+    if a.what == 'list':
+        doc = load_json(Path(a.file)) if a.file and Path(a.file).exists() else None
+        if not isinstance(doc, dict):
+            emit({'action': 'refused', 'message': 'Give the list as a file: `vw mascot list --file work/mascot/list.json`, holding {"moments": [ … ]}.'}, 2)
+        return _mascot_shown(m, write(base + '/list', {'document': doc}))
+    if a.what in ('approve', 'remove', 'change'):
+        body = {'decision': a.what, 'quote': quoted(), 'moment': a.item or ''}
+        if a.what == 'change':
+            row = load_json(Path(a.file)) if a.file and Path(a.file).exists() else None
+            if not isinstance(row, dict):
+                emit({'action': 'refused', 'message': 'Give the changed moment whole, as a file: `vw mascot change M01 --file work/mascot/M01.json`.'}, 2)
+            body['row'] = row
+        return _mascot_shown(m, write(base + '/decide', body))
+    if not a.answer:   # start: the question
+        out = call('GET', base + '/start')
+        files = _mascot_library_shown(m, out)
+        if not out.get('mascot'):
+            emit(out, 0, 'This client has no mascot, so this film is made without one and nothing waits. If the operator wants one, ask for its name, the character\'s description and its '
+                 'main picture and record `vw mascot add`; then `vw mascot start` again.')
+        emit({**out, 'show_files': files}, 0, f"Ask the operator: does this film have the mascot ({out['mascot']})? Show its picture. Record "
+             '`vw mascot start --answer yes|none --quote "<their words>"`.')
+    out = write(base + '/start', {'answer': a.answer, 'quote': quoted()})
+    guide = out.pop('guide', None)
+    if not guide:
+        emit(out, 0, "Recorded: no mascot in this film. The editor's package can be made (`vw delivery bundle`).")
+    path = workspace(m['code']) / 'work' / 'mascot' / 'guide.md'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(guide, encoding='utf-8')
+    emit(out, 0, f'Recorded. Read {path} (advice on where the mascot appears, its clips, the film\'s shots and numbered words), write the list of moments, and record it with `vw mascot list --file <file>`.')
+
+
 def _overlays_shown(m, out):
     """The stills of the overlays saved beside the chat, and the lines to say: facts only, the operator judges."""
     files = []
@@ -4538,6 +4653,8 @@ def build_parser():
     s.add_argument('--generic', help='mark: the clip names to mark brand-generic, comma-separated; empty for none'); s.add_argument('--clip'); s.add_argument('--quote'); s.set_defaults(fn=cmd_library)
     s = sub.add_parser('overlays', help='the text overlays (28 Nov 2026): the start card and its answer'); s.add_argument('what', choices=['start', 'list', 'show', 'approve', 'remove', 'change', 'approve-all']); s.add_argument('overlay', nargs='?'); s.add_argument('--file')
     s.add_argument('--answer', choices=['defaults', 'change', 'none']); s.add_argument('--kinds'); s.add_argument('--look'); s.add_argument('--quote'); s.set_defaults(fn=cmd_overlays)
+    s = sub.add_parser('mascot', help='the mascot (1 Dec 2026): a client\'s character at chosen moments, after the text overlays'); s.add_argument('what', choices=['start', 'library', 'add', 'clip', 'list', 'show', 'approve', 'remove', 'change']); s.add_argument('item', nargs='?'); s.add_argument('--file')
+    s.add_argument('--answer', choices=['yes', 'none']); s.add_argument('--name'); s.add_argument('--lock'); s.add_argument('--pictures'); s.add_argument('--best-for', dest='best_for'); s.add_argument('--quote'); s.set_defaults(fn=cmd_mascot)
     s = sub.add_parser('language', help='a language version of a finished film (30 Nov 2026): start, the words, the narration, the language film, its files'); s.add_argument('what', choices=['start', 'list', 'words', 'approve', 'status', 'make', 'accept', 'download'])
     s.add_argument('--language'); s.add_argument('--voice'); s.add_argument('--sample'); s.add_argument('--file'); s.add_argument('--quote'); s.add_argument('--text', help='the on-screen text: same (as in the base film) or language'); s.set_defaults(fn=cmd_language)
     for key, helptext in (('category', "the film's video category, read from the script and confirmed by the operator (design/137)"),

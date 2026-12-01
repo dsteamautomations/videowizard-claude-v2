@@ -186,3 +186,19 @@ def test_a_failed_read_of_the_record_is_not_a_missing_record():
     broken = Broken(store)
     with pytest.raises(Problem):
         MS.session_of(broken, RUN)
+
+
+def test_the_assistant_reads_the_character_and_each_usable_clip_with_what_it_is_best_for():
+    lib = {'name': 'Bird', 'lock': 'a long-necked bird-man', 'clips': [{'name': 'namaste', 'slug': 'namaste', 'status': 'approved', 'best_for': 'thanks'},
+                                                                      {'name': 'draft', 'slug': 'draft', 'status': 'pending', 'best_for': 'x'}]}
+    text = MS.library_part(lib)
+    assert '## The mascot: Bird' in text and 'a long-necked bird-man' in text and '- `namaste` | best for: thanks' in text and 'draft' not in text
+    assert 'every moment is a new clip' in MS.library_part({'name': 'Bird', 'lock': 'x', 'clips': []})
+
+
+def test_the_guide_is_for_every_kind_of_film_and_names_no_client():
+    from pathlib import Path
+    guide = (Path(MS.__file__).resolve().parents[1] / 'procedures' / 'mascot-guide.md').read_text(encoding='utf-8')
+    assert '{"moments": [' in guide and '"way": "pictures"' in guide and '"way": "edit"' in guide and 'reference_to_video' not in guide
+    for word in ('Kendra', 'bird', 'kurta', 'mason', 'slab'):
+        assert word not in guide, word
