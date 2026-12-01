@@ -181,3 +181,38 @@ def test_the_entry_is_a_route_with_a_receipt():
     with mock.patch.object(L, 'convert', convert), mock.patch.object(core, 'with_receipt', lambda c, u, b, fn: fn()), mock.patch.object(main, 'storage', lambda: None):
         r = main.convert_run(main.Conversion(request_id=uuid.uuid4(), source='VW-25', language='Tamil'), user=USER, conn=None)
     assert r.status_code == 201 and json.loads(r.body) == {'code': 'VW-31'} and seen == {'code': 'VW-25', 'said': 'Tamil', 'again': False}
+
+
+# ---------- A3: the stages of a language run ----------
+
+def language_stages():
+    from pathlib import Path
+    from app import db
+    docs = [json.loads(p.read_text(encoding='utf-8')) for p in sorted((Path(db.ROOT) / 'procedures').glob('*.json'))]
+    made = {d['version']: d for d in db.composed(docs)}
+    return made, {d['version']: d for d in docs}
+
+
+def test_a_language_run_has_two_stages_and_its_delivery_is_the_films_own():
+    made, files = language_stages()
+    stages = made[L.PROCEDURE]['stages']
+    assert [s['name'] for s in stages] == ['language', 'delivery']
+    assert stages[1] == next(s for s in files['3']['stages'] if s['name'] == 'delivery') and made['3'] == files['3']   # taken, not written twice; a film's procedure is as it was
+    first = stages[0]
+    assert first['needs_acceptance'] and first['paid'] == 'elevenlabs' and first['per_unit'] is None
+    text = ' '.join(first['steps'])
+    assert 'vw language status' in text and '--text same' in text and 'never changed' in text and 'Never approve for the operator' in text and '--text language' not in text
+
+
+def test_next_on_a_language_run_names_only_its_two_stages_then_the_close():
+    from app import core
+    made, _ = language_stages()
+    stages = made[L.PROCEDURE]['stages']
+    run = {'id': 'run-2', 'code': 'VW-31', 'procedure_version': L.PROCEDURE, 'active_machine': None, 'status': 'open'}
+    nxt = core.compute_next(run, stages, [], {})
+    assert nxt['stage'] == 'language' and nxt['paid'] == 'elevenlabs'
+    done = [{'stage': 'language', 'unit': None, 'summary': {}}]
+    assert core.compute_next(run, stages, done, {})['stage'] == 'delivery'
+    done.append({'stage': 'delivery', 'unit': None, 'summary': {}})
+    end = core.compute_next(run, stages, done, {})
+    assert end['stage'] is None and 'close' in end['allowed']

@@ -25,11 +25,16 @@ def migrate(url=None):
             if path.name not in done:
                 conn.execute(path.read_text(encoding='utf-8'))
                 conn.execute('insert into vw2_migrations(name) values (%s)', (path.name,))
-        for path in sorted((ROOT / 'procedures').glob('*.json')):
-            doc = json.loads(path.read_text(encoding='utf-8'))
+        for doc in composed([json.loads(path.read_text(encoding='utf-8')) for path in sorted((ROOT / 'procedures').glob('*.json'))]):
             conn.execute('insert into vw2_procedures(version, document) values (%s, %s) on conflict (version) do update set document = excluded.document',
                          (doc['version'], Json(doc)))
     stage_table.cache_clear()
+
+
+def composed(docs):
+    """A procedure may take stages of another by name (`take`: {version: [stage names]}), so their text is written once (the language run's delivery)."""
+    by = {d['version']: d for d in docs}
+    return [{**d, 'stages': d['stages'] + [s for v, names in (d.get('take') or {}).items() for s in by[v]['stages'] if s['name'] in names]} for d in docs]
 
 
 @lru_cache(maxsize=64)
