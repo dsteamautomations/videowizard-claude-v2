@@ -5,6 +5,7 @@ The FCPXML holds no picture: every cut says "this file, from this frame to this 
 (`file://./Media/...`); the plugin rewrites the base with the computer's real path (with_base) after the download."""
 import csv
 import io
+import re
 import xml.etree.ElementTree as ET
 from fractions import Fraction
 from urllib.parse import quote, unquote
@@ -32,6 +33,28 @@ def _path(src):
     return src[len(REL):] if src.startswith(REL) else src[len('file://'):] if src.startswith('file://') else src
 
 
+def tc_frames(text, rate):
+    """Ticket 79: a file's start timecode ('hh:mm:ss:ff', or 'hh:mm:ss;ff' for drop-frame) as a count of the file's own frames. '' (no timecode) is 0;
+    a tag that cannot be read is None."""
+    if not text:
+        return 0
+    m = re.fullmatch(r'(\d\d):([0-5]\d):([0-5]\d)([:;])(\d\d)', str(text).strip())
+    nominal = round(float(Fraction(str(rate))))
+    if not m or int(m.group(5)) >= nominal:
+        return None
+    h, mi, s, ff = (int(m.group(i)) for i in (1, 2, 3, 5))
+    minutes = h * 60 + mi
+    drop = nominal // 30 * 2 if m.group(4) == ';' and nominal % 30 == 0 else 0   # drop-frame skips 2 numbers (4 at 59.94) each minute but every tenth
+    return (minutes * 60 + s) * nominal + ff - drop * (minutes - minutes // 10)
+
+
+def timecode_note(clips, used_ids):
+    """The line for OPEN-EDIT.md when a used camera file's timecode tag cannot be read; '' when every one can."""
+    bad = sorted(c['name'] for c in clips if c['id'] in used_ids and tc_frames(c.get('start_timecode'), c.get('fps') or 25) is None)
+    return (f"\nThe start timecode of {', '.join(bad)} could not be read: the timeline starts {'it' if len(bad) == 1 else 'them'} at zero. "
+            "Relink by file name and length.\n") if bad else ''
+
+
 def fcpxml(code, tl, events, narration_pieces, finishing, sfx_cues, film_frames, reference=True, captions=None, overlays=None):
     """design/107 §5. events: delivery.resolve_events rows (file, kind, source/record frames, source_fps, zoom, pan, tilt, rotation, colour group, marker, a2).
     One gap the length of the film is the primary story; every cut, the voiceover (lane -1), the nat sound (lane -2) and the switched-off reference track
@@ -51,18 +74,20 @@ def fcpxml(code, tl, events, narration_pieces, finishing, sfx_cues, film_frames,
     main = fmt(fps)
     assets = {}
 
-    def asset(path, kind, rate, frames_=None, silent=False):
+    def asset(path, kind, rate, frames_=None, silent=False, timecode=None):
+        """(id, where the file starts). Ticket 79: a camera file starts at its own timecode, at its own rate; an unreadable one counts as zero."""
         if path not in assets:
             aid = f'a{len(assets) + 1}'
             rate = Fraction(str(rate))
             dur = Fraction(frames_) / rate if frames_ else None
-            a = ET.SubElement(res, 'asset', id=aid, name=path.rsplit('/', 1)[-1], start='0s', duration=_t(dur) if dur else '0s',
+            begin = Fraction(tc_frames(timecode, rate) or 0) / rate
+            a = ET.SubElement(res, 'asset', id=aid, name=path.rsplit('/', 1)[-1], start=_t(begin), duration=_t(dur) if dur else '0s',
                               hasVideo='1' if kind in ('camera', 'movie', 'still', 'reference') else '0', hasAudio='1' if kind in ('camera', 'movie', 'reference', 'audio') and not silent else '0')   # integration step E: an AI take is declared without sound
             if kind != 'audio':
                 a.set('format', fmt(rate))
             ET.SubElement(a, 'media-rep', kind='original-media', src=_url(path))
-            assets[path] = (aid, a)
-        return assets[path][0]
+            assets[path] = (aid, begin)
+        return assets[path]
     lib = ET.SubElement(root, 'library')
     event = ET.SubElement(lib, 'event', name=code)
     project = ET.SubElement(event, 'project', name=code)
@@ -73,9 +98,9 @@ def fcpxml(code, tl, events, narration_pieces, finishing, sfx_cues, film_frames,
     for e in events:
         src_fps = Fraction(str(e.get('source_fps') or fps))
         frames_ = e.get('source_frames') or (e['source_out_frame'] if e.get('kind') != 'still' else e['source_out_frame'])
-        aid = asset(e['file'], e.get('kind', 'camera'), src_fps, frames_, silent=bool(e.get('silent')))
+        aid, begin = asset(e['file'], e.get('kind', 'camera'), src_fps, frames_, silent=bool(e.get('silent')), timecode=e.get('source_tc'))
         rec_in, rec_out = Fraction(e['record_in_frame']) / fps, Fraction(e['record_out_frame']) / fps
-        clip = ET.SubElement(gap, 'asset-clip', ref=aid, lane='1', offset=_t(rec_in), name=e['marker']['name'], start=_t(Fraction(e['source_in_frame']) / src_fps),
+        clip = ET.SubElement(gap, 'asset-clip', ref=aid, lane='1', offset=_t(rec_in), name=e['marker']['name'], start=_t(begin + Fraction(e['source_in_frame']) / src_fps),
                              duration=_t(rec_out - rec_in), format=fmt(src_fps), enabled='1')
         by_cut[e['marker']['name']] = e
         z, pan, tilt, rot = float(e.get('zoom') or 1.0), float(e.get('pan') or 0.0), float(e.get('tilt') or 0.0), float(e.get('rotation') or 0.0)
@@ -87,20 +112,20 @@ def fcpxml(code, tl, events, narration_pieces, finishing, sfx_cues, film_frames,
         note = e['marker'].get('note') or ''
         if e.get('color_group'):
             note += f"; colour group {e['color_group']}"
-        ET.SubElement(clip, 'marker', start=_t(Fraction(e['source_in_frame']) / src_fps), duration=_t(1 / fps), value=e['marker'].get('title') or e['marker']['name'], note=note)
+        ET.SubElement(clip, 'marker', start=_t(begin + Fraction(e['source_in_frame']) / src_fps), duration=_t(1 / fps), value=e['marker'].get('title') or e['marker']['name'], note=note)
         for iv in e.get('a2') or []:   # the nat sound of this cut, in its place; on the original when the cut is a stabilised copy (review 27 Oct)
             a_fps = Fraction(str(e.get('a2_source_fps') or src_fps))
             a_in = e.get('a2_source_in_frame', e['source_in_frame'])
-            a_id = asset(e['a2_file'], 'camera', a_fps, e.get('a2_source_frames') or iv['out_frame']) if e.get('a2_file') else aid
+            a_id, a_begin = asset(e['a2_file'], 'camera', a_fps, e.get('a2_source_frames') or iv['out_frame'], timecode=e.get('a2_source_tc')) if e.get('a2_file') else (aid, begin)
             at = rec_in + Fraction(iv['in_frame'] - a_in) / a_fps
-            ET.SubElement(gap, 'asset-clip', ref=a_id, lane='-2', offset=_t(at), name=f"{e['marker']['name']} nat sound", start=_t(Fraction(iv['in_frame']) / a_fps),
+            ET.SubElement(gap, 'asset-clip', ref=a_id, lane='-2', offset=_t(at), name=f"{e['marker']['name']} nat sound", start=_t(a_begin + Fraction(iv['in_frame']) / a_fps),
                           duration=_t(Fraction(iv['out_frame'] - iv['in_frame']) / a_fps), audioRole='effects.nat-sound', enabled='1')   # audioRole: the 1.9 DTD's name (review 27 Oct)
     for p in narration_pieces or []:
-        aid = asset(p.get('file') or 'Media/Voiceover/narration.mp3', 'audio', fps, p['source_out_frame'])
+        aid = asset(p.get('file') or 'Media/Voiceover/narration.mp3', 'audio', fps, p['source_out_frame'])[0]
         ET.SubElement(gap, 'asset-clip', ref=aid, lane='-1', offset=_t(Fraction(p['record_in_frame']) / fps), name='Voiceover', start=_t(Fraction(p['source_in_frame']) / fps),
                       duration=_t(Fraction(p['source_out_frame'] - p['source_in_frame']) / fps), audioRole='dialogue.voiceover', enabled='1')
     if reference:   # design/115: the early package has no approved film to reference
-        ref = asset('Approved-film.mp4', 'reference', fps, film_frames)
+        ref = asset('Approved-film.mp4', 'reference', fps, film_frames)[0]
         ET.SubElement(gap, 'asset-clip', ref=ref, lane='2', offset='0s', name=REFERENCE, start='0s', duration=_t(Fraction(film_frames) / fps), format=main, enabled='0')
     for item in finishing or []:
         ET.SubElement(gap, 'marker', start=_t(Fraction(int(item.get('timeline_in_frame') or 0)) / fps), duration=_t(1 / fps), value=str(item.get('item') or '')[:200], note='finishing')
@@ -115,7 +140,7 @@ def fcpxml(code, tl, events, narration_pieces, finishing, sfx_cues, film_frames,
         ET.SubElement(txt, 'text-style', ref=f'ts{i}').text = c['text']
         ET.SubElement(ET.SubElement(cap, 'text-style-def', id=f'ts{i}'), 'text-style', font='Noto Sans', fontSize='48', fontColor='1 1 1 1', alignment='center')   # a style def is scoped to its caption
     for o in overlays or []:   # text overlays, 28 Nov 2026: each transparent clip on its track above the picture (1), the reference (2) and the captions (3)
-        aid = asset(o['file'], 'movie', fps, o['frames'], silent=True)
+        aid = asset(o['file'], 'movie', fps, o['frames'], silent=True)[0]
         ET.SubElement(gap, 'asset-clip', ref=aid, lane=str(3 + o['track']), offset=_t(Fraction(o['record_in_frame']) / fps), name=f"{'Mascot' if o.get('kind') == 'mascot' else 'Overlay'} {o['id']}", start='0s',
                       duration=_t(Fraction(o['frames']) / fps), format=main, enabled='1')
     ET.indent(root)
@@ -127,14 +152,14 @@ def read_fcpxml(text, fps):
     fps = Fraction(str(fps))
     root = ET.fromstring(text)
     rates = {f.get('id'): 1 / _frac(f.get('frameDuration')) for f in root.findall('./resources/format')}
-    assets = {a.get('id'): (_path(a.find('media-rep').get('src')), rates.get(a.get('format'), fps)) for a in root.findall('./resources/asset')}
+    assets = {a.get('id'): (_path(a.find('media-rep').get('src')), rates.get(a.get('format'), fps), _frac(a.get('start') or '0s')) for a in root.findall('./resources/asset')}
     out = []
     for c in root.iter('asset-clip'):
-        path, rate = assets[c.get('ref')]
-        rec_in = _frac(c.get('offset')) * fps
+        path, rate, begin = assets[c.get('ref')]
+        rec_in, start = _frac(c.get('offset')) * fps, _frac(c.get('start')) - begin   # ticket 79: the frames inside the file, whatever timecode it starts at
         out.append({'file': path, 'lane': int(c.get('lane') or 0), 'name': c.get('name'), 'enabled': c.get('enabled', '1') == '1',
                     'record_in': int(round(rec_in)), 'record_out': int(round(rec_in + _frac(c.get('duration')) * fps)),
-                    'source_in': int(round(_frac(c.get('start')) * rate)), 'source_out': int(round((_frac(c.get('start')) + _frac(c.get('duration'))) * rate))})
+                    'source_in': int(round(start * rate)), 'source_out': int(round((start + _frac(c.get('duration'))) * rate))})
     return out
 
 
