@@ -132,11 +132,11 @@ def read_timeline(text, fps):
     fps = Fraction(str(fps))
     root = ET.fromstring(text)
     rates = {f.get('id'): 1 / Fraction(f.get('frameDuration').rstrip('s')) for f in root.findall('./resources/format')}
-    assets = {a.get('id'): (_path(a.find('media-rep').get('src')), rates.get(a.get('format'), fps)) for a in root.findall('./resources/asset')}
+    assets = {a.get('id'): (_path(a.find('media-rep').get('src')), rates.get(a.get('format'), fps), Fraction((a.get('start') or '0s').rstrip('s'))) for a in root.findall('./resources/asset')}
     cuts = []
     for c in root.iter('asset-clip'):
-        path, rate = assets[c.get('ref')]
-        rec_in, start = Fraction(c.get('offset').rstrip('s')) * fps, Fraction(c.get('start').rstrip('s'))
+        path, rate, begin = assets[c.get('ref')]
+        rec_in, start = Fraction(c.get('offset').rstrip('s')) * fps, Fraction(c.get('start').rstrip('s')) - begin   # ticket 79: the frames inside the file, whatever timecode it starts at
         cuts.append({'file': path, 'lane': int(c.get('lane') or 0), 'record_in': int(round(rec_in)), 'record_out': int(round(rec_in + Fraction(c.get('duration').rstrip('s')) * fps)),
                      'source_in': int(round(start * rate)), 'source_out': int(round((start + Fraction(c.get('duration').rstrip('s'))) * rate))})
     seq = root.find('.//sequence')
@@ -368,7 +368,8 @@ def _relinked(text, relink):
             p, offset = relink[name]
             base = str(p.resolve()).replace('\\', '/')
             rep.set('src', 'file://' + quote(base if base.startswith('/') else '/' + base, safe='/:'))
-            a.set('start', f'{offset.numerator}/{offset.denominator}s' if offset.denominator != 1 else f'{offset.numerator}s')
+            begin = Fraction((a.get('start') or '0s').rstrip('s')) + offset   # ticket 79: the copy's own start (zero when it has no timecode) moved by the difference
+            a.set('start', f'{begin.numerator}/{begin.denominator}s' if begin.denominator != 1 else f'{begin.numerator}s')
             shift[a.get('id')] = offset
     for c in root.iter('asset-clip'):
         off = shift.get(c.get('ref'))

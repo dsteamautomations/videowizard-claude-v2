@@ -287,6 +287,7 @@ def bundle(conn, store, user, run, outputs):
                  + (f"\nThis is the {lang['link']['name']} version of {run['code']}. The picture, the cuts and the on-screen text are that film's; the narration "
                     f"(`{layout('narration', 'narration.wav')}`, as long as the film, laid from the first frame) and the subtitles are {lang['link']['name']}. "
                     f"A file that {run['code']}'s package already holds is the same file.\n" if lang else '')
+                 + TL.timecode_note(clips.values(), {e['clip_id'] for e in events if e.get('clip_id')})
                  + (OVERLAYS_NOTE.format(n=len(overlay_rows), s='' if len(overlay_rows) == 1 else 's')
                     + 'The approved film already shows them: switch the overlay tracks off when comparing the timeline with it.\n' if overlay_rows else '')).encode('utf-8')
     pieces = [{'file': layout('narration', 'narration.mp3'), 'source_in_frame': p['source_start_frame'], 'source_out_frame': p['source_end_frame'], 'record_in_frame': p['timeline_start_frame']}
@@ -365,7 +366,7 @@ def bundle_early(conn, store, user, run, outputs, session):
                  f"{run['code']}.edl": (TL.edl(run['code'], pk['timeline'], events).encode('utf-8'), 'text/plain'),
                  f"{run['code']}.srt": (captions.encode('utf-8'), 'text/plain'), 'Cut-list.csv': (E.cut_list_csv(events, fps).encode('utf-8'), 'text/csv'),
                  'Relink-list.csv': (TL.relink_csv(clips.values(), set(used), cuts_per_clip).encode('utf-8'), 'text/csv'),
-                 'OPEN-EDIT.md': (E.open_edit_text(run['code'], camera=bool(used), overlays=len(overlay_rows)).encode('utf-8'), 'text/markdown'),
+                 'OPEN-EDIT.md': ((E.open_edit_text(run['code'], camera=bool(used), overlays=len(overlay_rows)) + TL.timecode_note(clips.values(), set(used))).encode('utf-8'), 'text/markdown'),
                  **({'Overlays.csv': (overlay_stage.overlays_csv(overlay_rows, fps).encode('utf-8'), 'text/csv')} if overlay_rows else {})}
     for name, (data, mime) in generated.items():
         k = key(run, 'delivery/' + name)
@@ -519,6 +520,12 @@ def clip_frames(clips, clip_id):
     return int(round(float(c.get('duration_s') or 0) * float(Fraction(str(c.get('fps') or 25))))) or None
 
 
+def clip_tc(clips, clip_id, name):
+    """Ticket 79: the start timecode the media step recorded for a camera file, under `name`; nothing when it has none (the event is then as before)."""
+    tc = ((clips or {}).get(clip_id) or {}).get('start_timecode')
+    return {name: tc} if tc else {}
+
+
 MATCH_WORDS = {'direct': 'matches the words', 'b_roll': 'B-roll', 'library': 'library clip'}
 CROP_PURPOSE = {'solver': 'keeps the person who speaks to the camera out of the frame; the work stays in view', 'hands_only': 'tight on the hands'}
 
@@ -568,13 +575,13 @@ def resolve_events(assembly, pk, master, clips=None):
                             'rotation': 0.0, 'color_group': r.get('color_group'), 'marker': mark(f"option #{ev.get('approved_from_option')}, stabilised copy"), **said,
                             'a2': ev.get('a2_intervals') or [], 'stabilized': True,   # review 27 Oct: the clip id for the relink list; the nat sound stays on the original, in the original's frames
                             'a2_file': layout('original', r['clip_name']), 'a2_source_fps': r['source_fps'], 'a2_source_in_frame': ev['source_in_frame'],
-                            'source_frames': ev['timeline_frames'], 'a2_source_frames': clip_frames(clips, r['clip_id'])})
+                            'source_frames': ev['timeline_frames'], 'a2_source_frames': clip_frames(clips, r['clip_id']), **clip_tc(clips, r['clip_id'], 'a2_source_tc')})
                 continue
             out.append({'file': layout('original', r['clip_name']), 'kind': 'camera', 'clip_id': r['clip_id'], 'source_in_frame': ev['source_in_frame'], 'source_out_frame': ev['source_out_frame'],
                         'record_in_frame': ev['timeline_in_frame'], 'record_out_frame': ev['timeline_out_frame'], 'source_fps': r['source_fps'],
                         'zoom': r['zoom'] if crop else 1.0, 'pan': (r['position'] or [0, 0])[0] if crop else 0.0, 'tilt': (r['position'] or [0, 0])[1] if crop else 0.0,
                         'rotation': r.get('horizon_rotation_deg') or 0.0, 'color_group': r.get('color_group'), 'marker': mark(f"option #{ev.get('approved_from_option')}"), **said,
-                        'a2': ev.get('a2_intervals') or [], 'stabilized': False, 'source_frames': clip_frames(clips, r['clip_id'])})
+                        'a2': ev.get('a2_intervals') or [], 'stabilized': False, 'source_frames': clip_frames(clips, r['clip_id']), **clip_tc(clips, r['clip_id'], 'source_tc')})
         else:
             name = ev['shot_id'] + '.mp4'   # review 27 Oct: the file assembly rendered and the bundle carries (a still is rendered to an .mp4 too)
             out.append({'file': layout('normalised', name, {name}), 'kind': 'still' if (ev.get('media') or {}).get('kind') == 'still' else 'movie', 'source_in_frame': 0, 'source_out_frame': ev['timeline_frames'], 'record_in_frame': ev['timeline_in_frame'],
