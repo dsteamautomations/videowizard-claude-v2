@@ -408,6 +408,9 @@ def next_for(conn, run):
                 assembly._refresh(conn, session)   # read only: the session is not saved here
             except Problem:
                 session = None   # nothing prepared or bundled yet
+            if (run.get('film') or {}).get('language_of'):   # SK, 1 Dec 2026: a language run's recorded language film is its film
+                from . import language
+                outputs = language.as_film(outputs)
             nxt['stage3'] = assembly.progress(session, outputs, assembly.overlay_marks(storage(), run))
         except Exception:   # the report never blocks `next`, which every stage 3 write reads first
             nxt['stage3'] = None

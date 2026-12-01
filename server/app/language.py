@@ -195,7 +195,7 @@ def start(session, items_, own, said, voice, provider, voice_of, user, text=None
              'verified': any(x.get('language') == lang['code'] for x in p.get('verified_languages') or [])}
     if entry:   # another voice: its speed is not the first voice's; the words are kept
         entry['voice'] = v
-        for k in ('speed', 'sample', 'narration', 'accepted', 'film', 'film_approval', 'package'):
+        for k in ('speed', 'sample', 'narration', 'accepted', 'film', 'film_approval', 'recorded'):
             entry.pop(k, None)
         return entry
     entry = session['languages'][lang['code']] = {**lang, 'on_screen': text, 'voice': v, 'lines': {}, 'started': {'by': user['id'], 'at': _now()}}
@@ -474,7 +474,7 @@ def approve(entry, items_, quote, user):
         n.pop('fit', None)
         if set(n.get('times') or n.get('texts') or {}) != {i['id'] for i in items_ if i['kind'] == 'sentence'}:
             entry.pop('narration')
-    for k in ('accepted', 'film', 'film_approval', 'package'):
+    for k in ('accepted', 'film', 'film_approval', 'recorded'):
         entry.pop(k, None)
     for line in entry['lines'].values():
         line.pop('after_approval', None)
@@ -528,14 +528,14 @@ def view(entry, items_, base=None):
         'rendering': f'The {name} film is being made: run `vw language status` again in a few minutes.',
         'watch': f'The {name} film is ready: `vw language status` saves it. The operator watches it and listens to it. Their change to a line: `vw language words --language {code} --file <file> '
                  f'--quote "<their words>"`, then {make}. Their yes, saying they watched and listened: `vw language approve --language {code} --quote "<their words>"`.',
-        'done': f"The {name} version is approved. Its files for the editor: `vw language download --language {code}`.",
+        'done': f"The {name} film is approved and is the film of this run. Next, the editor's flow: `vw delivery bundle`.",
         'out of date': ' '.join(PARTS[p] for p in stale) + f' Get the list again (`vw language list --language {code}`), translate the lines named as changed, look at the lines '
                        f'marked over their limit, and ask the operator to approve the words again (`vw language approve --language {code} --quote "<their words>"`).'}[state]
     return {'code': code, 'language': name, 'on_screen': entry.get('on_screen'), 'voice': {k: entry['voice'].get(k) for k in ('voice_id', 'name', 'own', 'verified')}, 'speed': entry.get('speed'),
             'state': state, 'next': nxt, 'late': late, 'accepted': (entry.get('accepted') or {}).get('digest') == n.get('digest') and bool(late),
             'narration': {k: n[k] for k in ('job_id', 'characters', 'rounds', 'failed', 'audio_key') if k in n},
             'film': {**{k: f[k] for k in ('job_id', 'status', 'error') if f.get(k)}, **(f.get('result') or {})} if f else None,
-            'film_approval': {k: entry['film_approval'][k] for k in ('quote', 'by_name', 'at')} if entry.get('film_approval') else None, 'package': entry.get('package'),
+            'film_approval': {k: entry['film_approval'][k] for k in ('quote', 'by_name', 'at')} if entry.get('film_approval') else None, 'recorded': entry.get('recorded'),
             'total': c['total'], 'translated': c['translated'], 'problems': c['problems'], 'marks': c['marks'], 'out_of_date': stale,
             'stays_in_english': [i['id'] for i in items_ if i.get('stays')], 'changed_after_approval': [k for k, v in entry['lines'].items() if v.get('after_approval')],
             'sample': {k: s[k] for k in ('job_id', 'characters', 'seconds', 'audio_key', 'failed') if k in s},
@@ -706,7 +706,7 @@ def queue_film(conn, store, run, entry, base):
     job = conn.execute("insert into vw2_jobs(run_id, stage, unit, provider, request, request_id) values (%s,'language',%s,'render',%s, gen_random_uuid()) returning id",
                        (run['id'], entry['code'], Jsonb({'kind': 'render', 'film': 'language', 'plan_key': rk['key'], 'out_key': made['out_key']}))).fetchone()
     entry['film'] = {'job_id': str(job['id']), 'digest': d, 'narration': n['digest'], 'base': base['film']['sha256'], 'status': 'queued', 'at': _now()}
-    for k in ('film_approval', 'package'):
+    for k in ('film_approval', 'recorded'):
         entry.pop(k, None)
     return True
 
@@ -721,7 +721,7 @@ def make(conn, store, run, entry, items_, own, base):
     state = after_words(entry, items_, base)
     if state == 'speak':
         queue_narration(conn, run, entry, items_, narration_request(entry, items_, own['source_script']))
-        for k in ('accepted', 'film', 'film_approval', 'package'):
+        for k in ('accepted', 'film', 'film_approval', 'recorded'):
             entry.pop(k, None)
     elif state == 'fit':
         raise Problem(409, 'LANGUAGE_FIT', fit_words(entry, items_), late=late_rows(entry))
@@ -737,54 +737,71 @@ def film_waits(entry, items_, base):
     return bool(entry.get('approval')) and not out_of_date(entry, items_) and not check(entry, items_)['problems'] and after_words(entry, items_, base) == 'watch'
 
 
-def approve_film(conn, store, run, entry, items_, quote, user):
-    """Approval 2: the operator's yes to the language film, watched and listened to. Only then are the language's files listed for the editor."""
+def film_done(entry, items_, base):
+    """True when the language film is approved as it stands: nothing changed since the operator's yes."""
+    return bool(entry.get('approval')) and not out_of_date(entry, items_) and not check(entry, items_)['problems'] and after_words(entry, items_, base) == 'done'
+
+
+def approve_film(entry, quote, user):
+    """Approval 2: the operator's yes to the language film, watched and listened to. `record` then makes it the film of the language run."""
     q = _flat(quote).lower()
     if 'watch' not in q or 'listen' not in q:
         raise Problem(409, 'LANGUAGE_APPROVAL', "The operator's yes must say they watched the film and listened to it (both words).")
     entry['film_approval'] = {'quote': _flat(quote), 'by': user['id'], 'by_name': user.get('name') or '', 'at': _now(), 'film_sha256': entry['film']['result']['sha256']}
     for line in entry['lines'].values():
         line.pop('after_approval', None)
-    package(conn, store, run, entry, items_)
     return entry
 
 
-def package(conn, store, run, entry, items_):
-    """`Languages/<language>/` for the editor: the language film, the narration laid on the film's time, the subtitles, the timing of every sentence, and a
-    note saying what each file replaces. A list of its own: the base film's package is not written again."""
-    from . import jobs
+def record(conn, store, user, run, entry, items_, source_outputs, base):
+    """The language stage recorded (SK, 1 Dec 2026): the approved language film is the film of this run, named as a film's own (`assembly.mp4`), so the
+    editor's flow reads it as it reads any film. With it: the narration laid on the film's time, the subtitles and the timing of every sentence."""
+    from . import core, jobs
     from .stage3.delivery import srt_time
-    n, res, name, folder = entry['narration'], entry['film']['result'], entry['name'], f"Languages/{entry['name']}/"
+    n, res, name, link = entry['narration'], entry['film']['result'], entry['name'], source_of(run)
+    if not res.get('track'):
+        raise Problem(409, 'NOT_ALLOWED', f'The {name} film was made without its narration track. Make it again: `vw language make`.')
     eng = {i['id']: i['english'] for i in items_}
-    files = [{'role': 'language_film', 'name': f"{folder}{run['code']}-{name}.mp4", **{k: res[k] for k in ('key', 'sha256', 'bytes')}}]
-    if res.get('track'):
-        files.append({'role': 'language_narration', 'name': f'{folder}Narration-{name}.wav', **{k: res['track'][k] for k in ('key', 'sha256', 'bytes')}})
     srt = ''.join(f"{k}\n{srt_time(r['start_s'])} --> {srt_time(r['end_s'])}\n{n['texts'][r['id']]}\n\n" for k, r in enumerate(n['fit'], 1))
     table = io.StringIO()
     w = csv.writer(table, lineterminator='\n')
-    w.writerow(['Line', 'Start s', 'End s', 'Played faster by %', 'Starts late by s', 'English', name])
+    w.writerow(['Line', 'Start s', 'End s', 'Played faster by %', 'Starts late by s', 'Source', name])
     for r in n['fit']:
         w.writerow([r['id'], r['start_s'], r['end_s'], round((r['speed'] - 1) * 100, 1), r['late_s'], eng.get(r['id'], ''), n['texts'][r['id']]])
-    note = (f"# {name} version of {run['code']}\n\nThe picture, the cut and the on-screen text are the base film's. Only the narration is in {name}.\n\n"
-            f"- `{run['code']}-{name}.mp4`: the approved {name} film, to check against.\n"
-            + (f"- `Narration-{name}.wav`: replaces the narration track of the timeline. Lay it from the first frame; it is as long as the film.\n" if res.get('track') else '')
-            + f"- `{run['code']}-{name}.srt`: the subtitles in {name}, at the times the sentences are spoken.\n- `Timing-{name}.csv`: every sentence with its start, its end and its English.\n")
-    for fname, data, mime in ((f"{run['code']}-{name}.srt", srt, 'text/plain'), (f'Timing-{name}.csv', table.getvalue(), 'text/csv'), ('READ-ME.md', note, 'text/markdown')):
-        blob, k = data.encode('utf-8'), f"{run['id']}/languages/{entry['code']}/package/{fname}"
-        store.put(k, blob, mime)
-        files.append({'role': 'generated', 'name': folder + fname, 'key': k, 'sha256': hashlib.sha256(blob).hexdigest(), 'bytes': len(blob)})
-        jobs.record_file(conn, run['id'], 'language', k, fname, files[-1]['sha256'], len(blob), mime)
-    manifest = {'contract': 'vw2-language-package-v1', 'run': run['code'], 'language': name, 'code': entry['code'], 'on_screen': entry.get('on_screen'), 'film_sha256': res['sha256'],
-                'created_at': _now(), 'files': files}
-    mk = S2.save_json(store, f"{run['id']}/languages/{entry['code']}/package.json", manifest)
-    entry['package'] = {'manifest': mk['key'], 'film_sha256': res['sha256'], 'files': len(files), 'bytes': sum(f['bytes'] or 0 for f in files)}
-    return manifest
+    files = [{'name': 'assembly.mp4', **{k: res[k] for k in ('key', 'sha256', 'bytes')}}, {'name': 'narration.wav', **{k: res['track'][k] for k in ('key', 'sha256', 'bytes')}}]
+    for fname, data in (('Subtitles.srt', srt), ('Timing.csv', table.getvalue())):
+        blob, k = data.encode('utf-8'), f"{run['id']}/languages/{entry['code']}/{fname}"
+        store.put(k, blob, 'text/plain')
+        files.append({'name': fname, 'key': k, 'sha256': hashlib.sha256(blob).hexdigest(), 'bytes': len(blob)})
+    for f in files:
+        f.update(location='storage', receipt=True)
+        jobs.record_file(conn, run['id'], 'language', f['key'], f['name'], f['sha256'], f['bytes'], 'application/octet-stream')
+    src = S2._output(source_outputs, 'assembly')['summary']
+    summary = {**{k: src.get(k) for k in ('version', 'assembly_digest', 'master_digest', 'duration_frames', 'finishing')},   # the picture and the cut are the source film's
+               'film': {'sha256': res['sha256'], 'duration_s': res.get('duration_s'), 'bytes': res['bytes']},
+               'language': {'code': entry['code'], 'name': name, 'on_screen': entry.get('on_screen')}, 'source': {**(link or {}), 'film_sha256': base['film']['sha256']},
+               'review': {'decision': 'accepted', 'quote': entry['film_approval']['quote']}}
+    out = core.output(conn, user, run, {'stage': 'language', 'files': files, 'accepted_quote': entry['film_approval']['quote'], 'summary': summary})
+    entry['recorded'] = {'output': str(out['id']), 'film_sha256': res['sha256']}
+    return entry
 
 
-def package_of(store, entry):
-    if not entry.get('package'):
-        raise Problem(409, 'NOT_ALLOWED', f"The {entry['name']} version is not approved yet: its files reach the editor after the operator's yes to the language film.")
-    return S2.load_json(store, entry['package']['manifest'])
+def as_film(outputs):
+    """The outputs of a language run as the editor's flow reads a film's: its recorded language stage is also its film (stage `assembly`)."""
+    return list(outputs) + [{**o, 'stage': 'assembly'} for o in outputs if o['stage'] == 'language' and o['unit'] is None]
+
+
+def for_package(conn, store, run, outputs):
+    """What the editor's package of a language run is made from: the source film (run and outputs, only read) and this run's own film, narration and
+    subtitles. Refused when the source has a new proof film since this version was recorded: nothing is silently mixed."""
+    link, source, source_outputs, base = opened(conn, store, run)
+    mine = S2._output(outputs, 'language')
+    if mine['summary']['source']['film_sha256'] != base['film']['sha256']:
+        raise Problem(409, 'SOURCE_CHANGED', f"{link['code']} has a new proof film since this {link['name']} version was recorded, so the version is out of date. Tell the operator. "
+                                             'To make it again from the new film: `vw revise --stage language`, then `vw language status`.')
+    f = {x['name']: x for x in mine['files']}
+    return {'link': link, 'source': source, 'outputs': source_outputs, 'film': f['assembly.mp4'], 'narration': f['narration.wav'], 'timing': f['Timing.csv'],
+            'srt': store.get(f['Subtitles.srt']['key'])}
 
 
 # ---------- read from the run ----------

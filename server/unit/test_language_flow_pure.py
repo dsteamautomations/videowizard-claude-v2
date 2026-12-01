@@ -334,3 +334,107 @@ def test_next_on_a_language_run_says_the_one_next_thing_or_why_the_source_cannot
         raise Problem(409, 'SOURCE_FILE_MISSING', 'a stored file of VW-25 is missing')
     monkeypatch.setattr(L, 'standing', lost)
     assert core.next_for(None, LANG_RUN)['do_first'] == 'a stored file of VW-25 is missing'
+
+
+# ---------- A5: the editor's flow of a language run ----------
+
+def source_film(world, monkeypatch):
+    """A source film with its proof film recorded (the world of the no-footage tests), and what the language run recorded at approval 2."""
+    from app import auth, overlay_stage as OS
+    from app.stage3 import assembly as A, delivery as D
+    from test_no_footage_5_overlays_package_pure import recorded
+    w = recorded(world)
+    monkeypatch.setattr(OS, 'session_of', lambda store, run: {'start': {'answer': 'none'}, 'rows': []})
+    monkeypatch.setattr(auth, 'client_card', lambda cid: {})
+    monkeypatch.setattr(A, '_refresh', lambda conn, session: None)
+    D.bundle(w['conn'], w['store'], USER, w['run'], w['outputs'])
+    A.prepare(w['conn'], w['store'], USER, w['run'], w['outputs'])
+    A.build(w['conn'], w['store'], USER, w['run'], w['outputs'])
+    A.render(w['conn'], w['store'], USER, w['run'])
+    s = A.session_of(w['store'], w['run'])
+    s['renders']['assembly'].update(status='ready', result={'key': 'run-1/stage3/a.mp4', 'sha256': 'f' * 64, 'bytes': 9, 'duration_s': 6.6, 'record': {}})
+    A.save_session(w['store'], w['run'], s)
+    A.record(w['conn'], w['store'], USER, w['run'], 'I watched and listened, yes')
+    store = w['store']
+    link = {'run_id': 'run-1', 'code': w['run']['code'], 'language': 'ta', 'name': 'Tamil'}
+    lang = {'id': 'run-2', 'code': 'VW-31', 'client': 'C', 'client_id': 'c1', 'status': 'open', 'procedure_version': L.PROCEDURE, 'active_machine': None,
+            'film': {'language_of': link, 'footage': {'value': 'none'}}}
+    store.put('run-2/languages/ta/Subtitles.srt', SRT)
+    files = [{'name': 'assembly.mp4', 'key': 'run-2/languages/ta/film-1.mp4', 'sha256': 'c' * 64, 'bytes': 5},
+             {'name': 'narration.wav', 'key': 'run-2/languages/ta/track-1.wav', 'sha256': 'b' * 64, 'bytes': 7},
+             {'name': 'Subtitles.srt', 'key': 'run-2/languages/ta/Subtitles.srt', 'sha256': 's' * 64, 'bytes': 44},
+             {'name': 'Timing.csv', 'key': 'run-2/languages/ta/Timing.csv', 'sha256': 't' * 64, 'bytes': 20}]
+    asm = next(o for o in w['outputs'] if o['stage'] == 'assembly')
+    mine = [{'id': 'l-1', 'stage': 'language', 'unit': None, 'accepted_quote': 'watched and listened', 'files': [{**f, 'location': 'storage', 'receipt': True} for f in files],
+             'summary': {**{k: asm['summary'].get(k) for k in ('version', 'assembly_digest', 'master_digest', 'duration_frames', 'finishing')},
+                         'film': {'sha256': 'c' * 64}, 'language': {'code': 'ta', 'name': 'Tamil'}, 'source': {**link, 'film_sha256': 'f' * 64}}}]
+    monkeypatch.setattr(L, 'opened', lambda conn, st, run: (link, w['run'], w['outputs'], L.base_of(st, w['run'], w['outputs'])))
+    return w, lang, mine
+
+
+SRT = b'1\n00:00:00,100 --> 00:00:02,000\nTamil words\n\n'
+
+
+def test_the_package_of_a_language_run_is_its_sources_with_its_own_film_narration_and_subtitles(world, monkeypatch):
+    from app.stage3 import assembly as A, delivery as D
+    w, lang, mine = source_film(world, monkeypatch)
+    store, conn = w['store'], w['conn']
+    theirs = json.loads(store.get(D.bundle(conn, store, USER, w['run'], w['outputs'])['manifest']['key']))   # the source film's own full package, to compare with
+    before = {k: v for k, v in store.f.items() if k.startswith('run-1/')}
+    out = D.bundle(conn, store, USER, lang, L.as_film(mine))
+    m = json.loads(store.get(out['manifest']['key']))
+    assert out['manifest']['key'] == 'run-2/stage3/delivery/manifest.json' and m['run'] == 'VW-31' and m['language_of']['code'] == w['run']['code'] and m['film_sha256'] == 'c' * 64
+    by = {f['name']: f for f in m['files']}
+    assert by['Approved-film.mp4']['key'] == 'run-2/languages/ta/film-1.mp4' and by['Media/Voiceover/narration.wav']['sha256'] == 'b' * 64 and 'Media/Voiceover/Timing.csv' in by
+    assert 'Media/Voiceover/narration.mp3' not in by and 'Media/Voiceover/timing.json' not in by   # the source's own narration is not in the language package
+    assert store.get(by['Subtitles.srt']['key']) == SRT
+    assert m['narration_pieces'] == [{'file': 'Media/Voiceover/narration.wav', 'source_in_frame': 0, 'source_out_frame': m['film_frames'], 'record_in_frame': 0}]
+    assert (m['cuts'], m['film_frames'], m['resolve_events'], m['timeline'], m['overlays']) == (theirs['cuts'], theirs['film_frames'], theirs['resolve_events'], theirs['timeline'], theirs['overlays'])
+    assert m['timeline_file'] == 'Timeline/VW-31.fcpxml' and 'Timeline/VW-31.edl' in by and b'narration.wav' in store.get(by['Timeline/VW-31.fcpxml']['key'])
+    shared = [f for f in m['files'] if f.get('source_film')]
+    assert shared and all(f['source_film'] == w['run']['code'] and f['key'].startswith('run-1/') for f in shared)   # the source's files stay with the source and are named from it
+    assert all(f['key'].startswith('run-2/') for f in m['files'] if not f.get('source_film'))
+    assert {k: v for k, v in store.f.items() if k.startswith('run-1/')} == before   # nothing written on the source
+    note = store.get(by['OPEN-EDIT.md']['key']).decode()
+    assert 'This is the Tamil version of ' + w['run']['code'] in note and 'narration.wav' in note
+    s = A.session_of(store, lang)
+    assert s['bundle']['film_sha256'] == 'c' * 64
+    p = A.progress(s, L.as_film(mine), ('', ''))
+    assert p['package']['state'] == 'current' and p['handover'] == A.HANDOVER   # then the Resolve step, as for any film
+
+
+def test_a_source_with_a_new_proof_film_refuses_the_language_package(world, monkeypatch):
+    from app.stage3 import delivery as D
+    w, lang, mine = source_film(world, monkeypatch)
+    next(f for o in w['outputs'] if o['stage'] == 'assembly' for f in o['files'] if f['name'] == 'assembly.mp4')['sha256'] = 'e' * 64
+    with pytest.raises(Problem) as e:
+        D.bundle(w['conn'], w['store'], USER, lang, L.as_film(mine))
+    assert e.value.code == 'SOURCE_CHANGED' and 'out of date' in e.value.message and 'vw revise --stage language' in e.value.message
+    assert not w['store'].exists('run-2/stage3/delivery/manifest.json')
+
+
+def test_the_final_sign_off_and_the_close_of_a_language_run_leave_the_source_whole(world, monkeypatch):
+    from app import core
+    from app.stage3 import delivery as D
+    w, lang, mine = source_film(world, monkeypatch)
+    store, conn = w['store'], w['conn']
+    D.bundle(conn, store, USER, lang, L.as_film(mine))
+    D.resolve_reserve(store, USER, lang, 'pc-davinci', 'open it in DaVinci')
+    D.resolve_mark(store, USER, lang, 'dispatched', 'pc-davinci')
+    D.resolve_mark(store, USER, lang, 'reported', 'pc-davinci', report={'route': 'free', 'timeline_verified': True})
+    made = []
+    monkeypatch.setattr(core, 'output', lambda c, user, run, body: made.append((run['code'], body)) or {'id': 'd-1'})
+    D.final(conn, store, USER, lang, L.as_film(mine), 'watched, listened, subtitles read, timeline checked, package complete')
+    code, body = made[0]
+    assert code == 'VW-31' and body['stage'] == 'delivery' and body['files'][0] == {'name': 'Approved-film.mp4', 'key': 'run-2/languages/ta/film-1.mp4', 'sha256': 'c' * 64, 'bytes': 5,
+                                                                                  'location': 'storage', 'receipt': True}
+    kept = {f['key']: f['location'] for f in body['files']}
+    assert all(loc == ('library' if k.startswith('run-1/') else 'storage') for k, loc in kept.items()) and any(k.startswith('run-1/') for k in kept)
+    store.list = lambda prefix: [k for k in store.f if k.startswith(prefix)]
+    store.delete = lambda keys: [store.f.pop(k) for k in keys]
+    store.put('run-2/stage3/delivery/x.tmp', b'x')
+    theirs = {k for k in store.f if k.startswith('run-1/')}
+    done = L.as_film(mine) + [{'stage': 'delivery', 'unit': None, 'files': body['files'], 'summary': body['summary']}]
+    D.retention(Deleting(), store, lang, done)
+    assert {k for k in store.f if k.startswith('run-1/')} == theirs   # closing the language run removes nothing of the source
+    assert store.exists('run-2/languages/ta/Subtitles.srt') and store.exists('run-2/stage3/delivery/manifest.json') and not store.exists('run-2/stage3/delivery/x.tmp')

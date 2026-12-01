@@ -2259,7 +2259,11 @@ def _stage_run(conn, user, run_id, stage):
     nxt = core.next_for(conn, run)
     if nxt['stage'] not in (stage if isinstance(stage, tuple) else (stage,)):   # design/98: a slide answer is taken at options or master
         raise Problem(409, 'NOT_ALLOWED', f"The next step is {nxt['stage']!r}, not {stage!r}.", next=nxt)
-    return run, core.current_outputs(conn, run['id'])
+    outputs = core.current_outputs(conn, run['id'])
+    if (run.get('film') or {}).get('language_of'):   # SK, 1 Dec 2026: a language run in the editor's flow: its recorded language film is its film
+        from . import language
+        outputs = language.as_film(outputs)
+    return run, outputs
 
 
 def _s2(conn, user, run_id, stage, body, fn, status=200):
@@ -2555,7 +2559,7 @@ def _language_film(conn, user, run_id):
     session = language.session_of(store, run)
     before = json.dumps(session, sort_keys=True)
     lines, own = language.film_now(store, source, outputs, session)
-    own = {**own, 'base': base, 'link': link}
+    own = {**own, 'base': base, 'link': link, 'outputs': outputs}
     language.refresh(conn, store, run, session)
     for entry in session['languages'].values():
         language.fitted(entry, language.lines_of(entry, lines))
@@ -2611,13 +2615,6 @@ def languages_list(run_id: UUID, said: str, user=User, conn=DB):
     return Response({**language.view(entry, lines, own['base']), 'parts': language.listing(entry, lines)})
 
 
-@app.get('/api/runs/{run_id}/languages/{said}/package')
-def languages_package(run_id: UUID, said: str, user=User, conn=DB):
-    """The language's files for the editor, listed once the operator approved the language film."""
-    language, run, store, session, lines, own = _language_film(conn, user, run_id)
-    return Response(language.package_of(store, _language_entry(language, session, said, own)))
-
-
 @app.post('/api/runs/{run_id}/languages/start')
 def languages_start(run_id: UUID, body: LanguageStart, user=User, conn=DB):
     def fn(language, run, session, lines, own):
@@ -2645,9 +2642,11 @@ def languages_approve(run_id: UUID, body: LanguageApproval, user=User, conn=DB):
         entry = _language_entry(language, session, body.language, own)
         mine = language.lines_of(entry, lines)
         if language.film_waits(entry, mine, own['base']):
-            language.approve_film(conn, storage(), run, entry, mine, body.quote, user)
-        else:
+            language.approve_film(entry, body.quote, user)
+        elif not language.film_done(entry, mine, own['base']):
             language.approve(entry, mine, body.quote, user)
+        if language.film_done(entry, mine, own['base']) and not any(o['stage'] == 'language' for o in core.current_outputs(conn, run['id'])):
+            language.record(conn, storage(), user, run, entry, mine, own['outputs'], own['base'])   # approval 2 just given, or the stage reopened with the film unchanged
         return _language_view(language, entry, lines, own)
     return _language_write(conn, user, run_id, body, fn)
 
