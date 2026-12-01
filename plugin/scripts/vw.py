@@ -3891,6 +3891,17 @@ def download_bundle(m, manifest, into=None, roles=('original', 'normalised', 'na
     return paths
 
 
+def _served_sha256(path):
+    """Ticket 77 (VW-25, 1 Dec 2026): the fingerprint of a downloaded JSON file's content in the form the server stored it (stage2 save_json: sorted keys,
+    no line breaks). The download rewrites `work/manifest.json` with line breaks, so the file's own bytes never matched the server's record and
+    `download` refused itself. Before: the file's bytes were compared."""
+    try:
+        data = json.loads(Path(path).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return ''
+    return hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True).encode('utf-8')).hexdigest()
+
+
 def _current_list(m, st, fetch=False):
     """Hand-over stoppers, fix 2 (SK, 23 Nov 2026): the package list on this computer is the server's current one. `download` brings it (nothing moves
     when it is already here); `open` and `confirm` refuse on an old one, because every later check reads it. Before: fetched only when none was here."""
@@ -3900,7 +3911,7 @@ def _current_list(m, st, fetch=False):
     here = workspace(m['code']) / 'work' / 'manifest.json'
     if fetch:
         _download(m, ref['key'], 'work/manifest.json', expect=ref)
-    if not here.exists() or _sha256_of(here) != ref['sha256']:
+    if not here.exists() or (_sha256_of(here) != ref['sha256'] and _served_sha256(here) != ref['sha256']):   # ticket 77: the fetched list is rewritten with line breaks (READ_BACK), so its content is compared
         emit({'action': 'refused', 'message': 'The package list on this computer is not the current one: the package was made again, or was never downloaded here. Run `vw delivery download` first.'}, 2)
     return _json_file(m, 'work/manifest.json')
 

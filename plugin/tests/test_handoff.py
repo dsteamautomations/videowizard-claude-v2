@@ -237,3 +237,41 @@ def test_a_timeline_that_cannot_be_read_is_named_not_a_crash(tmp_path):
     assert not rep['ok'] and any('cannot be read' in p for p in rep['problems'])
     (d / 'Timeline' / 'VW-9.fcpxml').write_bytes(b'<fcpxml><resources>')
     assert any('cannot be read' in p for p in H.cross_check(d, manifest)['problems'])
+
+
+# ---------- ticket 77 (VW-25, 1 Dec 2026): the fetched package list is rewritten with line breaks, so it is compared by its content ----------
+
+def served(manifest):
+    """The package list as the server stores it (stage2 save_json), with the record the server names it by."""
+    text = json.dumps(manifest, ensure_ascii=False, sort_keys=True).encode('utf-8')
+    return {'bundle': {'manifest': {'key': 'k-man', 'sha256': hashlib.sha256(text).hexdigest(), 'bytes': len(text)}, 'bytes': 10}}
+
+
+def test_ticket77_the_list_rewritten_after_its_download_is_the_current_one(cli, monkeypatch):
+    m, sent, tmp_path = cli
+    manifest = {'run': 'VW-9', 'client': 'Sébastien & Co', 'files': [{'name': 'Media/AI/VS1.mp4', 'bytes': 12, 'seconds': 4.12}], 'timeline': {'fps': 25}, 'cuts': 2}
+    st = served(manifest)
+    here = tmp_path / 'runs' / 'VW-9' / 'work' / 'manifest.json'
+    monkeypatch.setattr(vw, '_download', lambda m, key, rel, expect=None: vw.save_json(here, manifest))   # what the real download leaves: the same values, with line breaks
+    assert vw._sha256_of(here) != st['bundle']['manifest']['sha256'] if here.exists() else True
+    assert vw._current_list(m, st, fetch=True) == manifest
+    assert vw._sha256_of(here) != st['bundle']['manifest']['sha256']   # the bytes differ; the content is the server's
+
+
+def test_ticket77_a_list_of_an_older_package_is_still_refused(cli, capsys):
+    m, sent, tmp_path = cli
+    here = tmp_path / 'runs' / 'VW-9' / 'work' / 'manifest.json'
+    vw.save_json(here, {'run': 'VW-9', 'files': [], 'cuts': 1})
+    with pytest.raises(SystemExit) as exc:
+        vw._current_list(m, served({'run': 'VW-9', 'files': [], 'cuts': 2}))
+    assert exc.value.code == 2 and 'not the current one' in json.loads(capsys.readouterr().out)['message']
+
+
+def test_ticket77_a_list_that_is_not_json_is_refused_not_a_crash(cli, capsys):
+    m, sent, tmp_path = cli
+    here = tmp_path / 'runs' / 'VW-9' / 'work' / 'manifest.json'
+    here.parent.mkdir(parents=True, exist_ok=True)
+    here.write_text('{half', encoding='utf-8')
+    with pytest.raises(SystemExit) as exc:
+        vw._current_list(m, served({'run': 'VW-9'}))
+    assert exc.value.code == 2 and 'not the current one' in json.loads(capsys.readouterr().out)['message']
