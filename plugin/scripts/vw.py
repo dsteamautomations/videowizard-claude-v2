@@ -650,7 +650,7 @@ def last_run_of(me, rows):
     """design/192 (intake 3): the newest run this user owns that recorded its picture AI; None when there is none."""
     for r in rows or []:
         if r.get('owner_id') == me.get('id') and r.get('image_provider'):
-            return {k: r.get(k) for k in ('code', 'client', 'image_provider', 'drawn_route')}
+            return {**{k: r.get(k) for k in ('code', 'client', 'image_provider', 'drawn_route')}, **({'family': r['family']} if r.get('family') else {})}
     return None
 
 
@@ -663,7 +663,7 @@ def cmd_last(a):
         emit({'signed_in_as': me.get('name'), 'last': None}, 0, f"Signed in as {me.get('name')}. No earlier run to copy: ask the client, the picture AI and the script.")
     same = f"{last['client']}, {last['image_provider']}, {last.get('drawn_route') or 'svg'}"
     emit({'signed_in_as': me.get('name'), 'last': last}, 0,
-         f"Signed in as {me.get('name')}. Last run {last['code']}: client, picture AI, drawn shots: {same}. "
+         f"Signed in as {me.get('name')}. Last run {last['code']}: client, picture AI, drawn shots: {same}. " + (last['family'] + ' ' if last.get('family') else '') +
          f'Offer as the first answer to click: "Same as last run: {same}"; the other answer is "Different". '
          f"On same: `vw start --client \"{last['client']}\" --images {last['image_provider']}" + (f" --drawn {last['drawn_route']}" if last.get('drawn_route') else '') + ' [--script <path>]`.')
 
@@ -683,8 +683,9 @@ def next_line(nxt):
     """The one-line form of a `next` answer, printed by next, start and every record (design/34 1.15)."""
     if not nxt:
         return ''
+    family = ' ' + nxt['family'] if nxt.get('family') else ''   # review set 2 (A3): a film names its language versions, a language version its source film, as the server says it
     if not nxt.get('stage'):
-        return 'All stages done; close the run.'
+        return 'All stages done; close the run.' + family
     line = f"Next: {nxt['stage']}." + (f" This step uses a paid provider ({nxt['paid']}); tell the operator, do not ask." if nxt.get('paid') else '')
     if nxt.get('open_defects'):   # design/48 O.2
         held = {h['defect']: f" (holds shot {h['shot']} only)" if h.get('shot') else f" (holds the {h['stage']} step)" if h.get('stage') else ' (holds every step)'
@@ -704,7 +705,7 @@ def next_line(nxt):
     if s3 and s3.get('do_next'):   # handover (11 Nov 2026): what is left in the assembly or delivery stage, as the server says it
         hand = s3.get('handover')
         line += ' ' + (f"On a computer with DaVinci Resolve: {hand}." if hand == s3['do_next'] else s3['do_next'] + (f" On a computer with DaVinci Resolve: {hand}." if hand else ''))
-    return line
+    return line + family
 
 
 def pull_line(code, nxt, found):

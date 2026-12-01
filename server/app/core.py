@@ -276,17 +276,28 @@ def defect_open(d, shots=()):
 
 def list_runs(conn, user):
     sql = "select id, code, title, client, owner_id, owner_name, procedure_version, image_provider, drawn_route, status, created_at, closed_at, film->'language_of' as language_of, film->'dropped' is not null as dropped from vw2_runs"   # design/192: `vw last`
-    return with_languages(conn.execute(sql + ' order by created_at desc limit 200').fetchall())   # SK, 23 Nov 2026: every member sees every film; `vw last` picks the member's own by owner_id
+    rows = conn.execute(sql + ' order by created_at desc limit 200').fetchall()   # SK, 23 Nov 2026: every member sees every film; `vw last` picks the member's own by owner_id
+    links = conn.execute("select id, code, status, film->'language_of' as language_of, film->'dropped' is not null as dropped from vw2_runs where film->'language_of' is not null order by created_at").fetchall()
+    return with_languages(rows, links)   # review set 2 (A3): every language run is asked for, so a version older than the 200 newest is still named on its film
 
 
-def with_languages(rows):
-    """SK, 1 Dec 2026: a film names its language versions and a language version names its source (`language_of`), wherever films are listed."""
+def family(of, languages, dropped=False):
+    """Review set 2 (A3): the words that link a film and its language versions, as both front ends show them; '' for a film that has none."""
+    if of:
+        return f"This is the {of['name']} version of {of['code']}{', dropped' if dropped else ''}."
+    return ('Language versions of this film: ' + ', '.join(f"{v['code']} {v['language']} ({v['status']})" for v in languages) + '.') if languages else ''
+
+
+def with_languages(rows, links=None):
+    """SK, 1 Dec 2026: a film names its language versions and a language version names its source (`language_of`), wherever films are listed.
+    `links`: the language runs to read the versions from (every one of them, from `list_runs`); the rows themselves when not given."""
     made = {}
-    for r in rows:
+    for r in rows if links is None else links:
         of = r.get('language_of')
         if of:
             made.setdefault(of['run_id'], []).append({'code': r['code'], 'language': of['name'], 'status': 'dropped' if r.get('dropped') else r.get('status')})   # review set 1 (A-F3)
-    return [{**r, 'languages': made.get(str(r['id'])) or []} for r in rows]   # ponytail: read from the 200 newest runs listed; a version older than that is named on the film's own view (`languages_of`)
+    out = [{**r, 'languages': made.get(str(r['id'])) or []} for r in rows]
+    return [{**r, **({'family': words} if words else {})} for r in out for words in [family(r.get('language_of'), r['languages'], r.get('dropped'))]]   # ponytail: read from the 200 newest runs listed; a version older than that is named on the film's own view (`languages_of`)
 
 
 def languages_of(conn, run_id):
@@ -443,6 +454,13 @@ def next_for(conn, run):
             nxt['voice_page'] = {**voices.page_summary(storage(), run), 'final': False}   # design/194: while voice is the next stage no narration is the final (after a reopen the page's old mark is stale)
         except Problem:
             nxt['voice_page'] = None
+    try:   # review set 2 (A3): wherever a run is named, a film names its language versions and a language version its source
+        of = (run.get('film') or {}).get('language_of')
+        words = family(of, [] if of else languages_of(conn, run['id']), bool((run.get('film') or {}).get('dropped')))
+        if words:
+            nxt['family'] = words
+    except Exception:   # noqa: BLE001  the line never blocks `next`
+        pass
     return nxt
 
 

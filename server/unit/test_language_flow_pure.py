@@ -112,7 +112,7 @@ def test_a_conversion_makes_a_new_run_linked_to_its_source_and_writes_nothing_on
     assert run['code'] == 'VW-31' and run['procedure_version'] == L.PROCEDURE and run['title'] == 'The brick kiln (Tamil version of VW-25)'
     assert run['film'] == {'language_of': {'run_id': 'run-1', 'code': 'VW-25', 'language': 'ta', 'name': 'Tamil'}} and L.source_of(run)['code'] == 'VW-25'
     assert (run['client'], run['client_id'], run['image_provider'], run['drawn_route'], run['owner_id']) == ('Acme', 'c1', 'gemini', 'motion', USER['id'])
-    assert conn.locks == ['run:run-1'] and store.f == before   # two operators at once wait on the source; nothing is copied at the start
+    assert conn.locks == ['convert:run-1'] and store.f == before   # two operators at once wait on the source; nothing is copied at the start
     assert L.source_of(SOURCE) is None and L.source_of({'film': None}) is None
     none = convert(Runs({**SOURCE, 'film': {'footage': {'value': 'none'}, 'font': {'value': 'Inter'}}}))
     assert none['film']['footage'] == {'value': 'none'} and 'font' not in none['film']   # the footage answer goes with the run: the editor's flow reads it
