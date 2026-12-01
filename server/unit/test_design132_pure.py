@@ -126,3 +126,6 @@ def overlays_settled(monkeypatch):
     """Text overlays (28 Nov 2026): these tests are about the package; the overlays step is answered "No overlays in this film"."""
     from app import overlay_stage
     monkeypatch.setattr(overlay_stage, 'session_of', lambda store, run: {'start': {'answer': 'none'}})
+    from app import mascot, mascot_stage   # the mascot (1 Dec 2026): this client has none
+    monkeypatch.setattr(mascot_stage, 'session_of', lambda store, run: {'start': None, 'rows': []})
+    monkeypatch.setattr(mascot, 'library', lambda store, client_id: None)
