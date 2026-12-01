@@ -153,7 +153,7 @@ def convert(conn, store, user, code, said, again=False, outputs_of=None, stages=
     link = {'language_of': {'run_id': str(source['id']), 'code': code, 'language': lang['code'], 'name': lang['name']},
             **{k: v for k, v in (source.get('film') or {}).items() if k == 'footage'}}   # the one choice of the source the editor's flow reads (a film with no camera footage)
     return conn.execute('insert into vw2_runs(title, client, client_id, owner_id, owner_name, procedure_version, image_provider, drawn_route, film) values (%s,%s,%s,%s,%s,%s,%s,%s,%s) returning *',
-                        (f"{source['title'] or code} ({lang['name']})", source['client'], source['client_id'], user['id'], user['name'], PROCEDURE, source['image_provider'], source['drawn_route'],
+                        (f"{source['title'] or code} ({lang['name']} version of {code})", source['client'], source['client_id'], user['id'], user['name'], PROCEDURE, source['image_provider'], source['drawn_route'],
                          Json(link))).fetchone()
 
 

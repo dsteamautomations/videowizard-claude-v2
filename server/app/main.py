@@ -2591,6 +2591,8 @@ def _language_write(conn, user, run_id, body, fn):
     """One write of the language step: answered once per request id, the record saved after it."""
     def work():
         language, run, store, session, lines, own = _language_film(conn, user, run_id)
+        if any(o['stage'] == 'language' for o in core.current_outputs(conn, run['id'])):   # the film of the run is recorded: a change would leave it and the approved film out of step
+            raise Problem(409, 'NOT_ALLOWED', f"The {own['link']['name']} film is recorded as the film of this run. To change it, reopen the step (`vw revise --stage language`), then `vw language status`.")
         out = fn(language, run, session, lines, own)
         language.save_session(store, run, session)
         return 200, out

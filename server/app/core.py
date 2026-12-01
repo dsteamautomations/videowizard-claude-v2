@@ -171,6 +171,7 @@ def effective_rules(conn, run, outputs):
             'effective': brief_effective + [l['rule'] for l in learned]}
 
 
+LANGUAGE_PROCEDURE = 'language'   # the procedure version of a language run (language.PROCEDURE; kept here so core imports nothing of it)
 RETIRED_VERSIONS = {'1': 'procedure version 1 is retired; new films use version 3', '2': 'procedure version 2 is retired; new films use version 3'}   # design/35 Old ways 1, 2
 
 
@@ -182,6 +183,8 @@ def refuse_retired(version):
 def create_run(conn, user, title, client, version, image_provider, drawn_route='motion'):   # design/126 ST1: no default picture AI; design/130: the drawn route
     version = version or settings().DEFAULT_PROCEDURE_VERSION
     refuse_retired(version)
+    if str(version) == LANGUAGE_PROCEDURE:
+        raise Problem(409, 'NOT_ALLOWED', 'The language procedure is for a language version of a film: `vw convert --source <VW-n> --language <name>` makes one.')
     if stage_table(version) is None:
         raise Problem(404, 'VERSION_UNKNOWN', f'Procedure version {version!r} is not published.')
     chosen = resolve_client(client)
@@ -430,6 +433,8 @@ def next_for(conn, run):
             nxt['do_first'] = language.standing(conn, storage(), run)
         except Problem as e:
             nxt['do_first'] = e.message   # the source film cannot be read: said here, the step itself refuses the same way
+        except Exception:   # noqa: BLE001  the line never blocks `next`
+            pass
     if nxt.get('stage') == 'voice':   # design/52 B: what the voices page holds (pick, narrations, direction, final)
         try:
             from . import voices
@@ -577,6 +582,8 @@ def close(conn, user, run):
 
 def adopt(conn, user, run, version):
     refuse_retired(version)
+    if LANGUAGE_PROCEDURE in (str(version), str(run.get('procedure_version'))):   # SK, 1 Dec 2026: a film never takes the language run's stages, nor a language run a film's
+        raise Problem(409, 'NOT_ALLOWED', 'The language procedure is only for a language run, and a language run keeps it.')
     if stage_table(version) is None:
         raise Problem(404, 'VERSION_UNKNOWN', f'Procedure version {version!r} is not published.')
     return conn.execute('update vw2_runs set procedure_version=%s where id=%s returning *', (version, run['id'])).fetchone()
