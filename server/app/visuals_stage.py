@@ -7920,6 +7920,21 @@ HELD_LIMIT = ('{shot}: round {rnd} is past the last round ({top}): the drawing i
 HELD_MORE_USED = '{shot}: the one more round is used: select it anyway with a reason, or reject it.'
 
 
+def animation_round(session, shot_id, said):
+    """Ticket 76: the round of the next check of a shot's animation, counted from its recorded animation checks: 1 for the first (and for the
+    first after the operator rejected the held drawing); the round of the check before it when `said`, the number sent with it, is the same
+    (frames a "not seen" asked for, a check sent again); else one more. A still's rounds are its own and are never counted here."""
+    mine = [c for c in (session.get('motion_checks') or {}).get(shot_id) or [] if not c.get('still')]
+    ans = (session.get('motion_held') or {}).get(shot_id) or {}
+    if ans.get('answer') == 'reject':   # rebuilt from round 1: only the checks after the rejected one count
+        at = max((i for i, c in enumerate(mine) if (c.get('sha256'), c.get('round')) == (ans.get('sha256'), ans.get('round'))), default=-1)
+        mine = mine[at + 1:]
+    if not mine:
+        return 1
+    last = int(mine[-1].get('round') or 1)
+    return last if int(mine[-1].get('round_said') or last) == said else last + 1
+
+
 def held_rules(rec):
     """The failed musts of a verdict (a not-seen rule is still being judged, not failed)."""
     return [r['rule'] for r in (rec or {}).get('rules') or [] if r.get('pass') is False and r.get('class') != 'should'] + list((rec or {}).get('label_musts') or [])
@@ -8085,7 +8100,8 @@ def motion_verdict(store, user, run, outputs, body, conn=None):
     if still:   # a still shows no motion: an answer to a rule only motion shows is not the still's, whatever it says. A rule with no mark (a list written
         # before the marks) keeps the hotfix of 19 Nov (VW-24): answered "not seen" on a still it is a rule left out, never a frame to fetch or "not seen twice"
         rules = [r for r in rules if marks.get(pictures.rule_id(r['rule'])) != 'motion' and (r['pass'] != NOT_SEEN or marks.get(pictures.rule_id(r['rule'])) == 'still')]
-    rnd = int(body.get('round') or 1)
+    sent = int(body.get('round') or 1)
+    rnd = sent if still else animation_round(session, shot['id'], sent)   # ticket 76: the animation's rounds are counted here, not taken from the number sent
     top = HELD_ROUNDS + bool((session.get('motion_more') or {}).get(shot['id']))   # design/221 row 18: round 4 only after "One more round"
     need(still or rnd <= top, HELD_LIMIT.format(shot=shot['id'], rnd=rnd, top=top))
     prev = ((session.get('motion_checks') or {}).get(shot['id']) or [None])[-1]
@@ -8132,7 +8148,7 @@ def motion_verdict(store, user, run, outputs, body, conn=None):
            'rules': [{k: (str(r.get(k))[:500] if k not in ('pass', 'carried') else r[k]) for k in ('n', 'group', 'rule', 'pass', 'class', 'kind', 'where', 'fix', 'need', 'why', 'carried', 'with_png') if k in r}
                      for r in rules][:80],
            **({'label_musts': labels} if labels else {}), 'answered': answered((session.get('motion_projects') or {}).get(sha)), 'brief_at': brief_at,   # the critic's A1: the rules and brief it answered
-           **({'still': True} if still else {}), 'by': user['id'], 'at': datetime.now(timezone.utc).isoformat()}
+           **({'still': True} if still else {'round_said': sent}), 'by': user['id'], 'at': datetime.now(timezone.utc).isoformat()}
     session.setdefault('motion_checks', {}).setdefault(shot['id'], []).append(rec)
     names = [r['rule'] for r in failed] + labels
     bound = session.setdefault('motion_bound', {})   # the critic's A1: the server notes the passed project for its shot; the render follows with no plan change
