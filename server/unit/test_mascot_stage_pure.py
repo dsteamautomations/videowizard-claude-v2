@@ -99,9 +99,10 @@ def test_two_moments_too_close_overlapping_or_using_one_library_clip_twice_are_s
     assert rows[3]['facts'] == ['the library clip balance is already used in this film']
 
 
-def test_a_client_without_a_mascot_leaves_the_film_untouched_and_one_with_it_asks_the_start_question():
+def test_every_client_is_asked_the_start_question_and_a_no_leaves_the_film_untouched():
     session = MS.session_of(Store(), RUN)
-    assert MS.open_points(session, None) == []
+    assert 'start question' in MS.open_points(session, None)[0]   # review set 2: a client without a mascot is asked too
+    assert MS.open_points({**session, 'start': {'answer': 'none'}}, None) == []
     assert 'start question' in MS.open_points(session, LIB)[0]
     with pytest.raises(Problem) as e:
         MS.gate(session, LIB)

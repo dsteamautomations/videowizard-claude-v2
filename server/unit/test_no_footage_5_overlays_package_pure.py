@@ -32,6 +32,7 @@ def test_the_overlays_read_the_shots_and_the_words_of_a_film_with_no_camera_clip
 def test_the_package_then_the_assembly_of_a_film_with_no_camera_clip(world, monkeypatch):
     w = recorded(world)
     monkeypatch.setattr(OS, 'session_of', lambda store, run: {'start': {'answer': 'none'}})
+    monkeypatch.setattr('app.mascot_stage.session_of', lambda store, run: {'start': {'answer': 'none'}, 'rows': []})   # the operator answered: no mascot in this film (asked of every client since 1 Dec 2026)
     out = D.bundle(w['conn'], w['store'], USER, w['run'], w['outputs'])
     assert out['early'] and out['files'] >= 1 and 'originals' not in out['next']
     assert D.bundle(w['conn'], w['store'], USER, w['run'], w['outputs'])['current'] is True

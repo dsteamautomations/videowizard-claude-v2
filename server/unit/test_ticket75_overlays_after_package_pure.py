@@ -19,6 +19,7 @@ def overlays(monkeypatch):
     """The film's approved overlays, as the package and the proof film read them: set `now['rows']` to change them."""
     now = {'rows': []}
     monkeypatch.setattr(overlay_stage, 'session_of', lambda store, run: {'start': {'answer': 'none'}})
+    monkeypatch.setattr('app.mascot_stage.session_of', lambda store, run: {'start': {'answer': 'none'}, 'rows': []})   # the operator answered: no mascot in this film (asked of every client since 1 Dec 2026)
     monkeypatch.setattr(overlay_stage, 'package_digest', lambda s: A.S2.digest(now['rows']) if now['rows'] else '')
     monkeypatch.setattr(overlay_stage, 'film_rows', lambda s: list(now['rows']))
     return now

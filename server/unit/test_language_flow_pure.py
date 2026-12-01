@@ -345,6 +345,7 @@ def source_film(world, monkeypatch):
     from test_no_footage_5_overlays_package_pure import recorded
     w = recorded(world)
     monkeypatch.setattr(OS, 'session_of', lambda store, run: {'start': {'answer': 'none'}, 'rows': []})
+    monkeypatch.setattr('app.mascot_stage.session_of', lambda store, run: {'start': {'answer': 'none'}, 'rows': []})   # the operator answered: no mascot in this film (asked of every client since 1 Dec 2026)
     monkeypatch.setattr(auth, 'client_card', lambda cid: {})
     monkeypatch.setattr(A, '_refresh', lambda conn, session: None)
     D.bundle(w['conn'], w['store'], USER, w['run'], w['outputs'])

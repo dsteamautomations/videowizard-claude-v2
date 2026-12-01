@@ -1158,7 +1158,10 @@ def visuals_spend(conn, run):
     image_inr = sum(image_cost_inr(r.get('cost'), pr) for r in pics)
     takes = [(float((r.get('request') or {}).get('duration_seconds') or 0), (r.get('request') or {}).get('resolution')) for r in live if r['provider'] == 'video']
     seconds = float(sum(s for s, _ in takes))
-    return {'images': images, 'fixes': fixes, 'take_seconds': seconds, 'spent_inr': round(image_inr + sum(s * video_price(size) for s, size in takes), 2), 'prices': pr}   # design/223: each take at the price of its size
+    m_pics = [r for r in pics if r['provider'] == 'mascot']   # decision 6.4 (SK, 1 Dec 2026): the mascot counts against the film's limit and is shown as its own line
+    m_takes = [(float((r.get('request') or {}).get('duration_seconds') or 0), (r.get('request') or {}).get('resolution')) for r in live if r['provider'] == 'video' and (r.get('request') or {}).get('mascot')]
+    mascot = {'pictures': len(m_pics), 'video_seconds': float(sum(s for s, _ in m_takes)), 'inr': round(sum(image_cost_inr(r.get('cost'), pr) for r in m_pics) + sum(s * video_price(size) for s, size in m_takes), 2)}
+    return {'images': images, 'fixes': fixes, 'take_seconds': seconds, 'spent_inr': round(image_inr + sum(s * video_price(size) for s, size in takes), 2), 'prices': pr, 'mascot': mascot}   # design/223: each take at the price of its size
 
 
 def cap_of(session):
@@ -1191,6 +1194,8 @@ def set_cap(conn, store, user, run, outputs, inr, quote):
     from . import corrections
     if corrections.go_waiting(conn, store, run, session):   # design/223 (E12): the videos that waited for the limit are sent, with nothing answered again
         save_session(store, run, session)
+    from . import mascot_new
+    mascot_new.go_waiting(conn, store, run, session)   # the mascot's pictures and videos that waited for the limit (1 Dec 2026)
     from . import runlog
     runlog.write(conn, {'run_id': run['id'], 'stage': 'visuals', 'kind': 'decision', 'about': 'the cost limit', 'rule': 'visuals/cap',
                         'entry': f"the cost limit of this film's visuals set by the owner: ₹{was:,.0f} → ₹{float(inr):,.0f}", 'by_kind': 'operator', 'by_name': str(user.get('name') or ''),

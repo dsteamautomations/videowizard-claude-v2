@@ -78,3 +78,12 @@ def test_a_clip_and_the_pictures_go_up_as_files_and_the_request_carries_only_the
     assert sent[0] == ('/api/runs/run-1/mascot/clip', {'name': 'welcome', 'best_for': 'welcoming', 'key': 'run-1/mascot-upload/welcome.mp4', 'quote': 'added from a file'})
     assert sent[1][1]['pictures'] == [{'name': 'main.png', 'key': 'run-1/mascot-upload/main.png'}] and 'content_base64' not in json.dumps(sent)
 
+
+
+def test_a_client_without_a_mascot_is_asked_and_a_waiting_clip_comes_as_a_file_to_play(harness, sent, capsys, monkeypatch):
+    monkeypatch.setattr(vw, 'call', lambda method, path, wait=None: {'mascot': None, 'clips': []})
+    code, out, err = run(args(what='start'), capsys)
+    assert code == 0 and 'does this film get a mascot?' in err and 'vw mascot start --answer none' in err   # review set 2: every client is asked
+    monkeypatch.setattr(vw, 'call', lambda method, path, wait=None: {'mascot': 'Bird', 'clips': [{'name': 'Wave Hello', 'status': 'pending', 'clip_key': 'clients/c/mascot/clips/wave.mp4'}]})
+    code, out, err = run(args(what='library'), capsys)
+    assert code == 0 and out['clips'][0]['clip_file'] == 'work/chat/mascot-clip-wave-hello.mp4' and 'clip_key' not in out['clips'][0] and 'Play each clip' in err

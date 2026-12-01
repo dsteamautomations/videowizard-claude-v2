@@ -2478,6 +2478,8 @@ def _mascot_write(conn, user, run_id, body, fn):
     run = core.load_run(conn, user, run_id, lock=True)
     if not run.get('client_id'):
         raise Problem(409, 'NOT_ALLOWED', 'This film names no client yet; a mascot belongs to a client.')
+    from . import mascot
+    mascot.lock(conn, run['client_id'])   # two films of one client writing the library at once: one waits for the other
     st, resp = core.with_receipt(conn, user, body_dict(body), lambda: (200, fn(run)))
     return Response(resp, status_code=st)
 
@@ -2494,6 +2496,7 @@ def _mascot_library(store, run, pictures=False):
         for c, shown in zip(lib['clips'], out['clips']):
             if c['status'] == 'pending':
                 shown['check_base64'] = base64.b64encode(store.get(c['check_key'])).decode()
+                shown['clip_key'] = c['key']   # the moving clip, for the operator to watch before approving it
     return out
 
 
@@ -2577,8 +2580,8 @@ def mascot_show(run_id: UUID, user=User, conn=DB):
     from . import mascot_stage
     run = core.load_run(conn, user, run_id, lock=True)   # the workers' results are taken into the record here, so under the run's lock
     store = storage()
-    film_, page, events, keys, _overlays, lib = mascot_stage.context(store, run, core.current_outputs(conn, run['id']))
-    return Response(mascot_stage.after(conn, store, run, mascot_stage.session_of(store, run), film_, page, events, keys, lib))
+    film_, page, events, keys, overlays, lib = mascot_stage.context(store, run, core.current_outputs(conn, run['id']))
+    return Response(mascot_stage.after(conn, store, run, mascot_stage.session_of(store, run), film_, page, events, keys, lib, (), overlays))
 
 
 @app.post('/api/runs/{run_id}/mascot/list', dependencies=[Depends(size_guard)])
@@ -2592,7 +2595,7 @@ def mascot_list(run_id: UUID, body: MascotList, user=User, conn=DB):
         out = mascot_stage.propose(store, run, session, body.document, film_, lib, overlays)
         if out['problems']:
             raise Problem(422, 'MASCOT_LIST', 'The list was not recorded. ' + ' | '.join(out['problems']), problems=out['problems'])
-        return mascot_stage.after(conn, store, run, session, film_, page, events, keys, lib, out['to_draw'])
+        return mascot_stage.after(conn, store, run, session, film_, page, events, keys, lib, out['to_draw'], overlays)
     return _s2(conn, user, run_id, ('visuals', 'assembly'), body, fn)
 
 
@@ -2613,7 +2616,7 @@ def mascot_new_clip(run_id: UUID, body: MascotNew, user=User, conn=DB):
 
     def fn(run, outputs):
         store = storage()
-        film_, page, events, keys, _overlays, lib = mascot_stage.context(store, run, outputs)
+        film_, page, events, keys, overlays, lib = mascot_stage.context(store, run, outputs)
         session = mascot_stage.session_of(store, run)
         if (session.get('start') or {}).get('answer') != 'yes':
             raise Problem(409, 'MASCOT_NEW', 'This film has no mascot step open (`vw mascot start`).')
@@ -2627,7 +2630,7 @@ def mascot_new_clip(run_id: UUID, body: MascotNew, user=User, conn=DB):
         else:
             raise Problem(422, 'MASCOT_NEW', 'Give one of: the end pose (`--pose`), the yes to it (`--approve-pose`), or the video (`--video`).')
         mascot_stage.save_session(store, run, session)
-        return mascot_stage.after(conn, store, run, session, film_, page, events, keys, lib)
+        return mascot_stage.after(conn, store, run, session, film_, page, events, keys, lib, (), overlays)
     return _s2(conn, user, run_id, ('visuals', 'assembly'), body, fn)
 
 
@@ -2642,7 +2645,7 @@ def mascot_decide(run_id: UUID, body: MascotDecision, user=User, conn=DB):
         out = mascot_stage.decide(store, run, session, body.moment, body.decision, film_, lib, body.row, overlays)
         if out['problems']:
             raise Problem(422, 'MASCOT_DECISION', out['problems'][0])
-        return mascot_stage.after(conn, store, run, session, film_, page, events, keys, lib, out['to_draw'])
+        return mascot_stage.after(conn, store, run, session, film_, page, events, keys, lib, out['to_draw'], overlays)
     return _s2(conn, user, run_id, ('visuals', 'assembly'), body, fn)
 
 

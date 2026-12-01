@@ -39,9 +39,20 @@ def library(store, client_id):
         raise Problem(500, 'MASCOT_LIBRARY_DAMAGED', f'The mascot list file {k} cannot be read ({e.__class__.__name__}). Its clips are still stored beside it; the builder rebuilds the list.')
 
 
+def lock(conn, client_id):
+    """Set 2 of 1 Dec 2026: every write of a client's library waits here for any other write of it (two films of one client adding clips at once), until
+    the caller's transaction ends. (Until then: read, then write, with nothing between; one of two writes in the same moment could be lost.)"""
+    conn.execute('select pg_advisory_xact_lock(hashtextextended(%s, 0))', (f'mascot:{client_id}',))
+
+
+def served(run, key):
+    """A file of the mascot of this film's own client may be downloaded by the film's operator (the moving clip, before it is approved)."""
+    cid, key = run.get('client_id'), str(key or '')
+    return bool(cid) and key.startswith(f'clients/{cid}/mascot/') and '..' not in key
+
+
 def _change(store, client_id, change):
-    """Read the list, change it, write it, in one go, so that a clip added by another film meanwhile is kept.
-    ponytail: read-then-write without a lock; two writes within the same moment can still lose one. A storage-side version check if it ever happens."""
+    """Read the list, change it, write it. The caller holds the client's lock (`lock`), so a clip added by another film meanwhile is kept."""
     lib = library(store, client_id)
     if lib is None:
         raise Problem(409, 'MASCOT_NONE', 'This client has no mascot yet. Add one first: its name, its description and its main picture.')

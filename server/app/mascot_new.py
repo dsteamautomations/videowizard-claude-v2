@@ -84,6 +84,34 @@ def pose_free(r, pose=False):
 
 def pose_asked(r, words, job, key):
     r.setdefault('making', {'way': r['row']['new']['way']})['pose'] = {'words': words, 'job': job, 'key': key, 'state': 'asked'}
+    r['making'].pop('waiting', None)
+
+
+def wait(r, what, problem, **asked):
+    """Set 2 of 1 Dec 2026: a picture or video that would pass the film's cost limit waits with its words, as a correction's video does, and is sent by
+    itself when the owner raises the limit. (Until then it was refused and had to be asked again.)"""
+    r.setdefault('making', {'way': r['row']['new']['way']})['waiting'] = {'what': what, **asked, 'why': problem.message}
+
+
+def waiting(session):
+    return [(r['id'], r['making']['waiting']) for r in session.get('rows') or [] if (r.get('making') or {}).get('waiting') and r['state'] != 'removed']
+
+
+def send_waiting(session, ask_pose, ask_video):
+    """After the limit is raised: what waited is asked again. Never raises; what still does not fit keeps waiting. Returns the moments sent."""
+    sent = []
+    for rid, w in waiting(session):
+        try:
+            if w['what'] == 'pose':
+                ask_pose(rid, w['words'])
+            else:
+                ask_video(rid, w['words'], w['name'], w['best_for'])
+        except Problem:
+            continue
+        r = next(x for x in session['rows'] if x['id'] == rid)
+        if not r['making'].get('waiting'):   # asked: `pose_asked` / `video_asked` took the wait away; still over the limit: `wait` wrote it again
+            sent.append(rid)
+    return sent
 
 
 def pose_approved(r, quote):
@@ -107,6 +135,7 @@ def video_ready(r):
 
 def video_asked(r, words, job, name, best_for):
     r['making']['video'] = {'words': words, 'job': job, 'name': name, 'best_for': best_for, 'state': 'asked'}
+    r['making'].pop('waiting', None)
 
 
 def named(lib, name, best_for):
@@ -200,6 +229,9 @@ def status(r):
         return None
     m = r.get('making') or {'way': r['row']['new']['way']}
     pose, video, rid = m.get('pose') or {}, m.get('video') or {}, r['id']
+    if m.get('waiting') and not _busy(pose) and not _busy(video):
+        return (f"its {'end-pose picture' if m['waiting']['what'] == 'pose' else 'video'} waits for the film's cost limit; it is sent by itself when the owner sets a higher "
+                'limit (`vw visuals cap`). Tell the operator the spend')
     if video.get('state') == 'asked':
         return 'its video is being made (about a minute)'
     if video.get('state') == 'made':
@@ -268,7 +300,12 @@ def ask_pose(conn, store, run, session, visuals, lib, rid, words):
     r = making(session, rid)
     pose_free(r, pose=True)
     q = pose_request(run, lib, rid, M._words(words))
-    VS.check_cap(conn, run, visuals, VS.prices()['image_inr'], 'an end-pose picture of the mascot')
+    try:
+        VS.check_cap(conn, run, visuals, VS.prices()['image_inr'], 'an end-pose picture of the mascot')
+    except Problem as e:
+        if e.code != 'VISUALS_CAP':
+            raise
+        return wait(r, 'pose', e, words=words.strip())
     pose_asked(r, words.strip(), _queue(conn, store, run, rid, 'mascot', q['out_key'].rsplit('/', 1)[-1][:-4], q, {'kind': 'mascot-pose'}), q['out_key'])
 
 
@@ -280,10 +317,28 @@ def ask_video(conn, store, run, session, visuals, lib, rid, words, name, best_fo
     video_ready(r)
     name, best_for = named(lib, name, best_for)
     snap = video_snapshot(run, lib, r, r['making'], M._words(words))
-    VS.check_cap(conn, run, visuals, price(), 'a six-second clip of the mascot')
+    try:
+        VS.check_cap(conn, run, visuals, price(), 'a six-second clip of the mascot')
+    except Problem as e:
+        if e.code != 'VISUALS_CAP':
+            raise
+        return wait(r, 'video', e, words=words.strip(), name=name, best_for=best_for)
     job = _queue(conn, store, run, rid, 'video', f"{rid}-video-{S2.digest(snap)[:12]}", snap,
                  {'kind': 'take', 'mascot': True, 'preparation_id': None, 'provider': snap['provider'], 'model': snap['model'], 'duration_seconds': snap['duration_seconds'], 'resolution': snap['resolution']})
     video_asked(r, words.strip(), job, name, best_for)
+
+
+def go_waiting(conn, store, run, visuals):
+    """Called when the owner sets another cost limit (`visuals_stage.set_cap`): the mascot's pictures and videos that waited for it are sent."""
+    from . import mascot_stage as MS
+    lib = M.library(store, run.get('client_id'))
+    session = MS.session_of(store, run)
+    if not lib or not waiting(session):
+        return []
+    sent = send_waiting(session, lambda rid, words: ask_pose(conn, store, run, session, visuals, lib, rid, words),
+                        lambda rid, words, name, best_for: ask_video(conn, store, run, session, visuals, lib, rid, words, name, best_for))
+    MS.save_session(store, run, session)
+    return sent
 
 
 def sync(conn, store, run, session, lib):
@@ -299,6 +354,7 @@ def sync(conn, store, run, session, lib):
     collect_poses(session, jobs, now)
 
     def add(name, best_for, data, source):
+        M.lock(conn, run['client_id'])
         now = M.library(store, run['client_id'])
         if any((c.get('source') or {}).get('job') == source['job'] for c in now['clips']):
             return   # added before this record was saved: not added twice

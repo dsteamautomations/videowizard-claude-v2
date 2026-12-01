@@ -81,6 +81,7 @@ def film(monkeypatch):
     """Storage in memory, the render jobs in a dict, the stage 2 package fixed: bundle, prepare, build and render run for real."""
     monkeypatch.setattr(A.S2, '_file', lambda store, o, name: (PLAN, None))
     monkeypatch.setattr(A.S2, 'session_of', lambda store, run: {'package': {'narration_key': 'k/n', 'key': 'k/p', 'sha256': 'p' * 64, 'bytes': 1}})
+    monkeypatch.setattr('app.mascot_stage.session_of', lambda store, run: {'start': {'answer': 'none'}, 'rows': []})   # the operator answered: no mascot in this film (asked of every client since 1 Dec 2026)
     monkeypatch.setattr(A.S2, '_package', lambda store, s2: {'timeline': {'fps': 25, 'width': 1920, 'height': 1080}, 'sub_clips': [], 'narration': {}})
     monkeypatch.setattr(D.jobs, 'record_file', lambda *a, **kw: None)
     return Store(), Conn()

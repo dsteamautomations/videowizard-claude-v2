@@ -59,6 +59,9 @@ def download(run_id: UUID, key: str, user=User):
         if not row:   # defect 59: a library clip, a media file of another film of the same client (design/147 L3; the page's rule, web.client_key)
             from .web import client_key
             row = client_key(conn, run, key) and storage().exists(key)
+        if not row:   # the mascot (1 Dec 2026, B18): a clip of the film's own client, so the operator watches it move before approving it
+            from . import mascot
+            row = mascot.served(run, key) and storage().exists(key)
         if not row:   # review set 1 (A-F2): a file of the source film that this language run's own package names
             from .stage3 import delivery
             row = delivery.named_from_source(storage(), run, key) and storage().exists(key)

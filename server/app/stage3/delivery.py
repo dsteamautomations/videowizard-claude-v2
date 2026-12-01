@@ -338,6 +338,10 @@ def bundle_early(conn, store, user, run, outputs, session):
     overlay_stage.gate(overlay_session)   # text overlays, 28 Nov 2026: the package waits until the step is settled
     from .. import mascot, mascot_stage
     mascot_session = mascot_stage.session_of(store, run)
+    if any(r['state'] != 'removed' for r in mascot_session.get('rows') or []):   # the cut changed after the mascot: a moment moves with its words and waits for the operator again
+        m_film, _p, _e, _k, m_overlays, m_lib = mascot_stage.context(store, run, outputs)
+        if mascot_stage.refresh(mascot_session, m_film, m_lib, m_overlays):
+            mascot_stage.save_session(store, run, mascot_session)
     mascot_stage.gate(mascot_session, mascot.library(store, run.get('client_id')))   # the mascot, 1 Dec 2026: after the overlays, before the package
     overlay_rows = mascot_stage.with_overlays(mascot_stage.package_rows(mascot_session), overlay_stage.package_rows(overlay_session))
     s2 = S2.session_of(store, run)

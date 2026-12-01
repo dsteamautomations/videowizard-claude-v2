@@ -52,8 +52,8 @@ def answer(store, run, session, said, lib):
 def open_points(session, lib):
     """What the editor's package still waits for; [] when the step is settled. A client without a mascot: nothing, the film is untouched."""
     start = session.get('start')
-    if not start:
-        return ['the start question of the mascot is not answered (`vw mascot start`)'] if lib else []
+    if not start:   # Set 2 of 1 Dec 2026 (B3, B7): the operator of every client is asked, once; until then a client without a mascot was never asked
+        return ['the start question of the mascot is not answered (`vw mascot start`)']
     if start['answer'] == 'none':
         return []
     if not session.get('proposed'):
@@ -146,8 +146,8 @@ def _facts(row, before, film, overlays, used):
     cut = O._cut_at(cuts, row['start_frame'])
     if cut and cuts and cut is cuts[0]:
         facts.append('on the opening shot')
-    if cut and 'drawn' in str(cut.get('kind') or ''):
-        facts.append(f"on a drawn graphic ({cut['name']})")
+    if cut and 'graphic' in str(cut.get('kind') or ''):
+        facts.append(f"on a {'drawn ' if 'drawn' in cut['kind'] else ''}graphic ({cut['name']})")
     facts += O._crossed(cuts, row['start_frame'], row['end_frame'])
     for o in overlays:
         if o['start_frame'] < row['end_frame'] and row['start_frame'] < o['end_frame']:
@@ -253,12 +253,65 @@ def decide(store, run, session, rid, what, film, lib, given=None, overlays=()):
             r.pop('making', None)   # another new clip, or none: the end-pose picture and the video of the old one are not its own
         r.update(_fresh_row(rid, given, out['rows'][0]))
         draw = [rid]
+        refacts(session, film, lib, overlays)
     else:
         r['state'] = 'approved' if what == 'approve' else 'removed'
+        if what == 'remove':
+            refacts(session, film, lib, overlays)
         if what == 'remove':
             r['clip'] = None
     save_session(store, run, session)
     return {'problems': [], 'to_draw': draw}
+
+
+def refacts(session, film, lib, overlays=()):
+    """The facts of every moment told again, after one of them changed or went: a gap, an overlap and a clip used twice depend on the other moments."""
+    live = [r for r in session.get('rows') or [] if r['state'] != 'removed']
+    out = check({'moments': [r['given'] for r in live]}, film, lib, overlays)
+    if not out['problems']:
+        for r, row in zip(live, out['rows']):
+            r['row']['facts'] = row['facts']
+
+
+def refresh(session, film, lib, overlays=()):
+    """Set 2 of 1 Dec 2026: the cut changed after the mascot (a picture or the narration made again). A moment tied to a word moves with its word: its
+    frames are read again from the film as it is now; a moved moment loses its picture and its clip and waits for the operator again. Returns the moved
+    moments. (Until then a moment kept the frames it had when it was proposed.)"""
+    moved = []
+    for r in session.get('rows') or []:
+        if r['state'] == 'removed':
+            continue
+        out = check({'moments': [r['given']]}, film, lib, overlays)
+        if out['problems']:   # the film can no longer hold it as written (its word is gone, its clip was withdrawn): shown again with that fact, once
+            fact = f"can no longer be placed as written: {out['problems'][0]}"
+            if fact not in (r['row'].get('facts') or []):
+                r['row']['facts'] = [fact]
+                r.update(state='proposed', still=None, clip=None)
+                moved.append(r['id'])
+            continue
+        new, old = out['rows'][0], r['row']
+        if (new['start_frame'], new['end_frame']) != (old['start_frame'], old['end_frame']):
+            old.update(start_frame=new['start_frame'], end_frame=new['end_frame'])
+            r.update(state='proposed', still=None, clip=None)
+            r.pop('failed', None)
+            moved.append(r['id'])
+    if moved:
+        refacts(session, film, lib, overlays)
+    return moved
+
+
+def shot_kinds(outputs):
+    """What each recorded shot is, from what the visuals step records of it (the cut's note in the package never says "graphic"): a drawn graphic is the
+    server's own rendered movie; a diagram or a build of states is a graphic."""
+    kinds = {}
+    for o in outputs or []:
+        if o.get('stage') != 'visuals' or not o.get('unit'):
+            continue
+        for s in (o.get('summary') or {}).get('shots') or []:
+            media = s.get('media') or {}
+            kinds[s['shot_id']] = ('ai video' if s.get('source') == 'take' else 'camera' if s.get('source') == 'clip' else 'drawn graphic' if s.get('kind') == 'movie'
+                                   else 'graphic' if s.get('kind') == 'sequence' or media.get('graphic') else 'picture')
+    return kinds
 
 
 def listing(session, film):
@@ -392,11 +445,13 @@ def report(conn, store, run, session, film, page, lib):
             'failed': {r['id']: r['failed'] for r in session.get('rows') or [] if r.get('failed')}, 'busy': waiting(session, page, jobs), 'open': open_points(session, lib)}
 
 
-def after(conn, store, run, session, film, page, events, keys, lib, draw=()):
+def after(conn, store, run, session, film, page, events, keys, lib, draw=(), overlays=()):
     """After a proposal or a decision: the stills of the moments to draw are asked; once no moment waits for the operator, the clips of the approved ones."""
     changed, adopted, lib = N.sync(conn, store, run, session, lib)   # a new clip the operator approved in the library: its moment takes it and is shown again, on its picture
-    if changed:
+    moved = refresh(session, film, lib, overlays)   # the cut changed after the mascot: a moment moves with its words and is shown again
+    if changed or moved:
         save_session(store, run, session)
+    adopted = adopted + moved
     jobs = jobs_of(conn, run)
     queue(conn, store, run, requests(run, session, list(draw) + adopted, 'still', page, events, keys), jobs)
     if session.get('proposed') and not any(r['state'] == 'proposed' for r in session.get('rows') or []):
@@ -405,7 +460,7 @@ def after(conn, store, run, session, film, page, events, keys, lib, draw=()):
 
 
 def first_line(store, run):
-    """What `vw next` says while the step is open and the assembly is next. None once settled, and for a client without a mascot."""
+    """What `vw next` says while the step is open and the assembly is next. None once settled."""
     points = open_points(session_of(store, run), M.library(store, run.get('client_id')))
     return f"First the mascot, after the text overlays and before the editor's package: {'; '.join(points)}. Start with `vw mascot start`." if points else None
 
@@ -461,7 +516,8 @@ def context(store, run, outputs):
     for i, e in enumerate(events, 1):
         m = e.get('marker') or {}
         notes.setdefault(m.get('name') or f'cut {i}', str(m.get('note') or e.get('kind') or ''))
-    film = {**film, 'cuts': [{**c, 'kind': notes.get(c['name'], '')} for c in film['cuts']]}
+    kinds = shot_kinds(outputs)
+    film = {**film, 'cuts': [{**c, 'kind': kinds.get(c['name']) or notes.get(c['name'], '')} for c in film['cuts']]}
     overlays = [{'id': r['id'], 'kind': r['row']['kind'], 'place': r['row']['place'], 'start_frame': r['row']['start_frame'], 'end_frame': r['row']['end_frame']}
                 for r in o.get('rows') or [] if r['state'] != 'removed']
     return film, page, events, keys, overlays, M.library(store, run.get('client_id'))

@@ -2573,8 +2573,10 @@ def cmd_visuals(a):
     if a.what == 'budget':
         out = call('GET', base + '/budget')
         p = out.get('planned') or {}
+        mc = out.get('mascot') or {}
         over = (out.get('spent_inr', 0) + p.get('inr', 0)) > out.get('cap_inr', 0)
         emit(out, 0, f"Visuals spend ₹{out.get('spent_inr', 0):,.0f} of cap ₹{out.get('cap_inr', 0):,.0f} (₹{out.get('left_inr', 0):,.0f} left); images: {out.get('images', 0) - out.get('fixes', 0)} requested + {out.get('fixes', 0)} fixes; the current plan still needs about ₹{p.get('inr', 0):,.0f}"
+             + (f"; of the spend, the mascot: ₹{mc['inr']:,.0f} ({mc.get('pictures', 0)} end-pose picture(s), {mc.get('video_seconds', 0):g} s of video)" if mc.get('inr') else '')
              + (" — over the cap: narrow the plan and tell the operator the spend. Only the owner can set another figure for this film, from their own sign-in (`vw visuals cap`): tell the operator to ask the owner." if over else '.'))   # design/74 L26; design/207
     if a.what == 'cap':   # design/207: the owner sets another cost limit for this one film, with their words
         try:
@@ -4317,6 +4319,8 @@ def _mascot_library_shown(m, out):
         (folder / 'mascot.png').write_bytes(_b64.b64decode(out.pop('picture_base64')))
         files.append(str(folder / 'mascot.png'))
     for c in out.get('clips') or []:
+        if c.get('clip_key'):   # the moving clip, for the operator to watch before approving it
+            c['clip_file'] = _download(m, c.pop('clip_key'), f"work/chat/mascot-clip-{re.sub(r'[^a-z0-9]+', '-', c['name'].lower()).strip('-')}.mp4")
         data = c.pop('check_base64', None)
         if data:
             path = folder / f"mascot-clip-{re.sub(r'[^a-z0-9]+', '-', c['name'].lower()).strip('-')}.png"
@@ -4372,8 +4376,8 @@ def cmd_mascot(a):
     def library(out, say):
         files = _mascot_library_shown(m, out)
         waiting = [c['name'] for c in out.get('clips') or [] if c.get('status') == 'pending']
-        emit({**out, 'show_files': files}, 0, say + (f" Waiting for the operator: {', '.join(waiting)}. Show each clip's picture (the character on a dark and on a light ground) and ask: are the "
-             'edges clean and is the character whole? Record `vw mascot clip approve|reject --name "<clip>" --quote "<their words>"`.' if waiting else ''))
+        emit({**out, 'show_files': files}, 0, say + (f" Waiting for the operator: {', '.join(waiting)}. Play each clip for the operator (its `clip_file`) beside the mascot's picture, and show the clip's picture (the character on a dark "
+             'and on a light ground). Ask: is it the same character, is the movement right, are the edges clean and is the character whole? Record `vw mascot clip approve|reject --name "<clip>" --quote "<their words>"`.' if waiting else ''))
     if a.what == 'show':
         return _mascot_shown(m, call('GET', base, wait=120))
     if a.what == 'library':
@@ -4423,8 +4427,8 @@ def cmd_mascot(a):
         out = call('GET', base + '/start')
         files = _mascot_library_shown(m, out)
         if not out.get('mascot'):
-            emit(out, 0, 'This client has no mascot, so this film is made without one and nothing waits. If the operator wants one, ask for its name, the character\'s description and its '
-                 'main picture and record `vw mascot add`; then `vw mascot start` again.')
+            emit(out, 0, 'This client has no mascot yet. Ask the operator: does this film get a mascot? No: record `vw mascot start --answer none --quote "<their words>"` and the film '
+                 'goes on without one. Yes: ask for its name, the character\'s description and its main picture, record `vw mascot add`, then `vw mascot start` again.')
         emit({**out, 'show_files': files}, 0, f"Ask the operator: does this film have the mascot ({out['mascot']})? Show its picture. Record "
              '`vw mascot start --answer yes|none --quote "<their words>"`.')
     out = write(base + '/start', {'answer': a.answer, 'quote': quoted()})
