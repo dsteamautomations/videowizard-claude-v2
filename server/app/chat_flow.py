@@ -1838,7 +1838,7 @@ def _waiting_cards(ctx):
                         if faults:
                             _decided(conn, run, user, f"picture {ref['id']}", 'release 1, B1 (approved against the check, one click)', P.W['log_against'].format(faults=' '.join(faults)), quote)
                     return out
-                return V.reject_reference(store, user, run, outputs, ref['id'], '' if choice == 'no' else words, quote)   # design/217 (F4): a bare No carries no reason
+                return V.reject_reference(store, user, run, outputs, ref['id'], '' if choice == 'no' else words, quote, conn)   # design/217 (F4): a bare No carries no reason
             if line:   # design/217: the style sheet and a still say the page's words in the chat too (F1: the check from Claude's look and the program's lines)
                 faults = line['check']['faults'] if ref.get('parent_wanted') else None   # fix set A2.2: the card says plainly what its Yes carries
                 early = '' if faults is None else '- ' + (P._named(P.W['parent_card_failed'].format(lines=' '.join(faults)), line['check'].get('who')) if faults else P.W['parent_card']) + '\n'
@@ -1868,7 +1868,7 @@ def _waiting_cards(ctx):
                     return out
                 k = int(choice.split(':')[1]) if choice.startswith('correct:') else len(chain)   # design/217 (F2): the step the operator named; "correct" alone is the last, as before
                 V.need(1 <= k <= len(chain), f'{title(group)}: there is no step {k}.')
-                out = V.reject_reference(store, user, run, outputs, chain[k - 1]['id'], words, quote)
+                out = V.reject_reference(store, user, run, outputs, chain[k - 1]['id'], words, quote, conn)
                 for later in chain[k:]:   # each later step was made from the one before it: made again from the corrected one
                     if (V.session_of(store, run, outputs)['references'].get(later['id']) or {}).get('status') in ('candidate', 'approved'):
                         V.reject_reference(store, user, run, outputs, later['id'], '', 'No')   # the critic's review (4): no reason, so nothing reaches the feedback or the library (as F4)

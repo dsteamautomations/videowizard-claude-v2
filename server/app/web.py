@@ -472,7 +472,7 @@ def _visuals_act(code, vw2_session, body):
             'guide-reject': lambda: guide.reject_still(conn, store, user, run, outputs, body['shot_id'], body['still_id'], str(body.get('notes') or ''), quote),
             'guide-shoot': lambda: guide.shoot(conn, store, user, run, outputs, body['shot_id'], quote or f"Shoot, pressed on the visuals page by {user.get('name') or user['id']}", bool(body.get('again'))),
             'motion-finish': lambda: V.motion_finish(conn, store, user, run, outputs, body['shot_id'], bool(body.get('on'))),   # design/186: the same server function as `vw motion finish`
-            'reject': lambda: V.reject_reference(store, user, run, outputs, body['reference_id'], str(body.get('notes') or ''), quote),   # design/74 L7
+            'reject': lambda: V.reject_reference(store, user, run, outputs, body['reference_id'], str(body.get('notes') or ''), quote, conn),   # design/74 L7
             'record': lambda: V.record_gaps(conn, store, user, run, outputs, list(body.get('gap_ids') or ['all']), quote),
         }
         if action not in calls:

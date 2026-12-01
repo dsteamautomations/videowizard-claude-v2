@@ -2143,7 +2143,7 @@ def visuals_revise(run_id: UUID, body: GapRevise, user=User, conn=DB):
 
 @app.post('/api/runs/{run_id}/visuals/references/{ref_id}/reject')
 def visuals_reject(run_id: UUID, ref_id: str, body: ReferenceReject, user=User, conn=DB):
-    return _visuals_call(conn, user, run_id, body, lambda run, outputs: visuals_stage.reject_reference(storage(), user, run, outputs, ref_id, body.notes, body.quote))   # design/74 L7
+    return _visuals_call(conn, user, run_id, body, lambda run, outputs: visuals_stage.reject_reference(storage(), user, run, outputs, ref_id, body.notes, body.quote, conn))   # design/74 L7
 
 
 @app.get('/api/runs/{run_id}/visuals/feedback')

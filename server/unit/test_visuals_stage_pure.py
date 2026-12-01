@@ -761,7 +761,7 @@ def test_a_rejected_picture_cannot_be_approved_bound_held_or_used_as_a_parent(mo
     row = VS.reject_reference(store, USER, RUN, [], 'K1', 'the bucket is on the wrong side', 'No, the bucket moved.')
     s = saved(store)
     assert row['status'] == 'rejected' and s['references']['K1']['rejection'] == {'notes': 'the bucket is on the wrong side', 'quote': 'No, the bucket moved.', 'by': 'u1', 'at': s['references']['K1']['rejection']['at']}
-    with pytest.raises(Problem, match='not a candidate'):
+    with pytest.raises(Problem, match='K1 is rejected: approve it again with'):   # correction 2 C (VW-26): the refusal names the way back
         g(lambda: VS.approve_reference(store, USER, RUN, [], 'K1', 'sha-K1', 'yes'))
     with pytest.raises(Problem, match='rejected'):
         g(lambda: VS.reject_reference(store, USER, RUN, [], 'F1', 'n', 'q'))   # neither candidate nor approved

@@ -290,7 +290,7 @@ def test_f2_correct_step_one_rejects_it_and_every_later_step(monkeypatch, held):
     monkeypatch.setattr(V, '_set_budget', lambda *a_: None)
     monkeypatch.setattr(V, 'visuals_spend', lambda *a_: 0)
     monkeypatch.setattr(P, 'alike_steps', lambda store, chain: [])
-    def reject(store, user, run, outputs, rid, notes, quote):
+    def reject(store, user, run, outputs, rid, notes, quote, conn=None):
         done.append((rid, notes, quote))
         box['s']['references'][rid].update(status='rejected', rejection={'notes': notes, 'quote': quote})
         return {}

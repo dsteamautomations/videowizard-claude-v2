@@ -607,10 +607,9 @@ def test_an_own_picture_of_the_element_is_accepted_as_its_starting_picture():
     out = VS.round_sets(store, USER, NEW, [], {'E2': {'verdict': 'yes', 'golden': mine['id']}}, 'Mine.', conn=conn, partial=True)
     s = saved(store)
     assert out['approved'] == ['E2'] and s['golden']['E2'] == mine['id'] and len(sheets(s, 'E2', 'approved')) == 2   # Done records it as the golden picture
-    lock = pic(store, conn, mine['id'])['locked']
-    assert 'starting picture' in lock and 'can no longer be changed here' in lock
-    with pytest.raises(Problem, match='starting picture'):
-        g(lambda: VS.reject_reference(store, USER, NEW, [], mine['id'], '', ''))
+    assert not pic(store, conn, mine['id']).get('locked')   # correction 2 (VW-26, 1 Dec 2026): the starting picture can be replaced
+    g(lambda: VS.reject_reference(store, USER, NEW, [], mine['id'], '', ''))
+    assert 'E2' not in saved(store)['golden']
 
 
 def test_the_chat_tools_done_takes_a_stored_answer_with_an_own_picture():

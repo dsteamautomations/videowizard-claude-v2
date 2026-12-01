@@ -5066,7 +5066,7 @@ def generate_image(conn, store, user, run, outputs, body, round_set=False):
         if not p or body.get('fix_of') or body['kind'] == 'state':
             continue
         need(not p.get('fix_of'), f"{p['id']} is a fix round's output: a fix round is never a parent; use the golden picture" + (f' ({gold[:8]})' if gold else '') + ' or the approved start.')
-        if p.get('kind') in ('keyframe', 'state') and _derived(session, p) and not (is_end and _picture_word(store, session, p) == 'start image'):
+        if p.get('kind') in ('keyframe', 'state') and p['id'] != gold and _derived(session, p) and not (is_end and _picture_word(store, session, p) == 'start image'):   # correction 2 B: not the starting picture itself
             need(False, f"{p['id']} is a derived picture (made from {', '.join(q.get('id', '')[:8] for q in (p.get('generation') or {}).get('parents') or [])}): a derived picture is never the parent of another; "
                         + (f'use the golden picture {gold[:8]}' if gold else 'use an approved sheet or the golden picture') + ' (an end is made from its approved start).')
     region = check_region(body['region']) if body.get('region') else None   # F11's edit rule: one change inside one region, masked, the start copied back outside it; without a region the
@@ -5688,10 +5688,25 @@ def _keyframe_gates(session, plan, body, parents, named=None):
                                                      f"({', '.join(r['id'][:8] for r in frames)}).")
 
 
+def _new_starting(store, session, row):
+    """Correction 2 B: on a kept film, a thing with no starting picture takes its next approved start picture (a keyframe or an isolated picture; never an end,
+    a fix round's output, or a picture of a person or a graphic: a person's sheet is its starting picture)."""
+    eid = row.get('element_id')
+    if not (kept(session) and eid and not golden_of(session, eid) and row.get('kind') in ('keyframe', 'isolated') and not row.get('fix_of') and _slot(session, row)[2] != 'end'):
+        return False
+    try:
+        kind = next((e['kind'] for e in current_plan(store, session)['elements'] if e['id'] == eid), None) if session.get('current') else None
+    except (ValueError, Problem):
+        kind = None
+    return kind not in (None, 'person', 'graphic')
+
+
 def approve_reference(store, user, run, outputs, ref_id, sha256, quote, conn=None):
     session = session_of(store, run, outputs)
     row = session['references'].get(ref_id)
-    need(row and row['status'] in ('candidate', 'approved'), 'Reference is not a candidate.')
+    need(row and row['status'] in ('candidate', 'approved'), f"{ref_id} is {(row or {}).get('status') or 'unknown'}: " + (   # correction 2 C (VW-26): the way back is named
+        f'approve it again with `vw visuals approve --ref {ref_id} --again --quote "…"` while no later step has used it.' if (row or {}).get('status') == 'rejected'
+        else 'only a candidate or approved picture is approved.'))
     _no_question(session, ref_id, made_for(session, row))   # design/110 rule 0
     if row['sha256'] != sha256:
         raise Problem(409, 'REFERENCE_MISMATCH', 'Approve the exact stored image hash after viewing it.')
@@ -5725,6 +5740,12 @@ def approve_reference(store, user, run, outputs, ref_id, sha256, quote, conn=Non
             kinds_ = {}
         if kinds_.get(row.get('element_id')) == 'person':
             session.setdefault('golden', {})[row['element_id']] = ref_id
+    if _new_starting(store, session, row):   # correction 2 B (VW-26, 1 Dec 2026): after the operator rejected the starting picture, the next approved start picture takes its place
+        session.setdefault('golden', {})[row['element_id']] = ref_id
+        if conn is not None:
+            from . import runlog
+            runlog.write(conn, {'run_id': run['id'], 'stage': 'visuals', 'kind': 'decision', 'about': f"thing {row['element_id']}", 'rule': 'correction 2 (a starting picture can be replaced)',
+                                'entry': f"{ref_id} is now the starting picture of {row['element_id']}", 'by_kind': 'server', 'by_name': '', 'quote': '', 'request_id': None})
     placed = None
     sid = made_for(session, row)
     if sid and row.get('kind') in ('keyframe', 'state'):   # design/94 A1: approving a still shot's picture places it, in the same save; a refusal approves nothing
@@ -5836,7 +5857,7 @@ def _approved_next(store, session, row):
             'state': 'Approved: the sequence is approved as a whole once every state is in.', 'style sheet': "Approved: every graphic's first picture is made from it."}.get(word, 'Approved.')
 
 
-def reject_reference(store, user, run, outputs, ref_id, notes, quote):
+def reject_reference(store, user, run, outputs, ref_id, notes, quote, conn=None):
     """design/74 L7: a picture rejected with the operator's words; it is never approved, bound, held or named as a parent afterwards."""
     session = session_of(store, run, outputs)
     row = session['references'].get(ref_id)
@@ -5859,6 +5880,15 @@ def reject_reference(store, user, run, outputs, ref_id, notes, quote):
             if (r.get('answer') or {}).get('golden') == ref_id:
                 r['answer']['golden'] = None
     row.update(status='rejected', rejection={'notes': reason, 'quote': quote, 'by': user['id'], 'at': datetime.now(timezone.utc).isoformat()})
+    eid = row.get('element_id')
+    if eid and golden_of(session, eid) == ref_id:   # correction 2 B (VW-26, 1 Dec 2026): the operator replaces the starting picture; pictures already made from it are not touched
+        session['golden'].pop(eid, None)
+        ((session.get('round') or {}).get('elements') or {}).get(eid, {}).pop('own_look_due', None)
+        if conn is not None:
+            from . import runlog
+            runlog.write(conn, {'run_id': run['id'], 'stage': 'visuals', 'kind': 'decision', 'about': f'thing {eid}', 'rule': 'correction 2 (a starting picture can be replaced)',
+                                'entry': f'the starting picture of {eid} rejected: "{quote}"; the next approved start picture of {eid} becomes its starting picture',
+                                'by_kind': 'operator', 'by_name': user.get('name') or '', 'quote': quote})
     _feedback_image(session, run, user, row, 'reject', quote, row['rejection']['notes'])
     try:   # design/111 F12: the rejection's words join the element's not-this list at once
         _not_this_add(store, session, current_plan(store, session) if session.get('current') else None, row.get('element_id'), reason)
@@ -5882,7 +5912,7 @@ def _slot(session, row):
 def verdict_lock(session, row):
     """U17 (SK, 11 Nov 2026): a verdict on one picture is changed both ways (approved to rejected, rejected to approved) until a later step has used it.
     Returns why it can no longer be changed, in the operator's words, or None. Used: a footage picture answered at step 1 of a kept round, once that step is done; an approved
-    picture placed in a shot, or one a sheet was made from, or the operator's own picture recorded as a starting picture; a rejected picture of a set
+    picture placed in a shot, or one a sheet was made from (the operator's own picture recorded as a starting picture is no longer locked: correction 2, VW-26); a rejected picture of a set
     (a set is judged as a whole), a rejected source once the element has a sheet, a rejected made picture while another one stands in its place.
     Not locked, as before: a start image an end image or a take was made from."""
     rid, eid, kind, status, refs = row['id'], row.get('element_id'), row.get('kind'), row.get('status'), session['references']
@@ -5899,8 +5929,6 @@ def verdict_lock(session, row):
             return f'This picture is placed in shot {shot}; take it out of the shot first.'
         if any(x.get('kind') == 'sheet' and live(x) and any(p.get('id') == rid for p in (x.get('generation') or {}).get('parents') or []) for x in refs.values()):
             return f'A sheet was made from this picture; {here}.'
-        if kind == 'supplied' and golden_of(session, eid) == rid:
-            return f'This picture is recorded as the starting picture; {here}.'
         return None
     if kind == 'sheet' and row.get('set') and kept(session):
         return 'This picture was answered with its set on step 2 of the reference round: a set is judged as a whole.'
