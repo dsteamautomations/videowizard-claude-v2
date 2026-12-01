@@ -4309,8 +4309,12 @@ def _mascot_shown(m, out):
             o['still_file'] = _download(m, o['still'], f"work/chat/mascot-{o['id']}.jpg")
             if o['state'] == 'proposed':
                 files.append(o['still_file'])
+        if o.get('pose'):
+            o['pose_file'] = _download(m, o['pose'], f"work/chat/mascot-{o['id']}-pose.png")
+            files.append(o['pose_file'])
     lines = [f"{o['id']} ({o['state']}): {o['clip'] or 'NEW clip (' + o['new']['way'] + '): ' + o['new']['action']}, {o['shot']}, {o['start_s']:g} to {o['end_s']:g} s, {o['place']}"
-             + (f"; {'; '.join(o['facts'])}" if o['facts'] else '') + (f". Why: {o['why']}" if o.get('why') else '') for o in out.get('moments') or []]
+             + (f"; {'; '.join(o['facts'])}" if o['facts'] else '') + (f". Why: {o['why']}" if o.get('why') else '') + (f". Its new clip: {o['waits']}" if o.get('waits') else '')
+             for o in out.get('moments') or []]
     say = ' | '.join(lines) or 'No moment is proposed yet.'
     if out.get('busy'):
         say += f" The server is still making {', '.join(out['busy'])}: run `vw mascot show` again in a moment."
@@ -4325,7 +4329,8 @@ def cmd_mascot(a):
     """The mascot (1 Dec 2026): a client's own character at chosen moments of the film, after the text overlays. `vw mascot start` asks whether this film
     has a mascot; `--answer yes|none --quote` records it. `vw mascot library` shows the client's mascot and its clips; `vw mascot add --name --lock --pictures`
     gives a client its mascot; `vw mascot clip add --name --best-for --file`, `vw mascot clip approve|reject|never-use --name` keep its clips.
-    `vw mascot list --file <list.json>` records the assistant's moments; `vw mascot show` shows them; `vw mascot approve|remove|change M01` record the operator's word."""
+    `vw mascot list --file <list.json>` records the assistant's moments; `vw mascot show` shows them; `vw mascot approve|remove|change M01` record the operator's word.
+    `vw mascot new M01 --pose|--approve-pose|--video` makes a moment's new clip: the end-pose picture, the operator's yes, then the paid six-second video."""
     import base64 as _b64
     m = active()
     base = f"/api/runs/{m['run_id']}/mascot"
@@ -4371,6 +4376,12 @@ def cmd_mascot(a):
         if not isinstance(doc, dict):
             emit({'action': 'refused', 'message': 'Give the list as a file: `vw mascot list --file work/mascot/list.json`, holding {"moments": [ … ]}.'}, 2)
         return _mascot_shown(m, write(base + '/list', {'document': doc}))
+    if a.what == 'new':   # a new clip for one moment: the end-pose picture, the operator's yes to it, the video; each paid call on the operator's word
+        if not a.item or not (a.pose or a.approve_pose or a.video):
+            emit({'action': 'refused', 'message': 'One of: `vw mascot new M01 --pose "<the end pose>"`, `vw mascot new M01 --approve-pose`, '
+                  '`vw mascot new M01 --video "<the movement, or the one change>" --name "<clip>" --best-for "<what it suits>"`; each with --quote.'}, 2)
+        return _mascot_shown(m, write(base + '/new', {'moment': a.item, 'pose': a.pose, 'approve_pose': bool(a.approve_pose), 'video': a.video, 'name': a.name or '',
+                                                     'best_for': a.best_for or '', 'quote': quoted()}))
     if a.what in ('approve', 'remove', 'change'):
         body = {'decision': a.what, 'quote': quoted(), 'moment': a.item or ''}
         if a.what == 'change':
@@ -4653,7 +4664,8 @@ def build_parser():
     s.add_argument('--generic', help='mark: the clip names to mark brand-generic, comma-separated; empty for none'); s.add_argument('--clip'); s.add_argument('--quote'); s.set_defaults(fn=cmd_library)
     s = sub.add_parser('overlays', help='the text overlays (28 Nov 2026): the start card and its answer'); s.add_argument('what', choices=['start', 'list', 'show', 'approve', 'remove', 'change', 'approve-all']); s.add_argument('overlay', nargs='?'); s.add_argument('--file')
     s.add_argument('--answer', choices=['defaults', 'change', 'none']); s.add_argument('--kinds'); s.add_argument('--look'); s.add_argument('--quote'); s.set_defaults(fn=cmd_overlays)
-    s = sub.add_parser('mascot', help='the mascot (1 Dec 2026): a client\'s character at chosen moments, after the text overlays'); s.add_argument('what', choices=['start', 'library', 'add', 'clip', 'list', 'show', 'approve', 'remove', 'change']); s.add_argument('item', nargs='?'); s.add_argument('--file')
+    s = sub.add_parser('mascot', help='the mascot (1 Dec 2026): a client\'s character at chosen moments, after the text overlays'); s.add_argument('what', choices=['start', 'library', 'add', 'clip', 'list', 'show', 'new', 'approve', 'remove', 'change']); s.add_argument('item', nargs='?'); s.add_argument('--file')
+    s.add_argument('--pose'); s.add_argument('--approve-pose', dest='approve_pose', action='store_true'); s.add_argument('--video')
     s.add_argument('--answer', choices=['yes', 'none']); s.add_argument('--name'); s.add_argument('--lock'); s.add_argument('--pictures'); s.add_argument('--best-for', dest='best_for'); s.add_argument('--quote'); s.set_defaults(fn=cmd_mascot)
     s = sub.add_parser('language', help='a language version of a finished film (30 Nov 2026): start, the words, the narration, the language film, its files'); s.add_argument('what', choices=['start', 'list', 'words', 'approve', 'status', 'make', 'accept', 'download'])
     s.add_argument('--language'); s.add_argument('--voice'); s.add_argument('--sample'); s.add_argument('--file'); s.add_argument('--quote'); s.add_argument('--text', help='the on-screen text: same (as in the base film) or language'); s.set_defaults(fn=cmd_language)

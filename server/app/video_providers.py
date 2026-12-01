@@ -167,7 +167,8 @@ class Provider:
         prompt=snapshot.get('effective_prompt') or motion_text(snapshot)
         return {'model':snapshot['model'],'background':True,'store':True,
             'input':[{'type':'image','mime_type':i['mime_type'],'data':base64.b64encode(store.get(i['key'])).decode()} for i in images]+[{'type':'text','text':prompt}],
-            'response_format':{'type':'video','aspect_ratio':snapshot['aspect_ratio'],'resolution':snapshot['resolution']}}
+            'response_format':{'type':'video','aspect_ratio':snapshot['aspect_ratio'],'resolution':snapshot['resolution'],
+                **({'duration':f"{int(snapshot['duration_seconds'])}s"} if snapshot.get('kind')=='mascot' else {})}}   # a mascot clip (1 Dec 2026) is six seconds; a film's own first take is sent as before
 
     def submit(self,body,identity):
         return self.request('POST',GOOGLE,body,identity,paid=True)

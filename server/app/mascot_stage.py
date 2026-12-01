@@ -4,6 +4,7 @@ each, and the operator's word on each. The operator decides; the application ref
 from datetime import datetime, timezone
 
 from . import mascot as M
+from . import mascot_new as N
 from . import overlays as O
 from .errors import Problem
 from .stage2 import stage as S2
@@ -249,9 +250,11 @@ def listing(session, film):
     for r in session.get('rows') or []:
         row = r['row']
         cut = O._cut_at(film['cuts'], row['start_frame'])
+        pose = (r.get('making') or {}).get('pose') or {}
         out.append({'id': r['id'], 'state': r['state'], 'shot': cut['name'] if cut else None, 'start_s': round(row['start_frame'] / fps, 2), 'end_s': round(row['end_frame'] / fps, 2),
                     'clip': row['clip'], 'new': row['new'], 'place': row['place'], 'height': row['height'], 'facts': row.get('facts') or [], 'why': row.get('why'),
-                    'still': (r.get('still') or {}).get('key'), 'made': bool(r.get('clip'))})
+                    'still': (r.get('still') or {}).get('key'), 'made': bool(r.get('clip')), 'waits': N.status(r),
+                    'pose': pose.get('key') if pose.get('state') in ('ready', 'approved') else None})
     return out
 
 
@@ -373,8 +376,11 @@ def report(conn, store, run, session, film, page, lib):
 
 def after(conn, store, run, session, film, page, events, keys, lib, draw=()):
     """After a proposal or a decision: the stills of the moments to draw are asked; once no moment waits for the operator, the clips of the approved ones."""
+    changed, adopted, lib = N.sync(conn, store, run, session, lib)   # a new clip the operator approved in the library: its moment takes it and is shown again, on its picture
+    if changed:
+        save_session(store, run, session)
     jobs = jobs_of(conn, run)
-    queue(conn, store, run, requests(run, session, list(draw), 'still', page, events, keys), jobs)
+    queue(conn, store, run, requests(run, session, list(draw) + adopted, 'still', page, events, keys), jobs)
     if session.get('proposed') and not any(r['state'] == 'proposed' for r in session.get('rows') or []):
         queue(conn, store, run, requests(run, session, clips_due(session), 'clip', page), jobs)
     return report(conn, store, run, session, film, page, lib)

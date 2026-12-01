@@ -1148,10 +1148,10 @@ def image_cost_inr(cost, pr):
 
 def visuals_spend(conn, run):
     """What this film's visuals have cost so far, at the configured prices: every image job and every take job that ran or is running."""
-    rows = conn.execute("select provider, status, request, cost from vw2_jobs where run_id=%s and stage='visuals' and provider in ('openai', 'gemini-image', 'video', 'guide-still')", (run['id'],)).fetchall()   # design/120; integration step C: a guide's still is a paid picture too
+    rows = conn.execute("select provider, status, request, cost from vw2_jobs where run_id=%s and stage='visuals' and provider in ('openai', 'gemini-image', 'video', 'guide-still', 'mascot')", (run['id'],)).fetchall()   # design/120; integration step C: a guide's still is a paid picture too
     live = [r for r in rows if r['status'] not in ('failed', 'rejected', 'cancelled')]
     pr = prices()
-    pics = [r for r in live if r['provider'] in IMAGE_JOB_PROVIDERS or r['provider'] == 'guide-still']
+    pics = [r for r in live if r['provider'] in IMAGE_JOB_PROVIDERS or r['provider'] in ('guide-still', 'mascot')]   # 1 Dec 2026: a mascot's end-pose picture is a paid picture too
     images = len(pics)
     ref = lambda r: (r.get('request') or {}).get('reference') or {}
     fixes = sum(1 for r in pics if ref(r).get('fix_of') or str(ref(r).get('name') or '').endswith('-fix'))   # design/96 X3; an old fix by its name
@@ -6610,7 +6610,7 @@ def take_checklist(session, job):
 
 
 def take_jobs(conn, run, shot_id=None):
-    sql = "select id, unit, provider, status, request, result, error, cost, attempt, created_at, updated_at from vw2_jobs where run_id=%s and stage='visuals' and provider not in ('motion', 'guide', 'guide-still')"   # design/130: a helper's check or snapshot is never a take; design/187 (VW-21, 12 Nov 2026): nor are a guide's check frames, its render or its still, which the Takes step showed as ten takes to select
+    sql = "select id, unit, provider, status, request, result, error, cost, attempt, created_at, updated_at from vw2_jobs where run_id=%s and stage='visuals' and provider not in ('motion', 'guide', 'guide-still', 'mascot') and request->>'mascot' is null"   # design/130: a helper's check or snapshot is never a take; design/187 (VW-21, 12 Nov 2026): nor are a guide's check frames, its render or its still, which the Takes step showed as ten takes to select
     rows = conn.execute(sql + (' and unit=%s' if shot_id else '') + ' order by created_at', (run['id'], shot_id) if shot_id else (run['id'],)).fetchall()
     return rows
 

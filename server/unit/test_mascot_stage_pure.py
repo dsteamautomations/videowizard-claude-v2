@@ -173,7 +173,7 @@ def test_the_listing_is_one_line_of_facts_per_moment():
     MS.propose(store, RUN, session, {'moments': [{'word': 1, 'clip': 'namaste', 'why': 'greeting'}, {'word': 21, 'clip': None, 'new': {'action': 'waves', 'way': 'pictures'}}]}, FILM, LIB)
     a, b = MS.listing(session, FILM)
     assert a == {'id': 'M01', 'state': 'proposed', 'shot': 'S01', 'start_s': 0.0, 'end_s': 6.0, 'clip': 'namaste', 'new': None, 'place': 'bottom left', 'height': 0.25,
-                 'facts': ['on the opening shot'], 'why': 'greeting', 'still': None, 'made': False}
+                 'facts': ['on the opening shot'], 'why': 'greeting', 'still': None, 'made': False, 'waits': None, 'pose': None}
     assert b['clip'] is None and b['new'] == {'action': 'waves', 'way': 'pictures'} and b['shot'] == 'S04'
 
 

@@ -697,6 +697,8 @@ def check_take(job, result):
     every half second, and the sheet) for the assistant to choose a correction's route and to place a cut, and for both kinds of fault the remake is
     sent here, when the edit is back (`corrections.landed`). (Until then: the measured lines, a take set aside, the camera's drift, and Claude's look
     joined to the record later; design/35 rows 317 to 319 and 327.) Any other take keeps the reading it had."""
+    if (job.get('request') or {}).get('mascot'):
+        return   # a new clip of a mascot (1 Dec 2026) is no take of a shot: it is checked as a clip of the library, by the operator
     from . import visuals_stage as VS
     store, jid = storage(), str(job['id'])
     try:
@@ -1005,6 +1007,14 @@ def tick():
             due = finalize_image(conn, job, *outcome)
         if due:
             check_image(job, outcome[1])   # design/92: after the transaction, no lock held while Gemini reads it
+        busy = True
+    with connect() as conn:
+        job = jobs.claim(conn, 'mascot')   # 1 Dec 2026: the end-pose picture of a new mascot clip
+    if job:
+        from . import mascot_new
+        outcome = mascot_new.process_pose(job, storage())
+        with connect() as conn:
+            jobs.finish(conn, job['id'], outcome[0], result=outcome[1], error=outcome[2], cost=outcome[3], retry_in=outcome[4])
         busy = True
     from . import guide_worker, worker
     if worker.STOP:

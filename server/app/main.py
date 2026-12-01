@@ -2570,10 +2570,10 @@ def mascot_start_answer(run_id: UUID, body: MascotStart, user=User, conn=DB):
 def mascot_show(run_id: UUID, user=User, conn=DB):
     """The mascot step: the moments with their pictures, what the worker is busy with, what the editor's package still waits for."""
     from . import mascot_stage
-    run = core.load_run(conn, user, run_id)
+    run = core.load_run(conn, user, run_id, lock=True)   # the workers' results are taken into the record here, so under the run's lock
     store = storage()
-    film_, page, _events, _keys, _overlays, lib = mascot_stage.context(store, run, core.current_outputs(conn, run['id']))
-    return Response(mascot_stage.report(conn, store, run, mascot_stage.session_of(store, run), film_, page, lib))
+    film_, page, events, keys, _overlays, lib = mascot_stage.context(store, run, core.current_outputs(conn, run['id']))
+    return Response(mascot_stage.after(conn, store, run, mascot_stage.session_of(store, run), film_, page, events, keys, lib))
 
 
 @app.post('/api/runs/{run_id}/mascot/list', dependencies=[Depends(size_guard)])
@@ -2588,6 +2588,41 @@ def mascot_list(run_id: UUID, body: MascotList, user=User, conn=DB):
         if out['problems']:
             raise Problem(422, 'MASCOT_LIST', 'The list was not recorded. ' + ' | '.join(out['problems']), problems=out['problems'])
         return mascot_stage.after(conn, store, run, session, film_, page, events, keys, lib, out['to_draw'])
+    return _s2(conn, user, run_id, ('visuals', 'assembly'), body, fn)
+
+
+class MascotNew(Write):
+    moment: str
+    pose: str | None = None                                # the end pose in words: asks the end-pose picture (paid)
+    approve_pose: bool = False                             # the operator's yes to the end-pose picture
+    video: str | None = None                               # the movement (by pictures) or the one change (an edit): asks the six-second video (paid)
+    name: str = ''                                         # the new clip's name in the library
+    best_for: str = ''
+    quote: str = Field(min_length=1, max_length=2000)
+
+
+@app.post('/api/runs/{run_id}/mascot/new', dependencies=[Depends(size_guard)])
+def mascot_new_clip(run_id: UUID, body: MascotNew, user=User, conn=DB):
+    """A new clip of the mascot for one moment: its end-pose picture, the operator's yes to it, then its video. Each paid call counts against the film's cost limit."""
+    from . import mascot_new, mascot_stage, visuals_stage
+
+    def fn(run, outputs):
+        store = storage()
+        film_, page, events, keys, _overlays, lib = mascot_stage.context(store, run, outputs)
+        session = mascot_stage.session_of(store, run)
+        if (session.get('start') or {}).get('answer') != 'yes':
+            raise Problem(409, 'MASCOT_NEW', 'This film has no mascot step open (`vw mascot start`).')
+        visuals = visuals_stage.session_of(store, run, outputs)
+        if body.pose:
+            mascot_new.ask_pose(conn, store, run, session, visuals, lib, body.moment, body.pose)
+        elif body.approve_pose:
+            mascot_new.pose_approved(mascot_new.making(session, body.moment), body.quote)
+        elif body.video:
+            mascot_new.ask_video(conn, store, run, session, visuals, lib, body.moment, body.video, body.name, body.best_for)
+        else:
+            raise Problem(422, 'MASCOT_NEW', 'Give one of: the end pose (`--pose`), the yes to it (`--approve-pose`), or the video (`--video`).')
+        mascot_stage.save_session(store, run, session)
+        return mascot_stage.after(conn, store, run, session, film_, page, events, keys, lib)
     return _s2(conn, user, run_id, ('visuals', 'assembly'), body, fn)
 
 

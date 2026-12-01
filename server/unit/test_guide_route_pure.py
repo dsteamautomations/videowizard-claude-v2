@@ -558,4 +558,4 @@ def test_design187_a_guides_own_jobs_are_never_listed_as_takes():   # VW-21: ten
     import inspect
     from app import visuals_stage as VS
     src = inspect.getsource(VS.take_jobs)
-    assert "provider not in ('motion', 'guide', 'guide-still')" in src
+    assert "provider not in ('motion', 'guide', 'guide-still', 'mascot') and request->>'mascot' is null" in src   # 1 Dec 2026: nor is a new clip of a mascot
