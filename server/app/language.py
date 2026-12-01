@@ -142,8 +142,9 @@ def convert(conn, store, user, code, said, again=False, outputs_of=None, stages=
     convertible(source, (outputs_of or (lambda r: core.current_outputs(conn, r)))(source['id']), store)
     if (stages or core.stage_table)(PROCEDURE) is None:
         raise Problem(404, 'VERSION_UNKNOWN', 'The language procedure is not published on this server.')
-    made = conn.execute("select code, status from vw2_runs where film->'language_of'->>'run_id' = %s and film->'language_of'->>'language' = %s order by created_at",
+    made = conn.execute("select code, status, film->'dropped' as dropped from vw2_runs where film->'language_of'->>'run_id' = %s and film->'language_of'->>'language' = %s order by created_at",
                         (str(source['id']), lang['code'])).fetchall()
+    made = [m for m in made if not m.get('dropped')]   # review set 1 (A-F3): a dropped version is as if never begun
     live = next((m for m in made if m['status'] != 'closed'), None)
     if live:
         raise Problem(409, 'LANGUAGE_RUN_EXISTS', f"A {lang['name']} version of {code} is already being made: {live['code']}. Go on with that one (`/vw:vw what is next for {live['code']}`).", run=live['code'])
@@ -155,6 +156,26 @@ def convert(conn, store, user, code, said, again=False, outputs_of=None, stages=
     return conn.execute('insert into vw2_runs(title, client, client_id, owner_id, owner_name, procedure_version, image_provider, drawn_route, film) values (%s,%s,%s,%s,%s,%s,%s,%s,%s) returning *',
                         (f"{source['title'] or code} ({lang['name']} version of {code})", source['client'], source['client_id'], user['id'], user['name'], PROCEDURE, source['image_provider'], source['drawn_route'],
                          Json(link))).fetchone()
+
+
+def drop(conn, user, run, quote):
+    """Review set 1 (A-F3): a language run that is not wanted is ended with the operator's own words, at any point. The run is closed and marked dropped,
+    which frees its language for the source film; what waited to be spoken or rendered is never made; nothing of the source film is touched and
+    nothing paid is refunded. The run's files stay."""
+    from psycopg.types.json import Json
+    link, quote = source_of(run), _flat(quote)
+    if not link:
+        raise Problem(409, 'NOT_ALLOWED', 'Only a language version of a film can be dropped. A film closes after its delivery (`vw close`).')
+    if run.get('status') == 'closed':
+        raise Problem(409, 'RUN_CLOSED', 'This run is already closed.')
+    if not quote:
+        raise Problem(422, 'INVALID', "Pass the operator's own words that this language version is not wanted (`vw close --drop \"...\"`).")
+    paid = conn.execute("select count(*) as n from vw2_jobs where run_id=%s and provider='elevenlabs' and status='ready'", (run['id'],)).fetchone()['n']
+    conn.execute("update vw2_jobs set status='failed', error='The language version was dropped.' where status='queued' and run_id=%s", (run['id'],))
+    row = conn.execute("update vw2_runs set status='closed', closed_at=now(), film=%s where id=%s returning *",
+                       (Json({**run['film'], 'dropped': {'quote': quote, 'by': user.get('name'), 'at': _now()}}), run['id'])).fetchone()
+    return {**dict(row), 'message': f"The {link['name']} version of {link['code']} is dropped. {link['code']} is not touched and can be converted to {link['name']} again."
+                                    + (f" {paid} paid voice request{'' if paid == 1 else 's'} already made for it {'is' if paid == 1 else 'are'} not refunded." if paid else '')}
 
 
 def start(session, items_, own, said, voice, provider, voice_of, user, text=None):
@@ -213,8 +234,9 @@ def sample_lines(items_):
 
 # ---------- the spoken sample and the measured speed (paid: asked once, spoken by the voice worker as it speaks a narration piece) ----------
 
-def sample_request(entry, text, source_script):
-    """The request of the sample, as the voice worker reads one: a timed request (the provider returns the time of every letter)."""
+def sample_request(entry, text, source_script, dictionaries=None):
+    """The request of the sample, as the voice worker reads one: a timed request (the provider returns the time of every letter).
+    `dictionaries`: the source film's pronunciations (`film_now`), sent as a film's own narration sends them; none, and the request is as before."""
     text = _flat(text)
     if not SAMPLE_MIN <= len(text) <= SAMPLE_MAX:
         raise Problem(422, 'LANGUAGE_SAMPLE', f'The sample has {len(text)} characters: it takes at least {SAMPLE_MIN} and at most {SAMPLE_MAX} (a few sentences of the film, translated; for a very short film, its lines twice).')
@@ -222,7 +244,8 @@ def sample_request(entry, text, source_script):
         raise Problem(422, 'LANGUAGE_SAMPLE', f"The sample is not written in {entry['name']} letters: translate the lines first, then send them.")
     v = entry['voice']
     return {'kind': 'language-sample', 'language': entry['code'], 'voice_id': v['voice_id'], 'name': v.get('name'), 'model_id': elevenlabs.DEFAULT_MODEL, 'settings': v['settings'],
-            'text': text, 'characters': len(text), 'format': 'mp3_44100_128', 'source_script': source_script, 'timing_mode': 'generation'}
+            'text': text, 'characters': len(text), 'format': 'mp3_44100_128', 'source_script': source_script, 'timing_mode': 'generation',
+            **({'dictionaries': dictionaries} if dictionaries else {})}
 
 
 def _queue(conn, run, unit, request):
@@ -563,12 +586,13 @@ def spoken(entry, items_):
     return text, pieces, spans
 
 
-def narration_request(entry, items_, source_script):
-    """The request of the language's narration, as the voice worker reads one: timed, in pieces."""
+def narration_request(entry, items_, source_script, dictionaries=None):
+    """The request of the language's narration, as the voice worker reads one: timed, in pieces; with the source film's pronunciations when it has a list."""
     text, pieces, _ = spoken(entry, items_)
     v = entry['voice']
     return {'kind': 'language-narration', 'language': entry['code'], 'voice_id': v['voice_id'], 'name': v.get('name'), 'model_id': elevenlabs.DEFAULT_MODEL, 'settings': v['settings'],
-            'text': text, 'characters': len(text), 'format': 'mp3_44100_128', 'source_script': source_script, 'timing_mode': 'generation', 'pieces': pieces}
+            'text': text, 'characters': len(text), 'format': 'mp3_44100_128', 'source_script': source_script, 'timing_mode': 'generation', 'pieces': pieces,
+            **({'dictionaries': dictionaries} if dictionaries else {})}
 
 
 def queue_narration(conn, run, entry, items_, request):
@@ -700,7 +724,9 @@ def queue_film(conn, store, run, entry, base):
     if f.get('digest') == d and f.get('status') in ('queued', 'running', 'ready'):
         return False
     folder = f"{run['id']}/languages/{entry['code']}"
-    made = {**plan, 'items': [{**it, 'normalised_key': None} for it in plan['items']], 'narration_key': n['audio_key'], 'narration': {'pieces': pieces, 'total_frames': total},
+    src = (source_of(run) or {}).get('run_id')   # review set 1 (A-F1): a film's own camera clip has no key and is read by name under the job's run, which here is the language run
+    there = lambda it: {'clip': {**it['clip'], 'key': f"{src}/media/{it['clip']['name']}"}} if src and it.get('clip') and not it['clip'].get('key') else {}
+    made = {**plan, 'items': [{**it, 'normalised_key': None, **there(it)} for it in plan['items']], 'narration_key': n['audio_key'], 'narration': {'pieces': pieces, 'total_frames': total},
             'out_key': f'{folder}/film-{d[:12]}.mp4', 'track_key': f'{folder}/track-{d[:12]}.wav', 'language': entry['code'], 'digest': d}
     rk = S2.save_json(store, f'{folder}/render-{d[:12]}.json', made)
     job = conn.execute("insert into vw2_jobs(run_id, stage, unit, provider, request, request_id) values (%s,'language',%s,'render',%s, gen_random_uuid()) returning id",
@@ -720,7 +746,7 @@ def make(conn, store, run, entry, items_, own, base):
         raise Problem(409, 'LANGUAGE_WORDS', f"The words of {entry['name']} are not ready to speak: " + '; '.join(f"{p['id']} {p['problem']}" for p in faults[:5]) + '.', problems=faults)
     state = after_words(entry, items_, base)
     if state == 'speak':
-        queue_narration(conn, run, entry, items_, narration_request(entry, items_, own['source_script']))
+        queue_narration(conn, run, entry, items_, narration_request(entry, items_, own['source_script'], own.get('dictionaries')))
         for k in ('accepted', 'film', 'film_approval', 'recorded'):
             entry.pop(k, None)
     elif state == 'fit':
@@ -878,5 +904,8 @@ def film_now(store, run, outputs, session):
     film, _page, events, _keys = OS.context(store, run, outputs)
     pk = S2._package(store, S2.session_of(store, run))
     voice = S2._output(outputs, 'voice')['summary']
-    own = {'voice_id': voice.get('voice_id'), 'name': voice.get('name'), 'settings': voice.get('settings'), 'source_script': voice.get('source_script') or voice.get('content_digest')}
+    from . import voices
+    said = voices.dictionaries_for(store, run)   # review set 1 (A13): the film's pronunciations go with its voice
+    own = {'voice_id': voice.get('voice_id'), 'name': voice.get('name'), 'settings': voice.get('settings'), 'source_script': voice.get('source_script') or voice.get('content_digest'),
+           **({'dictionaries': said} if said else {})}
     return items(film, events, (pk.get('narration') or {}).get('sentences') or [], OS.session_of(store, run), drawings(store, run, outputs, session.setdefault('projects', {}))), own

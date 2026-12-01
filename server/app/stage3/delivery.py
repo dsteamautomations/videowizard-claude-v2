@@ -518,6 +518,16 @@ def layout(role, name, fills=None):
     return name
 
 
+def named_from_source(store, run, k):
+    """Review set 1 (A-F2): True when `k` is a file of another film that this language run's own package manifest names (the source film's overlay
+    clips, AI takes, stabilised and normalised pieces, plan files). Only those: any other key of the source stays closed to this run."""
+    from .. import language as LG
+    mk = key(run, 'delivery/manifest.json')
+    if not LG.source_of(run) or not store.exists(mk):
+        return False
+    return any(f.get('source_film') and f.get('key') == k for f in S2.load_json(store, mk)['files'])   # ponytail: the manifest is read once per file asked; cache it if a download of thousands of files is slow
+
+
 def clip_frames(clips, clip_id):
     """A camera file's real length in its own frames, from the media summary (review 27 Oct: the timeline declares it, so a deep cut never exceeds it)."""
     c = (clips or {}).get(clip_id) or {}

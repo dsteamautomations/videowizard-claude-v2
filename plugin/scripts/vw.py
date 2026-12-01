@@ -4522,10 +4522,11 @@ def set_aside(units):
 
 def cmd_close(a):
     m = active()
+    drop = getattr(a, 'drop', None)   # review set 1 (A-F3): a language version that is not wanted ends with the operator's words, whatever its step
     missing = [f['name'] for f in m['files'] if f['action'] == 'upload' and not f.get('receipt')]
-    if missing:
+    if missing and drop is None:
         emit({'action': 'refused', 'files': missing, 'message': 'These files are not uploaded yet; nothing was deleted.'}, 2)
-    run = write(f"/api/runs/{m['run_id']}/close", {})
+    run = write(f"/api/runs/{m['run_id']}/close", {} if drop is None else {'drop': drop})
     ws = workspace(m['code'])
     guard = ws / 'work' / 'guard.log'
     if guard.exists():   # design/47 12.5: the record of blocked calls survives the run
@@ -4539,7 +4540,7 @@ def cmd_close(a):
     m['closed'] = True
     save_json(manifest_path(m['code']), m)
     (RUNS / '.active').unlink(missing_ok=True)
-    emit(run, 0, f"Closed {m['code']}; scratch deleted, {len(keep)} retained file(s) kept in out/, logs/ kept (guard log inside when there was one).")
+    emit(run, 0, (run.get('message') + ' ' if drop is not None and run.get('message') else '') + f"Closed {m['code']}; scratch deleted, {len(keep)} retained file(s) kept in out/, logs/ kept (guard log inside when there was one).")
 
 
 def _pairs(items, flag, shape):
@@ -4688,7 +4689,9 @@ def build_parser():
     s.add_argument('--authorization'); s.add_argument('--note'); s.add_argument('--quote'); s.add_argument('--originals', help="relink-check, open: the folder that holds the camera originals (design/107, design/115)")
     s.add_argument('--camera', action='store_true', help='download: bring the low-resolution camera copies too (left out by default, design/115)'); s.set_defaults(fn=cmd_delivery)
     s = sub.add_parser('pull'); s.add_argument('code'); s.add_argument('--take-over', action='store_true'); s.set_defaults(fn=cmd_pull)
-    sub.add_parser('close').set_defaults(fn=cmd_close)
+    closing = sub.add_parser('close')
+    closing.add_argument('--drop', help="a language version that is not wanted: the operator's own words; ends it at any step")
+    closing.set_defaults(fn=cmd_close)
     s = sub.add_parser('log', help="the run's decision log (design/142): add an entry, or --show the whole log"); s.add_argument('text', nargs='*')
     s.add_argument('--about'); s.add_argument('--rule'); s.add_argument('--kind', default='decision', choices=['decision', 'workaround', 'choice', 'blank', 'no_rule', 'question', 'answer'])
     s.add_argument('--show', action='store_true'); s.set_defaults(fn=cmd_log)
