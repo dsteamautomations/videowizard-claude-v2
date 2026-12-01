@@ -252,15 +252,12 @@ def test_make_speaks_first_then_makes_the_film_and_makes_nothing_twice():
     assert [r['request']['kind'] for r in conn.rows] == ['language-narration', 'render']
 
 
-def test_make_is_refused_before_approval_1_and_on_a_closed_film():
+def test_make_is_refused_before_approval_1():   # a source without its working files is refused earlier, when the run is opened (test_language_flow_pure)
     entry = L.start(L.new_session(), items(), OWN, 'Tamil', 'own', Provider(), voice_of, USER, 'same')
     entry['speed'] = 20.0
     with pytest.raises(Problem) as e:
         L.make(Conn(), Store(), RUN, entry, items(), OWN, BASE)
     assert 'not approved' in e.value.message
-    with pytest.raises(Problem) as e:
-        L.make(Conn(), Store(), RUN, approved(), items(), OWN, {**BASE, 'open': False})
-    assert 'closed' in e.value.message
 
 
 def test_the_base_of_a_language_film_is_the_recorded_proof_film_and_its_plan():
@@ -281,43 +278,65 @@ def watched(entry, store, conn):
                                                  'track': {'key': 'run-1/languages/ta/track.wav', 'sha256': 'b' * 64, 'bytes': 7}})
 
 
-def test_nothing_reaches_the_editor_before_the_operators_yes_to_the_film():
-    entry, store, conn = approved(), Store(), Conn()
-    watched(entry, store, conn)
-    assert L.film_waits(entry, items(), BASE) is True
-    with pytest.raises(Problem) as e:
-        L.package_of(store, entry)
-    assert 'not approved yet' in e.value.message and not store.exists('run-1/languages/ta/package.json')
-    with pytest.raises(Problem) as e:
-        L.approve_film(conn, store, RUN, entry, items(), 'yes', USER)
-    assert 'watched' in e.value.message and 'film_approval' not in entry
+LANG_RUN = {'id': 'run-2', 'code': 'VW-31', 'film': {'language_of': {'run_id': 'run-1', 'code': 'VW-9', 'language': 'ta', 'name': 'Tamil'}}}
+SOURCE_OUTPUTS = [{'stage': 'assembly', 'unit': None, 'summary': {'version': 1, 'assembly_digest': 'd1', 'duration_frames': 300, 'finishing': ['grade'], 'loudness': {}}, 'files': []}]
 
 
-def test_approval_2_lists_the_language_folder_for_the_editor():
+def test_nothing_is_recorded_before_the_operators_yes_to_the_film():
     entry, store, conn = approved(), Store(), Conn()
     watched(entry, store, conn)
-    L.approve_film(conn, store, RUN, entry, items(), 'I watched it and listened: yes', USER)
+    assert L.film_waits(entry, items(), BASE) is True and L.film_done(entry, items(), BASE) is False
+    with pytest.raises(Problem) as e:
+        L.approve_film(entry, 'yes', USER)
+    assert 'watched' in e.value.message and 'film_approval' not in entry and 'recorded' not in entry
+
+
+def test_approval_2_records_the_language_film_as_the_film_of_the_run(monkeypatch):
+    from app import core, jobs
+    entry, store, conn = approved(), Store(), Conn()
+    watched(entry, store, conn)
+    L.approve_film(entry, 'I watched it and listened: yes', USER)
     v = L.view(entry, items(), BASE)
-    assert v['state'] == 'done' and '`vw language download --language ta`' in v['next'] and v['film_approval']['quote'].startswith('I watched')
-    m = L.package_of(store, entry)
-    assert [f['name'] for f in m['files']] == ['Languages/Tamil/VW-9-Tamil.mp4', 'Languages/Tamil/Narration-Tamil.wav', 'Languages/Tamil/VW-9-Tamil.srt', 'Languages/Tamil/Timing-Tamil.csv',
-                                               'Languages/Tamil/READ-ME.md']
-    assert m['language'] == 'Tamil' and m['on_screen'] == 'same' and m['film_sha256'] == 'c' * 64 and m['files'][1]['sha256'] == 'b' * 64
-    by = {f['name'].split('/')[-1]: store.get(f['key']).decode() for f in m['files'][2:]}
-    assert by['VW-9-Tamil.srt'].startswith('1\n00:00:00,100 --> ') and TA['S001'] in by['VW-9-Tamil.srt'] and by['VW-9-Tamil.srt'].count(' --> ') == 3
-    assert by['Timing-Tamil.csv'].splitlines()[0] == 'Line,Start s,End s,Played faster by %,Starts late by s,English,Tamil' and 'Filler Slab Technology.' in by['Timing-Tamil.csv']
-    assert 'replaces the narration track' in by['READ-ME.md'] and "on-screen text are the base film's" in by['READ-ME.md']
-    assert all(k.startswith('run-1/languages/ta/') for k in (f['key'] for f in m['files']))   # every file is the language's own
+    assert v['state'] == 'done' and '`vw delivery bundle`' in v['next'] and v['film_approval']['quote'].startswith('I watched') and L.film_done(entry, items(), BASE) is True
+    made, filed = [], []
+    monkeypatch.setattr(core, 'output', lambda c, user, run, body: made.append((run['code'], body)) or {'id': 'o-1'})
+    monkeypatch.setattr(jobs, 'record_file', lambda c, run_id, stage, key, name, sha, size, mime: filed.append((run_id, stage, name)))
+    L.record(conn, store, USER, LANG_RUN, entry, items(), SOURCE_OUTPUTS, BASE)
+    code, body = made[0]
+    assert code == 'VW-31' and body['stage'] == 'language' and body['accepted_quote'].startswith('I watched')
+    assert [f['name'] for f in body['files']] == ['assembly.mp4', 'narration.wav', 'Subtitles.srt', 'Timing.csv'] and all(f['receipt'] and f['location'] == 'storage' for f in body['files'])
+    assert body['files'][0]['sha256'] == 'c' * 64 and body['files'][1]['sha256'] == 'b' * 64 and filed == [('run-2', 'language', f['name']) for f in body['files']]
+    assert all(f['key'].startswith('run-2/languages/ta/') for f in body['files'][2:])   # the subtitles and the timing are the language run's own files
+    srt, table = (store.get(f['key']).decode() for f in body['files'][2:])
+    assert srt.startswith('1\n00:00:00,100 --> ') and TA['S001'] in srt and srt.count(' --> ') == 3
+    assert table.splitlines()[0] == 'Line,Start s,End s,Played faster by %,Starts late by s,Source,Tamil' and 'Filler Slab Technology.' in table
+    summary = body['summary']
+    assert summary['source'] == {'run_id': 'run-1', 'code': 'VW-9', 'language': 'ta', 'name': 'Tamil', 'film_sha256': 'f' * 64} and summary['language']['on_screen'] == 'same'
+    assert (summary['version'], summary['assembly_digest'], summary['duration_frames'], summary['finishing']) == (1, 'd1', 300, ['grade']) and 'loudness' not in summary
+    assert summary['film']['sha256'] == 'c' * 64 and entry['recorded'] == {'output': 'o-1', 'film_sha256': 'c' * 64}
+    film = L.as_film([{'stage': 'language', 'unit': None, 'files': body['files'], 'summary': summary}])
+    assert [o['stage'] for o in film] == ['language', 'assembly'] and film[1]['files'][0]['name'] == 'assembly.mp4'   # the editor's flow reads it as a film's own
+
+
+def test_a_film_made_without_its_narration_track_is_not_recorded(monkeypatch):
+    entry, store, conn = approved(), Store(), Conn()
+    watched(entry, store, conn)
+    entry['film']['result'].pop('track')
+    L.approve_film(entry, 'watched and listened, yes', USER)
+    with pytest.raises(Problem) as e:
+        L.record(conn, store, USER, LANG_RUN, entry, items(), SOURCE_OUTPUTS, BASE)
+    assert 'narration track' in e.value.message and 'recorded' not in entry
 
 
 def test_a_line_changed_after_the_film_is_spoken_and_watched_again():
     entry, store, conn = approved(), Store(), Conn()
     watched(entry, store, conn)
-    L.approve_film(conn, store, RUN, entry, items(), 'watched and listened, yes', USER)
+    L.approve_film(entry, 'watched and listened, yes', USER)
+    entry['recorded'] = {'output': 'o-1'}
     L.put_words(entry, items(), {'S003': 'முடிவு.'}, 'say it this way', USER)
     assert L.view(entry, items(), BASE)['state'] == 'speak' and L.film_waits(entry, items(), BASE) is False
     L.make(conn, store, RUN, entry, items(), OWN, BASE)
-    assert 'film' not in entry and 'film_approval' not in entry and 'package' not in entry and entry['narration']['rounds'] == 2
+    assert 'film' not in entry and 'film_approval' not in entry and 'recorded' not in entry and entry['narration']['rounds'] == 2
 
 
 def test_after_an_english_timing_change_the_words_are_approved_again_and_the_fit_is_made_again_without_speaking():
@@ -388,7 +407,7 @@ def test_a_closed_film_keeps_its_languages():
 
 # ---------- the routes, from approval 1 to the editor's files ----------
 
-def test_the_routes_carry_a_language_from_the_start_to_the_editors_files(world, monkeypatch):
+def test_the_routes_carry_a_language_from_the_start_to_its_recorded_film(world, monkeypatch):
     import uuid
     from app import core, main
     w = recorded(world)
@@ -401,7 +420,12 @@ def test_the_routes_carry_a_language_from_the_start_to_the_editors_files(world, 
     monkeypatch.setattr(core, 'current_outputs', lambda c, run_id: w['outputs'])
     monkeypatch.setattr(core, 'with_receipt', lambda c, user, body, fn: fn())
     monkeypatch.setattr(main, 'storage', lambda: store)
+    monkeypatch.setattr(L, 'opened', lambda c, st, run: ({'run_id': 'run-1', 'code': 'VW-9', 'language': 'ta', 'name': 'Tamil'}, run, w['outputs'], L.base_of(st, run, w['outputs'])))   # 1 Dec 2026: the film is read from the source run (test_language_flow_pure)
     monkeypatch.setattr(main.elevenlabs, 'ElevenLabs', Provider)
+    made = []
+    monkeypatch.setattr(core, 'output', lambda c, user, run, body: made.append(body) or {'id': 'o-1'})
+    from app import jobs
+    monkeypatch.setattr(jobs, 'record_file', lambda *a: None)
     rid, body = uuid.uuid4(), lambda r: json.loads(r.body)
     new = lambda cls, **kw: cls(request_id=uuid.uuid4(), **kw)
     with pytest.raises(Problem) as e:
@@ -427,15 +451,13 @@ def test_the_routes_carry_a_language_from_the_start_to_the_editors_files(world, 
     assert body(main.languages_show(rid, USER, conn))['languages'][0]['state'] == 'film'
     out = body(main.languages_make(rid, new(main.LanguageNamed, language='ta'), USER, conn))
     assert out['state'] == 'rendering' and conn.rows[2]['request']['film'] == 'language'
-    with pytest.raises(Problem):   # the operator's yes to the words is not a yes to a film that is not there
-        main.languages_package(rid, 'ta', USER, conn)
     conn.rows[2].update(status='ready', result={'key': conn.rows[2]['request']['out_key'], 'sha256': 'c' * 64, 'bytes': 5, 'duration_s': 6.0, 'record': {},
                                                 'track': {'key': 'run-1/languages/ta/track.wav', 'sha256': 'b' * 64, 'bytes': 7}})
     assert body(main.languages_show(rid, USER, conn))['languages'][0]['state'] == 'watch'
     with pytest.raises(Problem):
         main.languages_approve(rid, new(main.LanguageApproval, language='ta', quote='yes'), USER, conn)
     out = body(main.languages_approve(rid, new(main.LanguageApproval, language='ta', quote='I watched and listened, approved'), USER, conn))
-    assert out['state'] == 'done' and out['package']['files'] == 5
-    m = body(main.languages_package(rid, 'Tamil', USER, conn))
-    assert m['files'][0]['name'] == 'Languages/Tamil/VW-9-Tamil.mp4' and m['files'][0]['key'] == conn.rows[2]['request']['out_key']
+    assert out['state'] == 'done' and out['recorded'] == {'output': 'o-1', 'film_sha256': 'c' * 64} and '`vw delivery bundle`' in out['next']
+    assert len(made) == 1 and made[0]['stage'] == 'language' and made[0]['files'][0] == {'name': 'assembly.mp4', 'key': conn.rows[2]['request']['out_key'], 'sha256': 'c' * 64, 'bytes': 5,
+                                                                                       'location': 'storage', 'receipt': True}
     assert json.loads(store.get(BASE['plan_key'])) == PLAN and len(conn.rows) == 3   # the base film's plan is as it was; three jobs in all: the sample, the narration, the film

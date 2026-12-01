@@ -82,5 +82,5 @@ def test_a_film_that_does_not_exist_is_still_not_found():
 
 def test_a_member_lists_every_film_the_newest_two_hundred():
     conn = Conn({'id': 'r1', 'owner_id': 'u1'})
-    assert core.list_runs(conn, COLLEAGUE) == [conn.row]
+    assert core.list_runs(conn, COLLEAGUE) == [{**conn.row, 'languages': []}]   # 1 Dec 2026: each film with its language versions
     assert 'owner_id =' not in conn.sql[0] and 'limit 200' in conn.sql[0]

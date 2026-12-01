@@ -1,0 +1,28 @@
+{
+  "version": "language",
+  "stages": [
+    {
+      "name": "language",
+      "needs_acceptance": true,
+      "paid": "elevenlabs",
+      "per_unit": null,
+      "requires_files": true,
+      "cap": 3,
+      "steps": [
+        "This run is the language version of another film (its source). The picture, the timing and the on-screen text are the source film's; only the narration and the subtitles are made here. The source film is only read, never changed. Start with `vw language status` and do what its last line says; every `vw language` command ends with the next step.",
+        "Ask the operator, one question at a time: the voice (the source film's own voice is offered first), then send `vw language start --text same --voice own` (or `--voice <voice id>`). The on-screen text stays as in the source film in this release.",
+        "Translate the few sample lines the start saves and send them with `vw language start --sample <file>` (paid: ElevenLabs speaks a few lines once; say so, it is not a question). Play the sample to the operator from the file `vw language status` names.",
+        "`vw language list` saves the sentences, each with a length limit. Translate them (everyday words of today, technical terms written in the language's letters, numbers and units kept) and send them with `vw language words --file <file>`, putting right each line it names. Show the operator the words file, the source language beside the new one, and ask one approval for the words: `vw language approve --quote \"<their words>\"`. A line the operator words themselves goes with `--quote \"<their words>\"`. A line marked over its limit is shown, not refused.",
+        "`vw language make` has ElevenLabs speak the narration (paid; say the characters it names, it is not a question). The server measures each sentence and fits it to its place in the film. Sentences that do not fit are named with a length: write them shorter, send them with `words`, and `make` again (only their groups of sentences are spoken again), two rounds at most; then ask the operator one question: accept the late start (`vw language accept --quote \"<their words>\"`) or give a shorter line.",
+        "When the narration fits, `vw language make` again makes the language film (nothing paid). `vw language status` saves it; the operator watches it and listens, and their yes, saying both, goes with `vw language approve --quote \"<their words>\"`. That records this step. Never approve for the operator.",
+        "When `vw language status` says the source film has changed since this version was started, tell the operator: the version is out of date, and the status names what to do again."
+      ]
+    }
+  ],
+  "take": {
+    "3": [
+      "delivery"
+    ]
+  },
+  "note": "The stages of a language run (SK, 1 Dec 2026): language, then the editor's flow. The delivery stage is the film procedure's own (`take`), so its text is written once."
+}

@@ -600,6 +600,7 @@ def test_the_routes_carry_a_language_from_the_start_to_approval_1(world, monkeyp
     monkeypatch.setattr(core, 'current_outputs', lambda c, run_id: w['outputs'])
     monkeypatch.setattr(core, 'with_receipt', lambda c, user, body, fn: fn())
     monkeypatch.setattr(main, 'storage', lambda: store)
+    monkeypatch.setattr(L, 'opened', lambda c, st, run: ({'run_id': 'run-1', 'code': 'VW-9', 'language': 'ta', 'name': 'Tamil'}, run, w['outputs'], L.base_of(st, run, w['outputs'])))   # 1 Dec 2026: the film is read from the source run (test_language_flow_pure)
     monkeypatch.setattr(main.elevenlabs, 'ElevenLabs', Provider)
     rid, body = uuid.uuid4(), lambda r: json.loads(r.body)
     new = lambda cls, **kw: cls(request_id=uuid.uuid4(), **kw)
@@ -629,7 +630,7 @@ def test_the_routes_carry_a_language_from_the_start_to_approval_1(world, monkeyp
     assert out['problems'] == [] and L.session_of(store, w['run'])['languages']['ta']['lines']['S001']['by'] == 'operator'
     with pytest.raises(Problem) as e:
         main.languages_words(rid, new(main.LanguageWords, language='Hindi', lines=ta), USER, conn)
-    assert 'not started' in e.value.message
+    assert 'Another language is another run' in e.value.message and 'vw convert --source VW-9 --language Hindi' in e.value.message   # 1 Dec 2026: a run has one language
     out = body(main.languages_approve(rid, new(main.LanguageApproval, language='ta', quote='yes, approved'), USER, conn))
     assert out['state'] == 'speak' and out['approval']['quote'] == 'yes, approved'
     assert body(main.languages_show(rid, USER, conn))['languages'][0]['state'] == 'speak'

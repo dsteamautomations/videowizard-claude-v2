@@ -204,7 +204,12 @@ def visuals_info(store, run, outputs):
 
 
 def bundle(conn, store, user, run, outputs):
-    session = session_of(store, run, create=True)   # design/132: the early package comes before any assembly session exists
+    target, lang = run, None   # `target`: the run the package is of and is written under; `run` and `outputs` below are the film the picture is read from
+    from .. import language as LG
+    if LG.source_of(run):   # SK, 1 Dec 2026: a language run. Its package is its source film's, with this run's own film, narration and subtitles; the source is only read
+        lang = LG.for_package(conn, store, run, outputs)
+        run, outputs = lang['source'], lang['outputs']
+    session = session_of(store, target, create=True)   # design/132: the early package comes before any assembly session exists
     if not any(o['stage'] == 'assembly' and o['unit'] is None for o in outputs):   # design/115 H1: every shot placed, no assembly yet: the editor's early package
         b = session.get('bundle') or {}
         marks = overlay_marks(store, run)
@@ -221,11 +226,12 @@ def bundle(conn, store, user, run, outputs):
     pk = S2._package(store, s2)
     assembly, _ = S2._file(store, asm_o, f"assembly-v{asm_o['summary']['version']}.json")
     master, _ = S2._file(store, master_o, f"master-v{master_o['summary']['version']}.json")
-    film = next(f for f in asm_o['files'] if f['name'] == 'assembly.mp4')
+    film = lang['film'] if lang else next(f for f in asm_o['files'] if f['name'] == 'assembly.mp4')
     files = [{'role': 'approved_film', 'name': 'Approved-film.mp4', **{k: film[k] for k in ('key', 'sha256', 'bytes')}}]
-    for f in voice_o['files']:
-        if f['name'] in ('narration.mp3', 'timing.json'):
+    for f in ([lang['narration'], lang['timing']] if lang else voice_o['files']):
+        if f['name'] in ('narration.mp3', 'timing.json', 'narration.wav', 'Timing.csv'):
             files.append({'role': 'narration', 'name': layout('narration', f['name']), **{k: f[k] for k in ('key', 'sha256', 'bytes')}})
+    own = len(files)   # a language run: every file after these is the source film's
     used_clips = {}
     for ev in assembly['events']:
         if ev['kind'] == 'event':
@@ -250,13 +256,13 @@ def bundle(conn, store, user, run, outputs):
         f = next(x for x in o['files'] if x['name'] == name)
         files.append({'role': 'plan', 'name': 'Plans/' + name, **{k: f[k] for k in ('key', 'sha256', 'bytes')}})
     files.append({'role': 'plan', 'name': 'Plans/options-package.json', **{k: s2['package'][k] for k in ('key', 'sha256', 'bytes')}})
-    srt = srt_of(pk['beats'], (pk.get('narration') or {}).get('sentences'), pk['timeline']['fps']).encode('utf-8')
+    srt = lang['srt'] if lang else srt_of(pk['beats'], (pk.get('narration') or {}).get('sentences'), pk['timeline']['fps']).encode('utf-8')
     pk_flat = {**pk, 'sfx_cues_flat': assembly.get('sfx_cues') or []}
     brief_summary = (S2._output(outputs, 'brief') or {}).get('summary') or {}
     from .. import auth
     card = auth.client_card(run['client_id']) if run.get('client_id') else {}   # design/50: the brand group re-read live; the rest as the brief saw it
     card = {**(brief_summary.get('client_card') or {}), **{k: v for k, v in card.items() if k in auth.CARD_COLUMNS['brand'] or k in auth.CARD_COLUMNS['contact']}}
-    brand = fetch_brand_files(conn, store, run, card)
+    brand = fetch_brand_files(conn, store, target, card)
     for f in brand['files']:
         files.append({'role': 'brand', 'name': 'Graphics/' + f['name'], 'key': f['key'], 'sha256': f['sha256'], 'bytes': f['bytes']})
     checklist = checklist_of(asm_o['summary'], pk_flat, master_o['summary'], brief=brief_summary) + brand_lines(card, {f['kind']: 'Graphics/' + f['name'] for f in brand['files']})
@@ -265,6 +271,8 @@ def bundle(conn, store, user, run, outputs):
     overlay_rows = overlay_stage.package_rows(overlay_stage.session_of(store, run))   # text overlays, 28 Nov 2026
     for o in overlay_rows:
         files.append({'role': 'overlay', 'name': o['file'], **{k: o[k] for k in ('key', 'sha256', 'bytes')}})
+    if lang:   # the source film's files are not copied: they stay with the source and are named from it, as a library clip is
+        files[own:] = [f if f['role'] == 'brand' else {**f, 'source_film': f.get('source_film') or run['code']} for f in files[own:]]
     fps = pk['timeline']['fps']
     table = editors_table(assembly['events'], fps, vis, ((brief_summary.get('production') or {}).get('format')))
     shots = ai_shots(assembly['events'], fps, vis)
@@ -275,35 +283,42 @@ def bundle(conn, store, user, run, outputs):
     csv_text = media_pool_csv(pk).encode('utf-8')
     events = resolve_events(assembly, pk, master, clips)
     from .early import OVERLAYS_NOTE
-    open_edit = (open_edit_text(run, card, brief_summary.get('directory_differences') or [], ai=has_ai(shots), camera=any(e.get('clip_id') for e in events))
+    open_edit = (open_edit_text(target, card, brief_summary.get('directory_differences') or [], ai=has_ai(shots), camera=any(e.get('clip_id') for e in events))
+                 + (f"\nThis is the {lang['link']['name']} version of {run['code']}. The picture, the cuts and the on-screen text are that film's; the narration "
+                    f"(`{layout('narration', 'narration.wav')}`, as long as the film, laid from the first frame) and the subtitles are {lang['link']['name']}. "
+                    f"A file that {run['code']}'s package already holds is the same file.\n" if lang else '')
                  + (OVERLAYS_NOTE.format(n=len(overlay_rows), s='' if len(overlay_rows) == 1 else 's')
                     + 'The approved film already shows them: switch the overlay tracks off when comparing the timeline with it.\n' if overlay_rows else '')).encode('utf-8')
     pieces = [{'file': layout('narration', 'narration.mp3'), 'source_in_frame': p['source_start_frame'], 'source_out_frame': p['source_end_frame'], 'record_in_frame': p['timeline_start_frame']}
               for p in ((pk.get('narration') or {}).get('pieces') or [{'source_start_frame': 0, 'source_end_frame': assembly['duration_frames'], 'timeline_start_frame': 0}])]
+    if lang:   # the language narration is already laid on the film's time: one piece, the length of the film
+        pieces = [{'file': layout('narration', 'narration.wav'), 'source_in_frame': 0, 'source_out_frame': assembly['duration_frames'], 'record_in_frame': 0}]
     used = [e['clip_id'] for e in events if e.get('clip_id')]
     cuts_per_clip = {cid: used.count(cid) for cid in set(used)}
-    timeline_files = {f"{run['code']}.fcpxml": (TL.fcpxml(run['code'], pk['timeline'], events, pieces, asm_o['summary'].get('finishing') or [], assembly.get('sfx_cues') or [], assembly['duration_frames'], overlays=overlay_rows).encode('utf-8'), 'application/xml'),
-                      f"{run['code']}.edl": (TL.edl(run['code'], pk['timeline'], events).encode('utf-8'), 'text/plain'),
+    timeline_files = {f"{target['code']}.fcpxml": (TL.fcpxml(target['code'], pk['timeline'], events, pieces, asm_o['summary'].get('finishing') or [], assembly.get('sfx_cues') or [], assembly['duration_frames'], overlays=overlay_rows).encode('utf-8'), 'application/xml'),
+                      f"{target['code']}.edl": (TL.edl(target['code'], pk['timeline'], events).encode('utf-8'), 'text/plain'),
                       'Relink-list.csv': (TL.relink_csv(clips.values(), set(used), cuts_per_clip).encode('utf-8'), 'text/csv')}   # design/107 slice 1; defect 59: a library clip is a camera file to relink too
     generated = {**timeline_files, 'Subtitles.srt': (srt, 'text/plain'), 'Finishing-checklist.md': (md.encode('utf-8'), 'text/markdown'), 'Finishing-checklist.json': (json.dumps(checklist, ensure_ascii=False, indent=1).encode('utf-8'), 'application/json'),
                  'Media-pool.csv': (csv_text, 'text/csv'), 'OPEN-EDIT.md': (open_edit, 'text/markdown'),
                  **({'AI-shots.md': (ai_shots_md(shots).encode('utf-8'), 'text/markdown')} if shots else {}),   # design/105 E-c
                  **({'Overlays.csv': (overlay_stage.overlays_csv(overlay_rows, fps).encode('utf-8'), 'text/csv')} if overlay_rows else {})}
     for name, (data, mime) in generated.items():
-        k = key(run, 'delivery/' + name)
+        k = key(target, 'delivery/' + name)
         store.put(k, data, mime)
         files.append({'role': 'generated', 'name': layout('generated', name), 'key': k, 'sha256': hashlib.sha256(data).hexdigest(), 'bytes': len(data)})
-    manifest = {'contract': CONTRACT_BUNDLE, 'run': run['code'], 'client': run.get('client'), 'created_at': datetime.now(timezone.utc).isoformat(), 'film_sha256': film['sha256'],
+    manifest = {'contract': CONTRACT_BUNDLE, 'run': target['code'], 'client': target.get('client'), 'created_at': datetime.now(timezone.utc).isoformat(), 'film_sha256': film['sha256'],
+                **({'language_of': lang['link']} if lang else {}),
                 'assembly_digest': asm_o['summary']['assembly_digest'], 'timeline': pk['timeline'], 'files': files, 'resolve_events': events, 'narration_pieces': pieces,
-                'timeline_file': layout('generated', f"{run['code']}.fcpxml"), 'film_frames': assembly['duration_frames'], 'cuts': len(events),   # design/107: what Step D checks against
+                'timeline_file': layout('generated', f"{target['code']}.fcpxml"), 'film_frames': assembly['duration_frames'], 'cuts': len(events),   # design/107: what Step D checks against
                 'camera_copies': media_o['summary'].get('copies'),   # design/107 §6: the delivery reminds the operator to relink
                 'overlays': [{k: o[k] for k in ('id', 'file', 'record_in_frame', 'record_out_frame', 'track')} for o in overlay_rows]}
-    mk = S2.save_json(store, key(run, 'delivery/manifest.json'), manifest)
+    mk = S2.save_json(store, key(target, 'delivery/manifest.json'), manifest)
     for f in files + [{'name': 'manifest.json', **mk}]:
-        jobs.record_file(conn, run['id'], 'delivery', f['key'], f['name'], f['sha256'], f['bytes'], 'application/octet-stream')
-    session['bundle'] = {'manifest': mk, 'film_sha256': film['sha256'], 'files': len(files), 'bytes': sum(f['bytes'] for f in files)}
+        if not f.get('source_film'):   # a file of another film keeps that film's record
+            jobs.record_file(conn, target['id'], 'delivery', f['key'], f['name'], f['sha256'], f['bytes'], 'application/octet-stream')
+    session['bundle'] = {'manifest': mk, 'film_sha256': film['sha256'], 'files': len(files), 'bytes': sum(f['bytes'] or 0 for f in files)}
     session['resolve'] = None if (session.get('resolve') or {}).get('film_sha256') != film['sha256'] else session['resolve']
-    save_session(store, run, session)
+    save_session(store, target, session)
     return {'manifest': mk, 'files': len(files), 'bytes': session['bundle']['bytes'], 'next': 'on the operator\'s computer: `vw pull <code>`, `vw delivery check`, `vw delivery download`, then `vw delivery open`.'}   # design/134 17
 
 
@@ -655,10 +670,25 @@ def final(conn, store, user, run, outputs, quote):
 KEEP_STAGES = ('delivery', 'voice', 'visuals')
 
 
+def conversion_keys(store, run, outputs):
+    """The few working records a closed film keeps so that it can be converted to another language (SK, 1 Dec 2026): the first-cut record and its
+    package, the assembly record, the render plan of the recorded film, the visuals record and the overlays record."""
+    rid = run['id']
+    keep = {f'{rid}/stage2/session.json', f'{rid}/stage3/session.json', f'{rid}/visuals/session.json', f'{rid}/visuals/overlays/session.json'}
+    asm = next((o for o in outputs if o['stage'] == 'assembly' and o.get('unit') is None), None)
+    if asm:
+        keep.add(f"{rid}/stage3/render-assembly-v{(asm.get('summary') or {}).get('version')}.json")
+    try:
+        keep.add(S2.session_of(store, run)['package']['key'])
+    except (Problem, KeyError, TypeError):
+        pass   # a film with no first-cut package: nothing more to keep
+    return keep
+
+
 def retention(conn, store, run, outputs):
     """Plan §1 decision 4: keep the final film and package, approved narration, approved images and takes, and every stage-output record (JSON);
     delete everything else under the run (originals, review/master/assembly films, sessions, frames, normalised copies, inspections)."""
-    keep = set()
+    keep = conversion_keys(store, run, outputs)
     for o in outputs:
         for f in o['files']:
             if o['stage'] in KEEP_STAGES or str(f.get('name', '')).endswith('.json'):
