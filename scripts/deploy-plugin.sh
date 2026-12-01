@@ -6,9 +6,8 @@
 # update the installed copy. Nothing changes on the VM.
 set -euo pipefail
 
-CLAUDE="/Users/vasudha/Library/Application Support/Claude/claude-code/2.1.304/6bbba6adc37f/claude.app/Contents/MacOS/claude"
-if command -v claude >/dev/null 2>&1; then CLAUDE=$(command -v claude); fi   # a bare name fails the -x test (SK's PC, 22 Oct 2026)
-[ -x "$CLAUDE" ] || { echo "refusing: claude binary not found at $CLAUDE (update the path in this script and CLAUDE.md)" >&2; exit 1; }
+CLAUDE="${VW2_CLAUDE:-$(command -v claude || true)}"   # the full path: a bare name fails the -x test (SK's PC, 22 Oct 2026); VW2_CLAUDE names it when it is not on PATH
+[ -x "$CLAUDE" ] || { echo "refusing: the claude program was not found on PATH (set VW2_CLAUDE to its full path)" >&2; exit 1; }
 # On Windows the CLI needs git-bash named, and refuses a git found under the current directory (git is installed under the home folder):
 # run this script from the repository, never from the home folder.
 if [ -z "${CLAUDE_CODE_GIT_BASH_PATH:-}" ] && command -v cygpath >/dev/null 2>&1; then export CLAUDE_CODE_GIT_BASH_PATH="$(cygpath -w "$(command -v bash)")"; fi
@@ -45,7 +44,7 @@ done < <(find plugin -name '*.py' | sort)
 WANT=$(git rev-parse main)
 GOT=$(python -c "import json,sys; d=json.load(open(sys.argv[1])); sys.stdout.write(d[\"plugins\"][\"vw@vw-local\"][0][\"gitCommitSha\"])" "$HOME/.claude/plugins/installed_plugins.json")
 [ "$GOT" = "$WANT" ] || { echo "installed plugin is at $GOT, expected $WANT" >&2; exit 1; }
-OPERATOR="${VW2_OPERATOR_DIR:-/Users/vasudha/Documents/videobuilder - Operator }"   # on SK's PC: C:/Coworkspace/VideoWizard-Operator
+OPERATOR="${VW2_OPERATOR_DIR:-C:/Coworkspace/VideoWizard-Operator}"   # the operator folder on the builder PC
 if [ -d "$OPERATOR" ]; then (cd "$OPERATOR" && "$CLAUDE" plugin list); fi
 
 echo

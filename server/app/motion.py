@@ -338,6 +338,39 @@ def visible_text(files):
     return re.sub(r'\s+', ' ', ' '.join(parts)).strip()
 
 
+HIDDEN_TEXT = ('script', 'style', 'title', 'desc', 'template', 'noscript')
+
+
+def text_nodes(files):
+    """Language versions (30 Nov 2026): the plain text of a project piece by piece, [{file, n, text}]: every run of text between two tags of every
+    HTML file, files in name order, without scripts, styles, titles and comments. `n` counts the pieces of its file, so one can be replaced later."""
+    from html.parser import HTMLParser
+    out = []
+
+    class Reader(HTMLParser):
+        def __init__(self, name):
+            super().__init__(convert_charrefs=True)
+            self.name, self.hidden, self.n = name, 0, 0
+
+        def handle_starttag(self, tag, attrs):
+            self.hidden += tag in HIDDEN_TEXT
+
+        def handle_endtag(self, tag):
+            self.hidden -= tag in HIDDEN_TEXT and self.hidden > 0
+
+        def handle_data(self, data):
+            text = ' '.join(data.split())
+            if text and not self.hidden:
+                out.append({'file': self.name, 'n': self.n, 'text': text})
+                self.n += 1
+
+    for name, text in sorted(_texts(files, ('.html',)).items()):
+        reader = Reader(name)
+        reader.feed(text)
+        reader.close()
+    return out
+
+
 def missing_labels(files, labels):
     text = visible_text(files)
     return [l for l in labels if re.sub(r'\s+', ' ', l).strip() not in text]

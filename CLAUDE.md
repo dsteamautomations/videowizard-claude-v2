@@ -1,11 +1,11 @@
 # VideoWizard v2 — builder workspace
 
-This folder (`/Users/vasudha/Codex/videowizard-claude-v2`, GitHub `dsteamautomations/videowizard-claude-v2`, branch `main`) is where VideoWizard v2 is fixed, tested and deployed. SK is the lead developer and the only approver.
+This repository (on the builder PC: `C:\Coworkspace\Review Videobuilder Tool\videowizard-v2`, with one worktree per piece of work beside it as `vw2-<name>`; GitHub `dsteamautomations/videowizard-claude-v2`, branch `main`) is where VideoWizard v2 is fixed, tested and deployed. SK is the lead developer and the only approver.
 
 ## Roles and places
 
 - **Builder (this folder).** Fixes defects, runs tests, commits, pushes, deploys. The working copy here is never what the operator runs.
-- **Operator.** Works in `/Users/vasudha/Documents/videobuilder - Operator ` with `/vw:vw`. The operator always runs the **live server** `https://8-234-82-225.sslip.io` (set by `VW2_SERVER_URL` in that folder's `.claude/settings.json`) and the **pushed plugin** (`vw@vw-local`, installed at user scope from the GitHub marketplace `dsteamautomations/videowizard-claude-v2`, which reads `plugin/` on `main`; enabled only in the operator folder by its `.claude/settings.json` and disabled at user scope, so its guard hook never runs in any other folder). Never point the operator at this working copy. Operator-side guidance: `plugin/operator-CLAUDE.md`, `design/30-operator-handoff-live-server.md`.
+- **Operator.** Works in `C:\Coworkspace\VideoWizard-Operator` with `/vw:vw`. The operator always runs the **live server** `https://8-234-82-225.sslip.io` (set by `VW2_SERVER_URL` in that folder's `.claude/settings.json`) and the **pushed plugin** (`vw@vw-local`, installed at user scope from the GitHub marketplace `dsteamautomations/videowizard-claude-v2`, which reads `plugin/` on `main`; enabled only in the operator folder by its `.claude/settings.json` and disabled at user scope, so its guard hook never runs in any other folder). Never point the operator at this working copy. Operator-side guidance: `plugin/operator-CLAUDE.md`, `design/30-operator-handoff-live-server.md`.
 - **Live server.** GCE VM `vw2`, project `sm-project-435806`, zone `asia-south1-a`; code in `/opt/vw2/app` (user `vw2`), venv `/opt/vw2/venv`, services `vw2-server` and `vw2-worker`, spool `/var/lib/vw2/spool`. SSH: `gcloud compute ssh vw2 --zone asia-south1-a --project sm-project-435806 --tunnel-through-iap`. Logs: `journalctl -u vw2-server` / `-u vw2-worker`. History: `design/25`, `design/26`, `design/29`. Builder handoff (state, reading list, deploy steps from a new laptop): `design/72`.
 
 ## What VideoWizard is for (SK, 2 Nov 2026)
@@ -31,7 +31,7 @@ VideoWizard is built for **every category of video**: documentaries and explaine
 
 1. **Defect arrives.** The operator files it with `vw defect`. Read it on the live server's defects page (`https://8-234-82-225.sslip.io/defects`, sign in as SK) or in the `vw2_defects` table of Supabase project **VideoBuilder** (`myaibwryhhkunghfxqye`).
 2. **Fix here.** Requirements note, SK's approval, test, change.
-3. **Test** only what changed (see "Testing on this Mac").
+3. **Test** only what changed (see "Testing on this PC").
 4. **Commit and push** `main`.
 5. **Deploy** with the script that matches the change (both if both sides changed):
    - `./scripts/deploy-server.sh` — anything under `server/`. Tell SK first: the workers restart.
@@ -48,14 +48,18 @@ Both refuse to run if the working tree is dirty or local `main` is not exactly `
 
 A job stuck `running` after a crash or a forced kill: release it by hand (analysis: `POST /api/jobs/{id}/release`).
 
-## Testing on this Mac
+## Testing on this PC
 
-- `python` is a wrapper at `~/.local/bin/python` that runs `/usr/bin/python3` (3.9.6). The plugin's hooks and scripts run with it, so keep `plugin/` 3.9-compatible.
-- Server tests (`server/tests`) start a throwaway `postgres:17` in Docker; **Docker Desktop is not installed here**, so they cannot run on this Mac yet. `pytest` is not installed either. Until that changes, list `server/tests` under "not covered" and compile-check instead (`python -m py_compile`). The full suite can be run on the VM (`/opt/vw2/venv`, needs Docker there too) or on a machine with Docker.
-- Compile-check the plugin before every push: `for f in $(find plugin -name '*.py'); do python -m py_compile "$f"; done`.
+The builder machine is a Windows PC (SK, 1 Dec 2026: no Mac is in use; the Mac notes that stood here were removed). Commands run in Git Bash or PowerShell.
 
-## Tools on this Mac
+- `python` is Python 3.12; Python 3.11 is also installed (`py -3.11`). `pytest` is installed. Keep `plugin/` Python 3.9-compatible (an operator's computer may have an older Python): no 3.9 is installed here, so check the grammar with `python -c "import ast,sys; ast.parse(open(sys.argv[1], encoding='utf-8').read(), feature_version=(3, 9))" <file>`.
+- Unit tests: `cd server && python -m pytest unit -q` (the full suite takes about nine minutes) and `python -m pytest plugin/tests -q` from the repository root. They need no database.
+- Server tests with a database (`server/tests`) start a throwaway `postgres:17` in Docker. Docker Desktop is installed; start it first. When it is not running, list `server/tests` under "not covered".
+- Compile-check the plugin before every push: `for f in $(find plugin -name '*.py'); do python -m py_compile "$f"; done` (Git Bash).
+- The repository has files with Windows line ends and files with Unix line ends, and some with both. Keep each file's own line ends; never run `sed -i` on a file with Windows line ends.
 
-- Claude Code CLI (no `claude` on PATH): `/Users/vasudha/Library/Application Support/Claude/claude-code/2.1.304/6bbba6adc37f/claude.app/Contents/MacOS/claude`. The version segment changes when the desktop app updates; fix the path in `scripts/deploy-plugin.sh` when it does.
-- `gcloud` lives in `~/google-cloud-sdk` (PATH and `CLOUDSDK_PYTHON` are set in `~/.zprofile`; the SDK needs Python 3.10+ and uses the standalone CPython in `~/google-cloud-sdk/platform/python3`). Account and project are SK's (`gcloud auth login`, project `sm-project-435806`).
-- No `gh`, `brew`, `node` or `docker` on PATH. Git talks to GitHub over HTTPS with the token in the macOS Keychain.
+## Tools on this PC
+
+- On PATH: `claude` (Claude Code CLI), `gcloud` (Google Cloud SDK), `gh`, `git`, `node`, `ffmpeg`, `docker`. The deploy scripts are Bash scripts: run them from Git Bash, from the repository folder.
+- `gcloud`: account and project are SK's (`gcloud auth login`, project `sm-project-435806`).
+- Git talks to GitHub over HTTPS.

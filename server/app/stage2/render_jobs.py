@@ -62,6 +62,11 @@ def process(job):
                 laid.append({**o, 'path': p})
             film = overlay_jobs.lay(film, laid, work / 'film-with-overlays.mp4', plan['timeline']['fps'])
             record['overlays'] = len(laid)
+        track = None
+        if plan.get('track_key'):   # a language film (1 Dec 2026): its narration as laid on the film's time is kept for the editor
+            blob = (work / 'narration-timeline.wav').read_bytes()
+            store.put(plan['track_key'], blob, 'audio/wav')
+            track = {'key': plan['track_key'], 'sha256': hashlib.sha256(blob).hexdigest(), 'bytes': len(blob)}
         record['elapsed_s'] = round(time.monotonic() - t0, 1)   # design/43 7.2: the measured speed feeds the tool's estimate
         record['frames_per_s'] = round(record['frames'] / record['elapsed_s'], 1) if record['elapsed_s'] > 0 else None
         data = film.read_bytes()
@@ -79,7 +84,7 @@ def process(job):
             uploaded.append({'key': nk, 'sha256': hashlib.sha256(blob).hexdigest(), 'bytes': len(blob)})
         record['normalised'] = uploaded
         shutil.rmtree(work, ignore_errors=True)   # design/43 7.7: the film is verified in storage; the pieces are never reused by a later version
-        return 'ready', {'key': req['out_key'], 'sha256': sha, 'bytes': len(data), 'duration_s': record['duration_s'], 'record': record}, None
+        return 'ready', {'key': req['out_key'], 'sha256': sha, 'bytes': len(data), 'duration_s': record['duration_s'], 'record': record, **({'track': track} if track else {})}, None
     except Problem as exc:
         return 'failed', {'phase': 'render'}, exc.message
     except (OSError, ValueError, KeyError) as exc:
@@ -96,4 +101,6 @@ def tick():
         jobs.finish(conn, job['id'], status, result=result, error=error)
         if status == 'ready':
             jobs.record_file(conn, job['run_id'], job['stage'], result['key'], Path(result['key']).name, result['sha256'], result['bytes'], 'video/mp4')
+            if result.get('track'):
+                jobs.record_file(conn, job['run_id'], job['stage'], result['track']['key'], Path(result['track']['key']).name, result['track']['sha256'], result['track']['bytes'], 'audio/wav')
     return True
