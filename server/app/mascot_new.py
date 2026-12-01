@@ -61,6 +61,8 @@ def making(session, rid):
     r = next((x for x in session.get('rows') or [] if x['id'] == rid), None)
     if not r:
         raise _no(f"{rid} is not a moment of this film. They are: {', '.join(x['id'] for x in session.get('rows') or []) or 'none yet'}.")
+    if r['state'] == 'removed':
+        raise _no(f'{rid} was removed by the operator: nothing is made for it.')
     if not r['row'].get('new') or r['row'].get('clip'):
         raise _no(f'{rid} has no new clip to make: it uses a clip of the library.' if not r['row'].get('new') else f"{rid} already has its new clip ({r['row']['clip']}).")
     r.setdefault('making', {'way': r['row']['new']['way']})

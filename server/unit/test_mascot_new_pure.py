@@ -73,6 +73,9 @@ def test_the_pose_comes_first_then_the_operators_yes_then_the_paid_video():
     r = s['rows'][0]
     assert 'has no new clip to make' in refused(lambda: N.making(s, 'M01'), 'MASCOT_NEW')
     assert 'not a moment' in refused(lambda: N.making(s, 'M09'), 'MASCOT_NEW')
+    gone = session()
+    gone['rows'][0]['state'] = 'removed'
+    assert 'was removed by the operator' in refused(lambda: N.making(gone, 'M03'), 'MASCOT_NEW')
     assert 'end-pose picture first' in refused(lambda: N.video_ready(N.making(s, 'M03')), 'MASCOT_NEW')
     N.pose_asked(r, 'palm up', 'job-1', 'key-1')
     assert 'is being made' in refused(lambda: N.pose_free(N.making(s, 'M03')), 'MASCOT_NEW')

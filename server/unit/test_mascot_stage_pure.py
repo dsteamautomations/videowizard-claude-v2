@@ -168,6 +168,16 @@ def test_a_changed_moment_loses_its_clip_so_the_film_is_made_again_with_it():
     assert MS.fingerprint({'rows': []}) == MS.fingerprint({'rows': [{'id': 'M01', 'state': 'removed', 'row': {}, 'clip': None}]})   # a removed moment is not in the film
 
 
+def test_a_moment_changed_to_another_new_clip_drops_the_old_end_pose_and_a_moved_one_keeps_it():
+    store, session = started()
+    new = {'action': 'waves', 'way': 'pictures'}
+    MS.propose(store, RUN, session, {'moments': [{'word': 21, 'new': new}]}, FILM, LIB)
+    r = session['rows'][0]
+    r['making'] = {'way': 'pictures', 'pose': {'state': 'approved', 'key': 'k'}}
+    assert MS.decide(store, RUN, session, 'M01', 'change', FILM, LIB, {'word': 22, 'new': new})['problems'] == [] and r['making']['pose']['key'] == 'k'   # moved only: the paid picture is kept
+    assert MS.decide(store, RUN, session, 'M01', 'change', FILM, LIB, {'word': 22, 'new': {'action': 'bows', 'way': 'pictures'}})['problems'] == [] and 'making' not in r
+
+
 def test_the_listing_is_one_line_of_facts_per_moment():
     store, session = started()
     MS.propose(store, RUN, session, {'moments': [{'word': 1, 'clip': 'namaste', 'why': 'greeting'}, {'word': 21, 'clip': None, 'new': {'action': 'waves', 'way': 'pictures'}}]}, FILM, LIB)

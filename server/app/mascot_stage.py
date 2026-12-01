@@ -233,6 +233,8 @@ def decide(store, run, session, rid, what, film, lib, given=None, overlays=()):
         out = check({'moments': [given]}, film, lib, overlays)
         if out['problems']:
             return {'problems': [f"{rid}: {out['problems'][0].replace('moment 1: ', '', 1)}"], 'to_draw': []}
+        if out['rows'][0].get('new') != r['row'].get('new'):
+            r.pop('making', None)   # another new clip, or none: the end-pose picture and the video of the old one are not its own
         r.update(_fresh_row(rid, given, out['rows'][0]))
         draw = [rid]
     else:
