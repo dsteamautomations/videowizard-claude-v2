@@ -420,6 +420,13 @@ def next_for(conn, run):
                 nxt['do_first'] = line
         except Exception:   # noqa: BLE001  the line never blocks `next`
             pass
+    if nxt.get('stage') == 'language':   # SK, 1 Dec 2026: a language run; the one next thing inside its first stage, as the server says it
+        try:
+            from . import language
+            from .storage import storage
+            nxt['do_first'] = language.standing(conn, storage(), run)
+        except Problem as e:
+            nxt['do_first'] = e.message   # the source film cannot be read: said here, the step itself refuses the same way
     if nxt.get('stage') == 'voice':   # design/52 B: what the voices page holds (pick, narrations, direction, final)
         try:
             from . import voices

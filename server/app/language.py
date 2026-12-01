@@ -150,7 +150,8 @@ def convert(conn, store, user, code, said, again=False, outputs_of=None, stages=
     if made and not again:
         raise Problem(409, 'LANGUAGE_AGAIN', f"{code} already has a {lang['name']} version: {', '.join(m['code'] for m in made)}. Ask the operator whether a second one is wanted; "
                                              'on their yes send the same again with `--again`.', codes=[m['code'] for m in made])
-    link = {'language_of': {'run_id': str(source['id']), 'code': code, 'language': lang['code'], 'name': lang['name']}}
+    link = {'language_of': {'run_id': str(source['id']), 'code': code, 'language': lang['code'], 'name': lang['name']},
+            **{k: v for k, v in (source.get('film') or {}).items() if k == 'footage'}}   # the one choice of the source the editor's flow reads (a film with no camera footage)
     return conn.execute('insert into vw2_runs(title, client, client_id, owner_id, owner_name, procedure_version, image_provider, drawn_route, film) values (%s,%s,%s,%s,%s,%s,%s,%s,%s) returning *',
                         (f"{source['title'] or code} ({lang['name']})", source['client'], source['client_id'], user['id'], user['name'], PROCEDURE, source['image_provider'], source['drawn_route'],
                          Json(link))).fetchone()
@@ -712,7 +713,6 @@ def queue_film(conn, store, run, entry, base):
 
 def make(conn, store, run, entry, items_, own, base):
     """The next thing the server makes for an approved language: the narration (paid, once per wording), then the film. Asked again, nothing is made twice."""
-    need_open(base)
     if not entry.get('approval') or out_of_date(entry, items_):
         raise Problem(409, 'NOT_ALLOWED', f"The words of {entry['name']} are not approved yet: `vw language status` says the next step.")
     faults = check(entry, items_)['problems']
@@ -826,9 +826,33 @@ def base_of(store, run, outputs):
     return {'film': {k: film.get(k) for k in ('key', 'sha256', 'bytes')} if film else None, 'plan_key': plan_key, 'open': bool(film) and store.exists(plan_key)}
 
 
-def need_open(base):
-    if not base['open']:
-        raise Problem(409, 'NOT_ALLOWED', "This film is closed and its working files are removed, so its language film cannot be made. A language is added before the film is closed.")
+MOVED = ("A language version is now a run of its own (SK, 1 Dec 2026). Ask the operator the language, then `vw convert --source {code} --language <name>` "
+         "makes the run; go on there with `vw language status`. Nothing is started on the film's own run.")
+
+
+def opened(conn, store, run):
+    """(the link, the source run, the source's outputs, its base film) of a language run. The source is only read: no lock, no write, no job."""
+    from . import core
+    link = source_of(run)
+    if not link:
+        raise Problem(409, 'LANGUAGE_MOVED', MOVED.format(code=run['code']))
+    source = conn.execute('select * from vw2_runs where id = %s', (link['run_id'],)).fetchone()
+    if not source:
+        raise Problem(409, 'SOURCE_FILE_MISSING', f"The source film {link['code']} of this language version is not found. Tell the builder (`vw defect`).")
+    outputs = core.current_outputs(conn, source['id'])
+    return link, source, outputs, convertible(source, outputs, store)
+
+
+def standing(conn, store, run):
+    """The one next step inside the language stage, for `vw next`. Read only: a job that finished since is taken at the next `vw language status`."""
+    link, source, outputs, base = opened(conn, store, run)
+    session = session_of(store, run)
+    entry = session['languages'].get(link['language'])
+    if not entry:
+        return (f"This run is the {link['name']} version of {link['code']}. Ask the operator the voice (the source film's own voice is offered first), then "
+                '`vw language start --text same --voice own` (or `--voice <voice id>`).')
+    lines, _own = film_now(store, source, outputs, session)
+    return view(entry, lines_of(entry, lines), base)['next']
 
 
 def film_now(store, run, outputs, session):

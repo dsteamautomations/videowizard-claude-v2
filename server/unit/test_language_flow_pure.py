@@ -114,6 +114,8 @@ def test_a_conversion_makes_a_new_run_linked_to_its_source_and_writes_nothing_on
     assert (run['client'], run['client_id'], run['image_provider'], run['drawn_route'], run['owner_id']) == ('Acme', 'c1', 'gemini', 'motion', USER['id'])
     assert conn.locks == ['run:run-1'] and store.f == before   # two operators at once wait on the source; nothing is copied at the start
     assert L.source_of(SOURCE) is None and L.source_of({'film': None}) is None
+    none = convert(Runs({**SOURCE, 'film': {'footage': {'value': 'none'}, 'font': {'value': 'Inter'}}}))
+    assert none['film']['footage'] == {'value': 'none'} and 'font' not in none['film']   # the footage answer goes with the run: the editor's flow reads it
 
 
 def test_a_code_that_is_no_film_or_is_itself_a_language_version_is_refused():
@@ -216,3 +218,119 @@ def test_next_on_a_language_run_names_only_its_two_stages_then_the_close():
     done.append({'stage': 'delivery', 'unit': None, 'summary': {}})
     end = core.compute_next(run, stages, done, {})
     assert end['stage'] is None and 'close' in end['allowed']
+
+
+# ---------- A4: the language run reads its source ----------
+
+LINK = {'run_id': 'run-1', 'code': 'VW-25', 'language': 'ta', 'name': 'Tamil'}
+LANG_RUN = {'id': 'run-2', 'code': 'VW-31', 'status': 'open', 'procedure_version': L.PROCEDURE, 'film': {'language_of': LINK}}
+
+
+class Source:
+    """The runs table for a language run: its source by id. Every statement is kept, to show the source is only read."""
+    def __init__(self, source=SOURCE):
+        self.source, self.sql = source, []
+
+    def execute(self, sql, params=()):
+        self.sql.append(sql)
+        src = self.source
+
+        class R:
+            def fetchone(s):
+                return src if src and params[0] == src['id'] else None
+        return R()
+
+
+def opened(monkeypatch, conn=None, store=None, run=LANG_RUN, outputs=DONE):
+    from app import core
+    monkeypatch.setattr(core, 'current_outputs', lambda c, run_id: outputs if run_id == 'run-1' else [])
+    if store is None:
+        store = Store()
+        store.put(PLAN_KEY, b'{}')
+    return L.opened(conn or Source(), store, run)
+
+
+def test_a_language_run_opens_its_source_and_only_reads_it(monkeypatch):
+    conn = Source()
+    link, source, outputs, base = opened(monkeypatch, conn)
+    assert link == LINK and source['code'] == 'VW-25' and outputs == DONE and base['film']['key'] == 'run-1/stage3/a.mp4' and base['plan_key'] == PLAN_KEY
+    assert all(s.lstrip().lower().startswith('select') and 'lock' not in s for s in conn.sql)   # no lock, no write on the source: a defect open on it holds nothing here
+
+
+def test_the_old_entry_on_a_films_own_run_answers_with_the_new_one(monkeypatch):
+    with pytest.raises(Problem) as e:
+        opened(monkeypatch, run={**SOURCE})
+    assert e.value.code == 'LANGUAGE_MOVED' and 'vw convert --source VW-25' in e.value.message and 'run of its own' in e.value.message
+
+
+def test_a_source_that_is_gone_or_lost_a_file_stops_the_step_and_names_it(monkeypatch):
+    with pytest.raises(Problem) as e:
+        opened(monkeypatch, conn=Source(None))
+    assert e.value.code == 'SOURCE_FILE_MISSING' and 'VW-25' in e.value.message
+    with pytest.raises(Problem) as e:
+        opened(monkeypatch, store=Store())
+    assert e.value.code == 'SOURCE_FILE_MISSING' and PLAN_KEY in e.value.message
+
+
+def test_the_routes_work_on_the_language_run_and_read_the_film_from_the_source(world, monkeypatch):
+    """The record, the jobs and the files are the language run's; the source run gets nothing."""
+    import uuid
+    from app import core, main
+    from test_language_part1_pure import OWN, Conn, Provider
+    from test_no_footage_5_overlays_package_pure import recorded
+    w = recorded(world)
+    w['outputs'].append({'id': 'a1', 'stage': 'assembly', 'unit': None, 'summary': {'version': 1}, 'files': [{'name': 'assembly.mp4', 'key': 'run-1/stage3/a.mp4', 'sha256': 'f' * 64, 'bytes': 9}]})
+    next(o for o in w['outputs'] if o['stage'] == 'voice')['summary'].update(voice_id='v-own', name='Asha', settings=OWN['settings'], source_script='d' * 64)
+    store = w['store']
+    store.put('run-1/stage3/render-assembly-v1.json', b'{}')
+    source_files = dict(store.f)
+    lang = {**LANG_RUN, 'film': {'language_of': {**LINK, 'run_id': w['run']['id'], 'code': 'VW-9'}}}
+    conn = Conn()
+    asked = []
+    monkeypatch.setattr(core, 'load_run', lambda c, user, run_id, lock=False, stage=None: lang)
+    monkeypatch.setattr(core, 'current_outputs', lambda c, run_id: asked.append(run_id) or w['outputs'])
+    monkeypatch.setattr(core, 'with_receipt', lambda c, user, body, fn: fn())
+    monkeypatch.setattr(main, 'storage', lambda: store)
+    monkeypatch.setattr(main.elevenlabs, 'ElevenLabs', Provider)
+    real = conn.execute
+    monkeypatch.setattr(conn, 'execute', lambda sql, params=(): type('R', (), {'fetchone': lambda s: w['run']})() if sql.startswith('select * from vw2_runs') else real(sql, params))
+    rid, body = uuid.uuid4(), lambda r: json.loads(r.body)
+    new = lambda cls, **kw: cls(request_id=uuid.uuid4(), **kw)
+    out = body(main.languages_start(rid, new(main.LanguageStart, voice='own', text='same'), USER, conn))   # the language is the run's own: not named
+    assert out['language'] == 'Tamil' and out['state'] == 'sample' and set(asked) == {w['run']['id']}
+    assert store.exists('run-2/languages/session.json') and {k: v for k, v in store.f.items() if not k.startswith('run-2/')} == source_files
+    with pytest.raises(Problem) as e:
+        main.languages_start(rid, new(main.LanguageStart, language='Hindi', voice='own', text='same'), USER, conn)
+    assert 'Another language is another run' in e.value.message
+    assert 'Translate the sample lines' in L.standing(conn, store, lang)   # what `vw next` says inside the stage
+    assert 'Ask the operator the voice' in L.standing(conn, Store2(store, drop='run-2/languages/session.json'), lang)
+
+
+class Store2:
+    """A store without one key (a language run that has not started yet)."""
+    def __init__(self, store, drop):
+        self.store, self.drop = store, drop
+
+    def exists(self, k):
+        return k != self.drop and self.store.exists(k)
+
+    def get(self, k):
+        if k == self.drop:
+            raise Problem(404, 'NOT_FOUND', k)
+        return self.store.get(k)
+
+
+def test_next_on_a_language_run_says_the_one_next_thing_or_why_the_source_cannot_be_read(monkeypatch):
+    from app import core, storage
+    monkeypatch.setattr(storage, 'storage', lambda: Store())
+    for name, value in (('current_outputs', []), ('attempts_for', {}), ('open_defect_rows', [])):
+        monkeypatch.setattr(core, name, lambda conn, rid, value=value: value)
+    monkeypatch.setattr(core, 'stage_table', lambda v: [])
+    monkeypatch.setattr(core, 'compute_next', lambda *a: {'stage': 'language'})
+    monkeypatch.setattr(L, 'standing', lambda conn, store, run: 'Ask the operator the voice')
+    assert core.next_for(None, LANG_RUN)['do_first'] == 'Ask the operator the voice'
+
+    def lost(conn, store, run):
+        raise Problem(409, 'SOURCE_FILE_MISSING', 'a stored file of VW-25 is missing')
+    monkeypatch.setattr(L, 'standing', lost)
+    assert core.next_for(None, LANG_RUN)['do_first'] == 'a stored file of VW-25 is missing'

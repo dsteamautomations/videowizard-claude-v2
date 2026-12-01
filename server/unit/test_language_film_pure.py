@@ -252,15 +252,12 @@ def test_make_speaks_first_then_makes_the_film_and_makes_nothing_twice():
     assert [r['request']['kind'] for r in conn.rows] == ['language-narration', 'render']
 
 
-def test_make_is_refused_before_approval_1_and_on_a_closed_film():
+def test_make_is_refused_before_approval_1():   # a source without its working files is refused earlier, when the run is opened (test_language_flow_pure)
     entry = L.start(L.new_session(), items(), OWN, 'Tamil', 'own', Provider(), voice_of, USER, 'same')
     entry['speed'] = 20.0
     with pytest.raises(Problem) as e:
         L.make(Conn(), Store(), RUN, entry, items(), OWN, BASE)
     assert 'not approved' in e.value.message
-    with pytest.raises(Problem) as e:
-        L.make(Conn(), Store(), RUN, approved(), items(), OWN, {**BASE, 'open': False})
-    assert 'closed' in e.value.message
 
 
 def test_the_base_of_a_language_film_is_the_recorded_proof_film_and_its_plan():
@@ -401,6 +398,7 @@ def test_the_routes_carry_a_language_from_the_start_to_the_editors_files(world, 
     monkeypatch.setattr(core, 'current_outputs', lambda c, run_id: w['outputs'])
     monkeypatch.setattr(core, 'with_receipt', lambda c, user, body, fn: fn())
     monkeypatch.setattr(main, 'storage', lambda: store)
+    monkeypatch.setattr(L, 'opened', lambda c, st, run: ({'run_id': 'run-1', 'code': 'VW-9', 'language': 'ta', 'name': 'Tamil'}, run, w['outputs'], L.base_of(st, run, w['outputs'])))   # 1 Dec 2026: the film is read from the source run (test_language_flow_pure)
     monkeypatch.setattr(main.elevenlabs, 'ElevenLabs', Provider)
     rid, body = uuid.uuid4(), lambda r: json.loads(r.body)
     new = lambda cls, **kw: cls(request_id=uuid.uuid4(), **kw)

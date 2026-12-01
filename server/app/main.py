@@ -2523,38 +2523,39 @@ def overlays_decide(run_id: UUID, body: OverlayDecision, user=User, conn=DB):
 
 
 class LanguageStart(Write):
-    language: str = Field(min_length=1, max_length=40)
+    language: str | None = Field(default=None, max_length=40)   # the run's own language when left out (SK, 1 Dec 2026: a language run has one)
     voice: str | None = Field(default=None, max_length=100)    # 'own' (the film's own voice) or a voice id; none: the started language's voice, else asked
     sample: str | None = Field(default=None, max_length=4000)  # a few sentences in the language: spoken once (paid), to hear the voice and measure its speed
     text: str | None = Field(default=None, max_length=20)      # the on-screen text: 'same' (as in the base film) or 'language' (made in the language)
 
 
 class LanguageWords(Write):
-    language: str = Field(min_length=1, max_length=40)
+    language: str | None = Field(default=None, max_length=40)   # the run's own language when left out (SK, 1 Dec 2026: a language run has one)
     lines: dict[str, str]                                      # {line id: its text in the language}
     quote: str | None = Field(default=None, max_length=2000)   # the operator's words, when the lines are their own wording
 
 
 class LanguageApproval(Write):
-    language: str = Field(min_length=1, max_length=40)
+    language: str | None = Field(default=None, max_length=40)   # the run's own language when left out (SK, 1 Dec 2026: a language run has one)
     quote: str = Field(min_length=1, max_length=2000)
 
 
 class LanguageNamed(Write):
-    language: str = Field(min_length=1, max_length=40)
+    language: str | None = Field(default=None, max_length=40)   # the run's own language when left out (SK, 1 Dec 2026: a language run has one)
 
 
 def _language_film(conn, user, run_id):
     """Language versions (30 Nov 2026): the run under its lock, the record, the lines of the finished film as it is now and the film's own voice.
-    The step is open from the recorded proof film on, also on a closed film; a sample the worker finished is taken into the record."""
+    The step is open from the recorded proof film on, also on a closed film; a sample the worker finished is taken into the record.
+    SK, 1 Dec 2026: the run is a language run; the film is its source run, which is only read. The record, the jobs and the cost are the language run's."""
     from . import language
     run = core.load_run(conn, user, run_id, lock=True, stage='language')
     store = storage()
+    link, source, outputs, base = language.opened(conn, store, run)
     session = language.session_of(store, run)
     before = json.dumps(session, sort_keys=True)
-    outputs = core.current_outputs(conn, run['id'])
-    lines, own = language.film_now(store, run, outputs, session)
-    own = {**own, 'base': language.base_of(store, run, outputs)}
+    lines, own = language.film_now(store, source, outputs, session)
+    own = {**own, 'base': base, 'link': link}
     language.refresh(conn, store, run, session)
     for entry in session['languages'].values():
         language.fitted(entry, language.lines_of(entry, lines))
@@ -2567,10 +2568,18 @@ def _language_view(language, entry, lines, own):
     return language.view(entry, language.lines_of(entry, lines), own['base'])
 
 
-def _language_entry(language, session, said):
-    entry = session['languages'].get(language.language_of(said)['code'])
+def _language_said(language, said, own):
+    """The language of this run; a call that names another one is refused (another language is another run)."""
+    link = own['link']
+    if said and language.language_of(said)['code'] != link['language']:
+        raise Problem(409, 'LANGUAGE', f"This run is the {link['name']} version of {link['code']}. Another language is another run: `vw convert --source {link['code']} --language {said}`.")
+    return link['language']
+
+
+def _language_entry(language, session, said, own):
+    entry = session['languages'].get(_language_said(language, said, own))
     if not entry:
-        raise Problem(409, 'LANGUAGE', f'{said} is not started on this film: `vw language start --language {said} --voice own`.')
+        raise Problem(409, 'LANGUAGE', f"{own['link']['name']} is not started yet: ask the operator the voice, then `vw language start --text same --voice own`.")
     return entry
 
 
@@ -2596,7 +2605,7 @@ def languages_show(run_id: UUID, user=User, conn=DB):
 def languages_list(run_id: UUID, said: str, user=User, conn=DB):
     """The list to translate: one line per item, in parts."""
     language, run, store, session, lines, own = _language_film(conn, user, run_id)
-    entry = _language_entry(language, session, said)
+    entry = _language_entry(language, session, said, own)
     lines = language.lines_of(entry, lines)
     language.need_speed(entry, lines)
     return Response({**language.view(entry, lines, own['base']), 'parts': language.listing(entry, lines)})
@@ -2606,15 +2615,14 @@ def languages_list(run_id: UUID, said: str, user=User, conn=DB):
 def languages_package(run_id: UUID, said: str, user=User, conn=DB):
     """The language's files for the editor, listed once the operator approved the language film."""
     language, run, store, session, lines, own = _language_film(conn, user, run_id)
-    return Response(language.package_of(store, _language_entry(language, session, said)))
+    return Response(language.package_of(store, _language_entry(language, session, said, own)))
 
 
 @app.post('/api/runs/{run_id}/languages/start')
 def languages_start(run_id: UUID, body: LanguageStart, user=User, conn=DB):
     def fn(language, run, session, lines, own):
         provider = elevenlabs.ElevenLabs()
-        language.need_open(own['base'])
-        entry = language.start(session, lines, own, body.language, body.voice, provider, lambda v: voices.ensure_on_account(conn, provider, v)[0], user, body.text)
+        entry = language.start(session, lines, own, _language_said(language, body.language, own), body.voice, provider, lambda v: voices.ensure_on_account(conn, provider, v)[0], user, body.text)
         if body.sample:
             language.queue_sample(conn, run, entry, language.sample_request(entry, body.sample, own['source_script']))
         return {**_language_view(language, entry, lines, own), 'sample_english': language.sample_lines(lines)}
@@ -2624,7 +2632,7 @@ def languages_start(run_id: UUID, body: LanguageStart, user=User, conn=DB):
 @app.post('/api/runs/{run_id}/languages/words', dependencies=[Depends(size_guard)])
 def languages_words(run_id: UUID, body: LanguageWords, user=User, conn=DB):
     def fn(language, run, session, lines, own):
-        entry = _language_entry(language, session, body.language)
+        entry = _language_entry(language, session, body.language, own)
         refused = language.put_words(entry, language.lines_of(entry, lines), body.lines, body.quote, user)['refused']   # the lines that were not taken, named with what stands
         out = _language_view(language, entry, lines, own)
         return {**out, 'refused': refused, 'problems': refused + out['problems']}
@@ -2634,7 +2642,7 @@ def languages_words(run_id: UUID, body: LanguageWords, user=User, conn=DB):
 @app.post('/api/runs/{run_id}/languages/approve')
 def languages_approve(run_id: UUID, body: LanguageApproval, user=User, conn=DB):
     def fn(language, run, session, lines, own):   # the operator's yes: to the words (approval 1), or, once the language film is ready, to the film (approval 2)
-        entry = _language_entry(language, session, body.language)
+        entry = _language_entry(language, session, body.language, own)
         mine = language.lines_of(entry, lines)
         if language.film_waits(entry, mine, own['base']):
             language.approve_film(conn, storage(), run, entry, mine, body.quote, user)
@@ -2648,7 +2656,7 @@ def languages_approve(run_id: UUID, body: LanguageApproval, user=User, conn=DB):
 def languages_make(run_id: UUID, body: LanguageNamed, user=User, conn=DB):
     """The next thing the server makes for an approved language: the narration (paid), then the language film."""
     def fn(language, run, session, lines, own):
-        entry = _language_entry(language, session, body.language)
+        entry = _language_entry(language, session, body.language, own)
         language.make(conn, storage(), run, entry, language.lines_of(entry, lines), own, own['base'])
         return _language_view(language, entry, lines, own)
     return _language_write(conn, user, run_id, body, fn)
@@ -2658,7 +2666,7 @@ def languages_make(run_id: UUID, body: LanguageNamed, user=User, conn=DB):
 def languages_accept(run_id: UUID, body: LanguageApproval, user=User, conn=DB):
     """The operator's word that the sentences that start late stay as they are."""
     def fn(language, run, session, lines, own):
-        entry = language.accept(_language_entry(language, session, body.language), body.quote, user)
+        entry = language.accept(_language_entry(language, session, body.language, own), body.quote, user)
         return _language_view(language, entry, lines, own)
     return _language_write(conn, user, run_id, body, fn)
 
