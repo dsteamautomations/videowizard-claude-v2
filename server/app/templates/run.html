@@ -4,6 +4,7 @@
 <h1>{{ run.code }} — {{ run.title }}</h1>
 <p>{{ run.client or '' }} · owner {{ run.owner_name }} · procedure {{ run.procedure_version }} · {{ run.status }}
 {% if run.active_machine %} · active on {{ run.active_machine }}{% endif %}{% if directory_fields is not none %} · directory: {{ directory_fields }} field(s){% endif %}</p>
+{% if next.family %}<p>{{ next.family }}</p>{% endif %}
 <p class="next">{% if next.stage %}Next: <strong>{{ next.stage }}</strong>{% if next.units_open %} ({{ next.units_open|length }} units open){% endif %}
 {% if next.actor == 'operator_decision' %} — waiting for the operator's decision{% endif %}{% else %}All stages done.{% endif %}
 {% if next.stage in ('options', 'master') %} · <a href="/runs/{{ run.code }}/review">Review page</a>{% endif %} · <a href="/runs/{{ run.code }}/master">Master film</a>{% if next.stage == 'visuals' %} · <a href="/runs/{{ run.code }}/visuals">Visuals page</a>{% endif %}{% if next.stage == 'voice' %} · <a href="/runs/{{ run.code }}/voices">Voices page</a>{% if next.voice_page and next.voice_page.pick %} (picked {{ next.voice_page.pick.name }}){% endif %}{% endif %} · <a href="/runs/{{ run.code }}/log">Decision log</a></p>

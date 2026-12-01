@@ -309,7 +309,7 @@ def bundle(conn, store, user, run, outputs):
         store.put(k, data, mime)
         files.append({'role': 'generated', 'name': layout('generated', name), 'key': k, 'sha256': hashlib.sha256(data).hexdigest(), 'bytes': len(data)})
     manifest = {'contract': CONTRACT_BUNDLE, 'run': target['code'], 'client': target.get('client'), 'created_at': datetime.now(timezone.utc).isoformat(), 'film_sha256': film['sha256'],
-                **({'language_of': lang['link']} if lang else {}),
+                **({'language_of': lang['link'], 'source_film_sha256': lang['source_film_sha256']} if lang else {}),   # review set 2: the source's proof film this package was built from
                 'assembly_digest': asm_o['summary']['assembly_digest'], 'timeline': pk['timeline'], 'files': files, 'resolve_events': events, 'narration_pieces': pieces,
                 'timeline_file': layout('generated', f"{target['code']}.fcpxml"), 'film_frames': assembly['duration_frames'], 'cuts': len(events),   # design/107: what Step D checks against
                 'camera_copies': media_o['summary'].get('copies'),   # design/107 §6: the delivery reminds the operator to relink
@@ -667,6 +667,10 @@ def final(conn, store, user, run, outputs, quote):
     if missing:
         raise Problem(409, 'NOT_ALLOWED', 'Final approval is not possible yet: ' + '; '.join(missing), missing=missing)
     manifest = S2.load_json(store, b['manifest']['key'])
+    from .. import language as LG
+    lang = bool(LG.source_of(run))
+    if lang:   # review set 2: the source film is checked again at the sign-off, against the language record and against the package file's own fingerprint
+        LG.for_package(conn, store, run, outputs, packaged=manifest.get('source_film_sha256') or '')
     rep = led['report']
     files = [{'name': 'Approved-film.mp4', 'key': film['key'], 'sha256': film['sha256'], 'bytes': film['bytes'], 'location': 'storage', 'receipt': True},
              {'name': 'manifest.json', **{k: b['manifest'][k] for k in ('key', 'sha256', 'bytes')}, 'location': 'storage', 'receipt': True}]
@@ -678,7 +682,8 @@ def final(conn, store, user, run, outputs, quote):
         if isinstance(ref, dict) and all(ref.get(k) for k in ('key', 'sha256', 'bytes')) and str(ref['key']).startswith(f"{run['id']}/"):
             files.append({'name': 'Approved-timeline.drt' if name == 'drt' else 'resolve-report.json', **{k: ref[k] for k in ('key', 'sha256', 'bytes')}, 'location': 'storage', 'receipt': True})
     for f in files:
-        jobs.record_file(conn, run['id'], 'delivery', f['key'], f['name'], f['sha256'], f['bytes'], 'application/octet-stream')
+        if not (lang and f['location'] == 'library'):   # review set 2 (A7): a language run's sign-off writes no file record of its source film
+            jobs.record_file(conn, run['id'], 'delivery', f['key'], f['name'], f['sha256'], f['bytes'], 'application/octet-stream')
     summary = {'film_sha256': film['sha256'], 'manifest_sha256': b['manifest']['sha256'], 'resolve': {k: led.get(k) for k in ('machine', 'authorization', 'reported_at')},
                'readback': rep.get('readback'), 'drt_verified': rep.get('drt_verified'), 'differences': rep.get('differences') or [], 'checks': list(FINAL_WORDS)}
     out = core.output(conn, user, run, {'stage': 'delivery', 'files': files, 'accepted_quote': quote, 'summary': summary})

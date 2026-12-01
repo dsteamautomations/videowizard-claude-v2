@@ -138,7 +138,7 @@ def convert(conn, store, user, code, said, again=False, outputs_of=None, stages=
     source = conn.execute('select * from vw2_runs where code = %s', (code,)).fetchone()
     if not source:
         raise Problem(404, 'NOT_FOUND', f'{code} is not a film that can be converted: no film has this code.')
-    conn.execute('select pg_advisory_xact_lock(hashtextextended(%s, 0))', ('run:' + str(source['id']),))   # two operators converting the same film at once: the second waits, then sees the first's run
+    conn.execute('select pg_advisory_xact_lock(hashtextextended(%s, 0))', ('convert:' + str(source['id']),))   # two operators converting the same film at once: the second waits, then sees the first's run. Review set 2 (A7): a lock of its own, never the source run's
     convertible(source, (outputs_of or (lambda r: core.current_outputs(conn, r)))(source['id']), store)
     if (stages or core.stage_table)(PROCEDURE) is None:
         raise Problem(404, 'VERSION_UNKNOWN', 'The language procedure is not published on this server.')
@@ -527,6 +527,7 @@ def view(entry, items_, base=None):
     state = 'sample' if waits_speed else 'out of date' if stale else 'translate' if c['problems'] else 'approve' if not entry.get('approval') else after_words(entry, items_, base)
     n, f, make = entry.get('narration') or {}, entry.get('film') or {}, f'`vw language make --language {code}`'
     late = late_rows(entry)
+    moved = bool(state == 'film' and base and f.get('base') and f['base'] != base['film']['sha256'])   # review set 2: a language film exists, made from an older proof film of the source
     over = sum('over its limit' in m['mark'] for m in c['marks'])
     again = f'`vw language start --language {code} --sample <file>`'
     nxt = {
@@ -546,7 +547,9 @@ def view(entry, items_, base=None):
                   + ('; only the groups of sentences that changed are spoken again' if n.get('texts') else '') + f'. Then: {make}.'),
         'speaking': f'The narration in {name} is being spoken: run `vw language status` again in a moment.',
         'fit': fit_words(entry, items_) if state == 'fit' else '',
-        'film': (f"The film failed: {f.get('error')}. Make it again: {make}." if f.get('status') == 'failed' and f.get('narration') == n.get('digest') else
+        'film': (f"The source film has a new proof film since the {name} film was made, so the {name} film is out of date. Tell the operator. "
+                 f"To start again from the new film: {make} (the narration is kept; nothing is paid)." if moved else
+                 f"The film failed: {f.get('error')}. Make it again: {make}." if f.get('status') == 'failed' and f.get('narration') == n.get('digest') else
                  f"The narration fits. Make the {name} film: {make}. It is the proof film's own picture and on-screen text with the {name} voice; nothing is paid."),
         'rendering': f'The {name} film is being made: run `vw language status` again in a few minutes.',
         'watch': f'The {name} film is ready: `vw language status` saves it. The operator watches it and listens to it. Their change to a line: `vw language words --language {code} --file <file> '
@@ -555,7 +558,7 @@ def view(entry, items_, base=None):
         'out of date': ' '.join(PARTS[p] for p in stale) + f' Get the list again (`vw language list --language {code}`), translate the lines named as changed, look at the lines '
                        f'marked over their limit, and ask the operator to approve the words again (`vw language approve --language {code} --quote "<their words>"`).'}[state]
     return {'code': code, 'language': name, 'on_screen': entry.get('on_screen'), 'voice': {k: entry['voice'].get(k) for k in ('voice_id', 'name', 'own', 'verified')}, 'speed': entry.get('speed'),
-            'state': state, 'next': nxt, 'late': late, 'accepted': (entry.get('accepted') or {}).get('digest') == n.get('digest') and bool(late),
+            'state': state, 'next': nxt, 'source_changed': moved, 'late': late, 'accepted': (entry.get('accepted') or {}).get('digest') == n.get('digest') and bool(late),
             'narration': {k: n[k] for k in ('job_id', 'characters', 'rounds', 'failed', 'audio_key') if k in n},
             'film': {**{k: f[k] for k in ('job_id', 'status', 'error') if f.get(k)}, **(f.get('result') or {})} if f else None,
             'film_approval': {k: entry['film_approval'][k] for k in ('quote', 'by_name', 'at')} if entry.get('film_approval') else None, 'recorded': entry.get('recorded'),
@@ -817,7 +820,7 @@ def as_film(outputs):
     return list(outputs) + [{**o, 'stage': 'assembly'} for o in outputs if o['stage'] == 'language' and o['unit'] is None]
 
 
-def for_package(conn, store, run, outputs):
+def for_package(conn, store, run, outputs, packaged=None):
     """What the editor's package of a language run is made from: the source film (run and outputs, only read) and this run's own film, narration and
     subtitles. Refused when the source has a new proof film since this version was recorded: nothing is silently mixed."""
     link, source, source_outputs, base = opened(conn, store, run)
@@ -825,8 +828,11 @@ def for_package(conn, store, run, outputs):
     if mine['summary']['source']['film_sha256'] != base['film']['sha256']:
         raise Problem(409, 'SOURCE_CHANGED', f"{link['code']} has a new proof film since this {link['name']} version was recorded, so the version is out of date. Tell the operator. "
                                              'To make it again from the new film: `vw revise --stage language`, then `vw language status`.')
+    if packaged is not None and packaged != base['film']['sha256']:   # review set 2: the package file's own fingerprint of the source film, compared at the sign-off
+        raise Problem(409, 'SOURCE_CHANGED', f"The package of this run was not built from the proof film {link['code']} has on record now, so it is out of date. "
+                                             'Build it again: `vw delivery bundle`.')
     f = {x['name']: x for x in mine['files']}
-    return {'link': link, 'source': source, 'outputs': source_outputs, 'film': f['assembly.mp4'], 'narration': f['narration.wav'], 'timing': f['Timing.csv'],
+    return {'link': link, 'source': source, 'outputs': source_outputs, 'source_film_sha256': base['film']['sha256'], 'film': f['assembly.mp4'], 'narration': f['narration.wav'], 'timing': f['Timing.csv'],
             'srt': store.get(f['Subtitles.srt']['key'])}
 
 
