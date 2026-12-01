@@ -1374,8 +1374,22 @@ def direction_from(parts, who='The Direction'):
 LOOK_CHARS, LOOK_MAX = 400, 4
 NO_LOOK = ('{who}: give its look in `{field}`: a list with one entry for each period the script speaks of, each {{period, look}}; the look is a few lines on colours, contrast, '
            'light and texture. One period: one entry, its period left empty.')
-TWO_DIRECTIONS = ('This film has no camera footage, so the operator is always shown two Directions, each with its look: put the second in `direction_alternative` '
+TWO_DIRECTIONS = ('This film has no camera footage, so the operator is shown two Directions, each with its look, until one is taken: put the second in `direction_alternative` '
                   '(its six parts, `answers_brief`, `risk` and `look`) and send the Direction again.')
+
+
+def taken_alone(session, direction):
+    """VW-27 row A (SK, 1 Dec 2026): a second Direction sent again beside the Direction the operator has already taken is dropped, so the taken one is
+    not asked again and no look board is made for the second. (Until then the second was part of the line's fingerprint: the card came back, five
+    times on VW-27.) Kept as sent: before one is taken, when the first's own words changed, and after the operator asked for a different one."""
+    if not direction.get('direction_alternative'):
+        return direction
+    first = {k: v for k, v in direction.items() if k != 'direction_alternative'}
+    if second_due(session, first):
+        return direction
+    if 'direction_missing' in first:
+        first['direction_missing'] = [m for m in first['direction_missing'] if not m.startswith(('The first direction', 'The second direction'))]
+    return first
 
 
 def look_of(value, who, field):
@@ -1598,7 +1612,7 @@ def treatment(store, user, run, outputs, document, quote, accept=(), send_back=(
         need(document, 'No treatment draft on this run: send one first (`vw visuals treatment --file out/visual-treatment.json`).')
         direction = {k: document[k] for k in ('direction', 'direction_parts', 'direction_notes', 'direction_alternative', 'direction_missing', 'direction_look') if k in document}   # the stored draft, as it is
     else:
-        direction = direction_fields(document if isinstance(document, dict) else {}, none=core.footage_of(run) == 'none')   # design/203: six parts, or the older paragraph
+        direction = taken_alone(session, direction_fields(document if isinstance(document, dict) else {}, none=core.footage_of(run) == 'none'))   # design/203: six parts, or the older paragraph
         need(core.footage_of(run) != 'none' or not second_due(session, direction), TWO_DIRECTIONS)
     entries = (document or {}).get('gaps')
     need(isinstance(entries, list) and entries, 'The treatment is a list of gaps.')
@@ -1681,13 +1695,13 @@ def treatment(store, user, run, outputs, document, quote, accept=(), send_back=(
 
 
 DIRECTION_ACCEPTED = ('The Direction is accepted. Now write every gap line from it and send the whole treatment (`vw visuals treatment --file out/visual-treatment.json`, '
-                      'the Direction unchanged, word for word), then `vw visuals page` for the gap lines.')
+                      'the Direction unchanged, word for word, alone, without a second), then `vw visuals page` for the gap lines.')
 
 
 def _direction_alone(store, user, run, session, document):
     """design/205 (SK, 15 Nov 2026): the Direction is written, shown and answered before any gap line is written. A draft that holds only the
     Direction is kept as the draft with one line; accepting that line never records the treatment."""
-    direction = direction_fields(document, none=core.footage_of(run) == 'none')
+    direction = taken_alone(session, direction_fields(document, none=core.footage_of(run) == 'none'))
     need(core.footage_of(run) != 'none' or not second_due(session, direction), TWO_DIRECTIONS)   # SK, 23 Nov 2026
     record = {'gaps': [], 'direction_only': True, 'totals': {}, 'estimate_inr': 0, 'warnings': [], 'reasons_missing': [], 'by': user['id'], 'at': datetime.now(timezone.utc).isoformat(),
               'digest': digest([]), **direction}

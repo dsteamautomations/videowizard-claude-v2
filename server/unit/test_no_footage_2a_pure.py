@@ -136,5 +136,38 @@ def test_both_fronts_show_the_look_of_each_direction():
 def test_the_treatment_instructions_ask_such_a_film_for_two_directions_and_their_looks():
     none, own = core.for_footage(VISUALS, 'none'), core.for_footage(VISUALS, 'own')
     part = lambda st: next(p['text'] for p in st['parts'] if p['name'] == 'treatment')
-    assert '`direction_look`' in part(none) and 'always two' in part(none) and 'period' in part(none)
+    assert '`direction_look`' in part(none) and 'two Directions until the operator takes one' in part(none) and 'send it alone' in part(none) and 'period' in part(none)
     assert '`direction_look`' not in json.dumps(own)
+
+
+# ---------- VW-27 row A (SK, 1 Dec 2026: "Both"): a Direction that is taken is not asked again because a second was sent beside it ----------
+
+def test_a_second_sent_again_beside_the_taken_direction_is_dropped_and_nothing_is_asked_again():
+    first = VS.direction_fields(doc(), none=True)
+    alone = {k: v for k, v in first.items() if k != 'direction_alternative'}
+    accepted = VS._line_digests(alone)['direction']
+    taken = {'treatment_draft': {**alone, 'lines': {'direction': {'state': 'accepted', 'digest': accepted}}}}
+    again = VS.taken_alone(taken, first)   # the assistant resends both, the first unchanged (VW-27: five times)
+    assert 'direction_alternative' not in again and VS._line_digests(again)['direction'] == accepted
+    assert not any(m.startswith(('The first direction', 'The second direction')) for m in again.get('direction_missing') or [])
+    assert VS.taken_alone({'treatment': alone}, first).get('direction_alternative') is None   # recorded: the same
+
+
+def test_the_second_stays_when_no_direction_is_taken_when_the_first_changed_or_when_a_different_one_was_asked():
+    first = VS.direction_fields(doc(), none=True)
+    alone = {k: v for k, v in first.items() if k != 'direction_alternative'}
+    accepted = VS._line_digests(alone)['direction']
+    assert VS.taken_alone({}, first) is first   # the first showing: both
+    taken = {'treatment_draft': {**alone, 'lines': {'direction': {'state': 'accepted', 'digest': accepted}}}}
+    changed = {**first, 'direction': first['direction'] + ' More.'}
+    assert VS.taken_alone(taken, changed) is changed   # its own words changed: asked again, with a second
+    sent_back = {'treatment_draft': {**alone, 'lines': {'direction': {'state': 'sent_back', 'digest': accepted}}}, 'treatment': alone}
+    assert VS.taken_alone(sent_back, first) is first   # the operator asked for a different one
+    assert VS.taken_alone(taken, alone) is alone   # nothing to drop
+
+
+def test_both_ways_a_direction_is_sent_pass_through_the_guard_and_the_texts_say_one_once_taken():
+    import inspect
+    assert 'taken_alone(' in inspect.getsource(VS.treatment) and 'taken_alone(' in inspect.getsource(VS._direction_alone)
+    assert 'always' not in VS.TWO_DIRECTIONS and 'until one is taken' in VS.TWO_DIRECTIONS
+    assert 'alone, without a second' in VS.DIRECTION_ACCEPTED

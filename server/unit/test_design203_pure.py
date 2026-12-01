@@ -224,3 +224,13 @@ def test_the_instructions_ask_for_the_six_parts_and_a_second_direction_that_diff
     for words in ('`direction_parts`', 'in one sentence', 'One viewpoint', 'what the film will not do', '`direction_alternative`', 'differs in viewpoint or approach',
                   'how it answers the brief and what it risks'):
         assert words in TREATMENT, words
+
+
+def test_both_directions_sent_again_after_one_is_taken_leave_the_taken_one_accepted():
+    """VW-27 row A (1 Dec 2026), through the real send, the operator's answer and the send again: until then the card came back."""
+    store = asked_for_another()
+    VS.treatment(store, USER, R, [], doc(direction_alternative=SECOND), '')
+    direction_item(store)['_run']('accept', 'Use the first', '')
+    VS.treatment(store, USER, R, [], doc(direction_alternative=SECOND), '')   # the assistant sends both again, the first unchanged
+    d = draft_of(store)
+    assert 'direction_alternative' not in d and d['lines']['direction']['state'] == 'accepted' and d['direction_parts'] == PARTS

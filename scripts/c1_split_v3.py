@@ -211,6 +211,8 @@ if __name__ == '__main__':
         prompt = rel27nov(prompt, parts)
         from corr1_wording import apply as corr1   # correction 1 part E, 1 Dec 2026 (VW-26): what an AI-video shot can be, said in the treatment and the plan
         prompt = corr1(prompt, parts)
+        from taken_direction_wording import apply as taken_direction   # VW-27 row A, 1 Dec 2026: two Directions until one is taken, then the taken one alone
+        prompt = taken_direction(prompt, parts)
         from shortshots_wording import check as shortshots   # short shots and list items (VW-25 issues 3b and 2), 25 Nov 2026: the options and the master, not the visuals; v3.json holds its sentences
         shortshots(d)
         from d132_wording_v3 import apply_steps as d132   # design/132: the editor's package before the assembly
