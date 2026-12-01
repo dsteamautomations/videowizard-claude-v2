@@ -30,7 +30,7 @@ from .storage import storage
 from .video_providers import motion_text, transfer
 from .visual_contract import script_people_warnings   # design/151 Q4 (re-exported for the tool)
 from .visual_contract import palette_warnings   # design/218 B
-from .visual_contract import GAZE_CAMERA, take_seconds, STILL_MOVING_MAX_S, FROZEN_SHARE, _graphics_run, GRAPHIC_TYPES, STILL_TYPES, WARNING_PLAIN, all_scenes, answer_warnings, chosen_scenes, gap_digest, gap_own_digest, shared_digest, note_free_gap, need, route_of, routes, validate_plan, note_free_elements, note_free_scene
+from .visual_contract import camera_words, GAZE_CAMERA, take_seconds, STILL_MOVING_MAX_S, FROZEN_SHARE, _graphics_run, GRAPHIC_TYPES, STILL_TYPES, WARNING_PLAIN, all_scenes, answer_warnings, chosen_scenes, gap_digest, gap_own_digest, shared_digest, note_free_gap, need, route_of, routes, validate_plan, note_free_elements, note_free_scene
 
 STAGE = 'visuals'
 IMAGE_MODELS = {'generate': 'gpt-image-2.5-flare-2026-09-08', 'edit': 'gpt-image-2.5-sunburst-2026-09-08'}   # design/82 U4: pinned snapshots (API reference, 22 Oct 2026)
@@ -494,32 +494,8 @@ def cue_rows(session, plan, shot_id):
     return [row for _, row in sorted(out, key=lambda r: r[0])]
 
 
-# The critic's point 9 (19 Nov 2026): a move is the camera's only in a sentence whose subject is the camera or the view (CAMERA_SUBJECT), or when the
-# words are a camera term whatever the subject (the *_BARE lists): "the lid tilts up" and "a pan on the stove" are the things, not the camera.
-# ponytail: word lists, a warning only; a thing named "frame" or "shot" that moves in its own sentence is flagged too.
-CAMERA_SUBJECT = re.compile(r'\b(?:camera|view|frame|shot|we)\b', re.I)
-CLOSER_BARE = r'push(?:es|ed|ing)?[- ]in(?:to)?|zoom(?:s|ed|ing)?[- ](?:in|out)(?:to)?|doll(?:y|ies|ying)'
-SIDEWAYS_BARE = r'orbit(?:s|ed|ing)?|tracking\s+shot'
-CAMERA_CLOSER = (re.compile(rf'\b(?:{CLOSER_BARE})\b', re.I),
-                 re.compile(rf'\b(?:{CLOSER_BARE}|zoom(?:s|ed|ing)?|pull(?:s|ed|ing)?[- ]back|punch(?:es|ing)?[- ]in|mov(?:es?|ed|ing)\s+(?:closer|in|back|away))\b', re.I))
-CAMERA_SIDEWAYS = (re.compile(rf'\b(?:{SIDEWAYS_BARE})\b', re.I),
-                   re.compile(rf'\b(?:{SIDEWAYS_BARE}|pan(?:s|ned)?\s+(?:slowly\s+)?(?:along|across|left|right|up|down|over|to|from|with)|pans|panned|panning|'
-                              r'track(?:s|ed|ing)?\s+(?:along|across|with|past)|tilt(?:s|ed|ing)?\s+(?:up|down)|whip(?:s|ping)?\s+(?:to|pan))\b', re.I))
 LARGE_CHANGE = re.compile(r'\b(?:whole|entire|all\s+of\s+the|most\s+of\s+the|more\s+than\s+half(?:\s+of)?\s+the|(?:half|two[- ]thirds|three[- ]quarters)\s+of\s+the)\s+'
                           r'(?:frame|picture|image|scene|room)\b', re.I)   # fix set M4: a change an edit region (a third at most) cannot hold; the critic's point 9: of the frame as a whole, not of one part
-
-
-def camera_words(shot):
-    """Fix set M1 (19 Nov 2026): the words of a drawn shot that ask for a camera move its camera_flow does not allow, else '': a fixed flow (none
-    named is fixed) allows none; a flow that scales the picture allows no sideways move; Pan along allows no move closer or back."""
-    flow = shot.get('camera_flow') or 'fixed'
-    text = '. '.join(str(shot.get(k) or '') for k in ('depicts', 'purpose', 'message', 'framing', 'information_progression', 'camera', 'camera_move'))
-    for sentence in re.split(r'[.;!?\n]+', text):
-        for no, (bare, moved) in (('pan_along', CAMERA_SIDEWAYS), ('step_closer pull_back follow slow_push_in', CAMERA_CLOSER)):
-            m = None if flow in no.split() else (moved if CAMERA_SUBJECT.search(sentence) else bare).search(sentence)
-            if m:
-                return m.group(0)
-    return ''
 
 
 def carried_warnings(session, run, plan, outputs):
@@ -571,8 +547,13 @@ def carried_warnings(session, run, plan, outputs):
                 out.append({'kind': 'camera_flow', 'shot_id': sh['id'],
                             'message': f"shot {sh['id']}: the camera flow {film.CAMERA[sh.get('camera_flow') or 'fixed'][0]} is not one the film's motion style allows "
                                        f"({', '.join(film.styles()[film.motion(run)]['camera'])}). Choose one of those, or fixed when in doubt."})
-            move = camera_words(sh) if sh['visual_type'] == 'drawn' else ''   # fix set M1: settled with the plan, not asked in the middle of the builds
-            if move:
+            move = camera_words(sh) if sh['visual_type'] in ('drawn', 'video') else ''   # fix set M1: settled with the plan, not asked in the middle of the builds
+            if move and sh['visual_type'] == 'video':   # correction 1 (VW-26, 1 Dec 2026): an AI-video shot is made from a layout whose camera is one fixed position
+                out.append({'kind': 'camera_words', 'shot_id': sh['id'],
+                            'message': f"shot {sh['id']} is AI video and its words ask for a camera move (\"{move}\"): an AI-video shot's camera stands still. "
+                                       'Take the move out of its words, or make it a still moved in the edit (its `motion`); '
+                                       "when the choice is the operator's, ask it with the plan."})
+            elif move:
                 out.append({'kind': 'camera_words', 'shot_id': sh['id'],
                             'message': f"shot {sh['id']}: its words ask for a camera move (\"{move}\") and its camera flow is {film.CAMERA[sh.get('camera_flow') or 'fixed'][0]}. "
                                        'Settle it now, in the plan, not at the build: name the flow the shot needs (camera_flow), or take the move out of its words; '
@@ -6330,7 +6311,7 @@ def shot_guidance(shot, neighbours, category=library.DEFAULT_CATEGORY):
     support = {(s or {}).get('support') for s in neighbours.values()} - {None, 'unknown'}
     if shot.get('visual_type') == 'video' and support:   # B4; design/124 A4 decision 2: steady takes, never handheld movement asked for
         lines.append(('The clips beside this gap are handheld, but the take stays steady: ' if 'handheld' in support else 'The clips beside this gap are steady: ')
-                     + "the take is locked off on a tripod unless the shot's camera_move names its one move.")
+                     + 'the take is locked off on a tripod.')   # correction 1: a camera move is never made on this route
     return lines
 
 

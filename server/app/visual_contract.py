@@ -570,6 +570,33 @@ def _differs(a, b):   # design/124 C2: the state fields two states disagree on
     return ', '.join(k for k in type(a).model_fields if getattr(a, k) != getattr(b, k))
 
 
+# The critic's point 9 (19 Nov 2026): a move is the camera's only in a sentence whose subject is the camera or the view (CAMERA_SUBJECT), or when the
+# words are a camera term whatever the subject (the *_BARE lists): "the lid tilts up" and "a pan on the stove" are the things, not the camera.
+# ponytail: word lists, a warning only; a thing named "frame" or "shot" that moves in its own sentence is flagged too.
+CAMERA_SUBJECT = re.compile(r'\b(?:camera|view|frame|shot|we)\b', re.I)
+CLOSER_BARE = r'push(?:es|ed|ing)?[- ]in(?:to)?|zoom(?:s|ed|ing)?[- ](?:in|out)(?:to)?|doll(?:y|ies|ying)|aerial\s+(?:push|descent)|drone\s+(?:fl(?:y|ies|ying)|push|descends?)'
+SIDEWAYS_BARE = r'orbit(?:s|ed|ing)?|tracking\s+shot|truck(?:s|ed|ing)?\s+(?:left|right)|(?:lateral|sideways)\s+track'   # correction 1 (VW-26): its plans' own wording
+CAMERA_CLOSER = (re.compile(rf'\b(?:{CLOSER_BARE})\b', re.I),
+                 re.compile(rf'\b(?:{CLOSER_BARE}|zoom(?:s|ed|ing)?|pull(?:s|ed|ing)?[- ]back|punch(?:es|ing)?[- ]in|mov(?:es?|ed|ing)\s+(?:slowly\s+)?(?:closer|in|back|away|forward|towards?|straight|sideways|along)|drift(?:s|ed|ing)?)\b', re.I))
+CAMERA_SIDEWAYS = (re.compile(rf'\b(?:{SIDEWAYS_BARE})\b', re.I),
+                   re.compile(rf'\b(?:{SIDEWAYS_BARE}|pan(?:s|ned)?\s+(?:slowly\s+)?(?:along|across|left|right|up|down|over|to|from|with)|pans|panned|panning|'
+                              r'track(?:s|ed|ing)?\s+(?:along|across|with|past|left|right)|tilt(?:s|ed|ing)?\s+(?:up|down)|whip(?:s|ping)?\s+(?:to|pan))\b', re.I))
+
+
+def camera_words(shot):
+    """Fix set M1 (19 Nov 2026): the words of a drawn shot that ask for a camera move its camera_flow does not allow, else '': a fixed flow (none
+    named is fixed) allows none; a flow that scales the picture allows no sideways move; Pan along allows no move closer or back.
+    Correction 1 (VW-26, 1 Dec 2026): read on an AI-video shot too, whose camera is one fixed position (it names no flow, so no move is allowed)."""
+    flow = shot.get('camera_flow') or 'fixed'
+    text = '. '.join(str(shot.get(k) or '') for k in ('depicts', 'purpose', 'message', 'framing', 'information_progression', 'camera', 'camera_move', 'production_method'))
+    for sentence in re.split(r'[.;!?\n]+', text):
+        for no, (bare, moved) in (('pan_along', CAMERA_SIDEWAYS), ('step_closer pull_back follow slow_push_in', CAMERA_CLOSER)):
+            m = None if flow in no.split() else (moved if CAMERA_SUBJECT.search(sentence) else bare).search(sentence)
+            if m:
+                return m.group(0)
+    return ''
+
+
 def need(value, message):
     if not value:
         if _COLLECT.get() is not None:   # design/148 A1
