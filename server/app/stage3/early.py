@@ -170,8 +170,21 @@ OVERLAYS_NOTE = ("\n## Text overlays\n\n`Media/Overlays/` holds {n} text overlay
                  "If the import drops a clip or its transparency, place it from `Overlays.csv` (in the clip's attributes, alpha: straight). Move, retime or switch off any of them as the edit needs.\n")
 
 
-def open_edit_text(code, camera=True, overlays=0):
-    text = _open_edit_text(code) + (OVERLAYS_NOTE.format(n=overlays, s='' if overlays == 1 else 's') if overlays else '')
+MASCOT_NOTE = ("\n## Mascot\n\n`Media/Mascot/` holds {n} mascot clip{s}, each a transparent clip (ProRes 4444, no sound) the operator approved, the character already at its place and size. "
+               "The timeline places each on a track above the picture and under the text overlays. `Overlays.csv` lists each with its clip, its in and out, its track and its place. "
+               "Move, retime or switch off any of them as the edit needs.\n")
+
+
+def layers_note(rows):
+    """The editor's words about the transparent clips of the package: the text overlays and the mascot clips (1 Dec 2026)."""
+    rows = rows or []
+    mascots = sum(r.get('kind') == 'mascot' for r in rows)
+    texts = len(rows) - mascots
+    return (OVERLAYS_NOTE.format(n=texts, s='' if texts == 1 else 's') if texts else '') + (MASCOT_NOTE.format(n=mascots, s='' if mascots == 1 else 's') if mascots else '')
+
+
+def open_edit_text(code, camera=True, overlays=()):
+    text = _open_edit_text(code) + layers_note(overlays)
     for a, b in () if camera else NO_CAMERA:
         assert a in text, a[:60]
         text = text.replace(a, b)

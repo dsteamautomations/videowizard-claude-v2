@@ -65,7 +65,7 @@ def test_a_timeline_without_overlays_is_as_before():
 
 def test_the_open_edit_text_says_where_the_overlays_are_only_when_there_are_some():
     from app.stage3 import early as E
-    with_ = E.open_edit_text('VW-30', camera=False, overlays=3)
+    with_ = E.open_edit_text('VW-30', camera=False, overlays=[{'kind': 'callout'}] * 3)
     assert 'Media/Overlays/' in with_ and 'Overlays.csv' in with_ and 'transparent' in with_
     assert 'Media/Overlays/' not in E.open_edit_text('VW-30', camera=False)
 

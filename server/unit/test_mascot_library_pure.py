@@ -37,7 +37,7 @@ def lib(store=None, name='Bird'):
 
 
 def add(store, tmp_path, name='namaste', seen=SEEN, best_for='respect, thanks'):
-    return M.add_clip(store, 'c1', name, best_for, b'MP4', tmp_path, probe=lambda p: seen, check=fake_check)
+    return M.add_clip(store, 'c1', name, best_for, b'MP4', tmp_path, probe=lambda p: seen, check=fake_check, box_of=lambda *a: [700, 40, 420, 1000])
 
 
 def refused(fn, code):
@@ -88,13 +88,13 @@ def test_a_clip_that_is_not_right_is_refused_and_nothing_is_kept(tmp_path):
 def test_a_clip_that_cannot_be_read_is_refused(tmp_path):
     def broken(p):
         raise subprocess.CalledProcessError(1, 'ffprobe')
-    refused(lambda: M.add_clip(lib(), 'c1', 'x', 'y', b'not a video', tmp_path, probe=broken, check=fake_check), 'MASCOT_CLIP_NOT_RIGHT')
+    refused(lambda: M.add_clip(lib(), 'c1', 'x', 'y', b'not a video', tmp_path, probe=broken, check=fake_check, box_of=lambda *a: [700, 40, 420, 1000]), 'MASCOT_CLIP_NOT_RIGHT')
 
 
 def test_an_added_clip_waits_for_the_operator_with_its_picture_on_dark_and_light_and_its_own_green(tmp_path):
     store = lib()
     clip = add(store, tmp_path)
-    assert clip['status'] == 'pending' and clip['green'] == '0x33C524' and clip['best_for'] == 'respect, thanks'
+    assert clip['status'] == 'pending' and clip['green'] == '0x33C524' and clip['best_for'] == 'respect, thanks' and clip['box'] == [700, 40, 420, 1000]
     assert store[clip['key']] == b'MP4' and store[clip['check_key']] == b'PNG 0x33C524'
     assert M.usable(M.library(store, 'c1')) == []   # not offered to a film before the operator approved it
 
@@ -146,7 +146,7 @@ def test_two_films_adding_clips_at_once_lose_neither(tmp_path):
         if not any(c['name'] == 'balance' for c in M.library(store, 'c1')['clips']):
             add(store, tmp_path / 'other', name='balance')
         return fake_check(src, out, green, tolerance)
-    M.add_clip(store, 'c1', 'namaste', 'thanks', b'MP4', tmp_path, probe=lambda p: SEEN, check=late_check)
+    M.add_clip(store, 'c1', 'namaste', 'thanks', b'MP4', tmp_path, probe=lambda p: SEEN, check=late_check, box_of=lambda *a: [700, 40, 420, 1000])
     assert sorted(c['name'] for c in M.library(store, 'c1')['clips']) == ['balance', 'namaste']
 
 
@@ -157,15 +157,25 @@ def test_a_damaged_library_file_stops_the_step_and_names_it():
     assert 'clients/c1/mascot/library.json' in e.message
 
 
-def test_the_key_reads_the_clips_own_green_follows_the_films_frame_rate_and_drops_the_sound():
-    args = M.key_args('in.mp4', 'out.mov', '0x539E47', (0.05, 0.03), 50, 540)
+PAGE = {'fps': 50, 'width': 1920, 'height': 1080}
+
+
+def test_the_character_sits_at_its_place_a_part_of_the_frame_high():
+    assert M.spot([700, 40, 420, 1000], PAGE, 'bottom left', 0.25) == (58, 788, 114, 270)
+    x, y, w, h = M.spot([700, 40, 420, 1000], PAGE, 'top right', 0.5)
+    assert (w, h) == (226, 540) and x == 1920 - 226 - 58 and y == 22
+    assert M.spot([0, 0, 500, 1000], PAGE, 'centre', 0.5)[:2] == ((1920 - 270) // 2, 270)
+
+
+def test_the_key_cuts_the_character_out_with_the_clips_own_green_at_the_films_frame_rate_and_size_without_sound():
+    args = M.key_args('in.mp4', 'out.mov', '0x539E47', (0.05, 0.03), [700, 40, 420, 1000], PAGE, 'bottom left', 0.25)
     vf = args[args.index('-vf') + 1]
-    assert vf == 'chromakey=0x539E47:0.05:0.03,despill=type=green,scale=-2:540,fps=50,format=yuva444p10le'
+    assert vf == 'crop=420:1000:700:40,chromakey=0x539E47:0.05:0.03,despill=type=green,scale=114:270,fps=50,format=yuva444p10le,pad=1920:1080:58:788:color=black@0'
     assert '-an' in args and args[args.index('-profile:v') + 1] == '4444' and args[-1] == 'out.mov'
 
 
 @pytest.mark.skipif(not shutil.which('ffmpeg'), reason='ffmpeg is not on this computer')
-def test_a_real_green_clip_is_read_checked_and_keyed_to_a_transparent_clip_of_the_same_length(tmp_path):
+def test_a_real_green_clip_is_read_checked_and_keyed_to_a_transparent_clip_at_its_place(tmp_path):
     src = tmp_path / 'green.mp4'
     subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x33C524:s=320x180:r=24:d=6', '-f', 'lavfi', '-i', 'color=c=0xE08020:s=80x120:r=24:d=6',
                     '-filter_complex', 'overlay=120:30', '-t', '6', '-pix_fmt', 'yuv420p', str(src)], check=True)
@@ -173,24 +183,30 @@ def test_a_real_green_clip_is_read_checked_and_keyed_to_a_transparent_clip_of_th
     assert M.clip_faults(seen) == [] and abs(seen['duration'] - 6) < 0.1
     store = lib()
     clip = M.add_clip(store, 'c1', 'box', 'a test', src.read_bytes(), tmp_path / 'work')
+    x, y, w, h = clip['box']
+    assert abs(x - 120) <= 4 and abs(y - 30) <= 4 and abs(w - 80) <= 6 and abs(h - 120) <= 6   # the orange box, found on the green
     assert store[clip['check_key']][:4] == b'\x89PNG'
     M.decide_clip(store, 'c1', 'box', True, 'ok')
-    status, result, error = M.keyed(store, 'c1', 'box', 50, 90, tmp_path / 'key', 'runs/r1/mascot/box.mov')
-    assert (status, error) == ('ready', None) and result['frames'] == 300 and (result['width'], result['height']) == (160, 90)
+    page = {'fps': 50, 'width': 640, 'height': 360}
+    status, result, error = M.keyed(store, 'c1', 'box', page, 'bottom left', 0.5, 200, tmp_path / 'key', 'r1/visuals/mascot/M01.mov')
+    assert (status, error) == ('ready', None) and result['frames'] == 200   # four of the six seconds, at the film's 50 frames a second
     out = tmp_path / 'check.mov'
-    out.write_bytes(store['runs/r1/mascot/box.mov'])
+    out.write_bytes(store['r1/visuals/mascot/M01.mov'])
 
     def alpha(x, y):
         return subprocess.run(['ffmpeg', '-v', 'error', '-i', str(out), '-vf', f'crop=1:1:{x}:{y}', '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'],
                               capture_output=True, check=True).stdout[3]
-    assert alpha(2, 2) == 0 and alpha(80, 45) == 255   # the green is gone, the character stays
+    assert alpha(600, 20) == 0 and alpha(60, 260) == 255   # clear where the character is not; the character at the bottom left
+    base = subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x202020:s=640x360', '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'png', '-'], capture_output=True, check=True).stdout
+    status, result, error = M.still(store, 'c1', 'box', page, 'bottom left', 0.5, base, tmp_path / 'still', 'r1/visuals/mascot/M01.jpg')
+    assert (status, error) == ('ready', None) and store['r1/visuals/mascot/M01.jpg'][:2] == b'\xff\xd8'
 
 
 def test_a_clip_that_is_not_approved_or_is_never_use_is_not_keyed_for_a_film(tmp_path):
     store = lib()
     add(store, tmp_path)
-    refused(lambda: M.keyed(store, 'c1', 'namaste', 50, 270, tmp_path, 'k'), 'MASCOT_CLIP_NOT_USABLE')
-    refused(lambda: M.keyed(store, 'c1', 'nothing', 50, 270, tmp_path, 'k'), 'MASCOT_CLIP_UNKNOWN')
+    refused(lambda: M.keyed(store, 'c1', 'namaste', PAGE, 'bottom left', 0.25, 300, tmp_path, 'k'), 'MASCOT_CLIP_NOT_USABLE')
+    refused(lambda: M.keyed(store, 'c1', 'nothing', PAGE, 'bottom left', 0.25, 300, tmp_path, 'k'), 'MASCOT_CLIP_UNKNOWN')
 
 
 def test_a_key_that_fails_is_reported_with_the_tools_message_and_nothing_is_kept(tmp_path):
@@ -200,5 +216,5 @@ def test_a_key_that_fails_is_reported_with_the_tools_message_and_nothing_is_kept
 
     def run(args):
         raise OSError('ffmpeg: bad input')
-    status, result, error = M.keyed(store, 'c1', 'namaste', 50, 270, tmp_path, 'k', run=run)
+    status, result, error = M.keyed(store, 'c1', 'namaste', PAGE, 'bottom left', 0.25, 300, tmp_path, 'k', run=run)
     assert status == 'failed' and 'bad input' in error and 'k' not in store

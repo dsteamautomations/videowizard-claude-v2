@@ -125,9 +125,41 @@ def key_filter(green, tolerance):
     return f'chromakey={green}:{tolerance[0]}:{tolerance[1]},despill=type=green'
 
 
-def key_args(src, out, green, tolerance, fps, height):
-    """FFmpeg's arguments for the transparent clip of a film: the green out, the film's frame rate (the length stays), the given height, no sound."""
-    return ['-i', str(src), '-vf', f'{key_filter(green, tolerance)},scale=-2:{int(height)},fps={fps},format=yuva444p10le', '-an', '-c:v', 'prores_ks', '-profile:v', '4444', str(out)]
+def box_of(src, green, tolerance):
+    """The character's box in the clip, over its whole length, as [x, y, w, h] in the clip's own pixels: the green out, then what is left."""
+    r = subprocess.run([settings().FFMPEG_EXECUTABLE, '-v', 'info', '-i', str(src), '-vf', f'{key_filter(green, tolerance)},alphaextract,cropdetect=limit=0.1:round=2:reset=0',
+                        '-f', 'null', '-'], capture_output=True, timeout=1800)
+    found = re.findall(r'crop=(\d+):(\d+):(\d+):(\d+)', r.stderr.decode('utf-8', 'replace'))
+    if r.returncode or not found:
+        raise OSError('the character could not be found on the green')
+    w, h, x, y = map(int, found[-1])
+    return [x, y, w, h]
+
+
+def spot(box, page, place, height):
+    """Where the character sits in the film's frame: (x, y, w, h) in the film's pixels. `height` is the character's height as a part of the frame."""
+    h = max(2, round(page['height'] * height / 2) * 2)
+    w = max(2, round(box[2] / box[3] * h / 2) * 2)
+    mx, my = round(page['width'] * 0.03), round(page['height'] * 0.02)
+    x = mx if 'left' in place else page['width'] - w - mx if 'right' in place else (page['width'] - w) // 2
+    y = my if 'top' in place else page['height'] - h - my if 'bottom' in place else (page['height'] - h) // 2
+    return max(0, x), max(0, y), w, h
+
+
+def key_args(src, out, green, tolerance, box, page, place, height):
+    """FFmpeg's arguments for the transparent clip of a film: the character cut out of its green, at its place and size on a clear frame of the film's size,
+    at the film's frame rate (the length stays), no sound. The same clip format as a text overlay, so the film and the package carry it the same way."""
+    x, y, w, h = spot(box, page, place, height)
+    return ['-i', str(src), '-vf', f"crop={box[2]}:{box[3]}:{box[0]}:{box[1]},{key_filter(green, tolerance)},scale={w}:{h},fps={page['fps']},format=yuva444p10le,"
+            f"pad={page['width']}:{page['height']}:{x}:{y}:color=black@0", '-an', '-c:v', 'prores_ks', '-profile:v', '4444', str(out)]
+
+
+def still_args(src, base, out, green, tolerance, box, page, place, height):
+    """The picture the operator approves a moment on: the middle of the clip, at its place and size, laid on the shot's own frame."""
+    x, y, w, h = spot(box, page, place, height)
+    return ['-i', str(base), '-ss', str(LENGTH_S / 2), '-i', str(src), '-filter_complex',
+            f"[0:v]scale={page['width']}:{page['height']}[b];[1:v]crop={box[2]}:{box[3]}:{box[0]}:{box[1]},{key_filter(green, tolerance)},scale={w}:{h}[m];[b][m]overlay={x}:{y}",
+            '-frames:v', '1', '-q:v', '3', str(out)]
 
 
 def check_picture(src, out, green, tolerance):
@@ -139,7 +171,7 @@ def check_picture(src, out, green, tolerance):
     return out
 
 
-def add_clip(store, client_id, name, best_for, data, folder, probe=probe, check=check_picture):
+def add_clip(store, client_id, name, best_for, data, folder, probe=probe, check=check_picture, box_of=box_of, source=None):
     """A clip on green joins the client's library, waiting for the operator's approval of its picture on dark and light."""
     name, best_for = str(name or '').strip(), str(best_for or '').strip()
     lib = library(store, client_id)
@@ -162,10 +194,12 @@ def add_clip(store, client_id, name, best_for, data, folder, probe=probe, check=
         raise Problem(422, 'MASCOT_CLIP_NOT_RIGHT', f"This file cannot be a mascot clip: {'; '.join(faults)}. A mascot clip is {LENGTH_S:.0f} seconds, 16:9, the character on a plain green ground.")
     green = '0x%02X%02X%02X' % tuple(seen['corners'][0])
     try:
-        picture = Path(check(src, folder / 'check.png', green, lib.get('tolerance') or TOLERANCE)).read_bytes()
+        tolerance = lib.get('tolerance') or TOLERANCE
+        box = box_of(src, green, tolerance)
+        picture = Path(check(src, folder / 'check.png', green, tolerance)).read_bytes()
     except (OSError, subprocess.SubprocessError) as e:
         raise Problem(422, 'MASCOT_CLIP_NOT_RIGHT', f'The green of this clip could not be removed: {e}'[:400])
-    clip = {'name': name, 'slug': slug(name), 'best_for': best_for, 'status': 'pending', 'green': green, 'key': _key(client_id, f'clips/{slug(name)}.mp4'),
+    clip = {'name': name, 'slug': slug(name), 'best_for': best_for, 'status': 'pending', 'green': green, 'box': box, **({'source': source} if source else {}), 'key': _key(client_id, f'clips/{slug(name)}.mp4'),
             'check_key': _key(client_id, f'clips/{slug(name)}.check.png'), 'sha256': hashlib.sha256(data).hexdigest(), 'bytes': len(data),
             'added_at': datetime.now(timezone.utc).isoformat()}
     store.put(clip['key'], data, 'video/mp4')
@@ -205,27 +239,48 @@ def never_use(store, client_id, name, reason):
     return _change(store, client_id, mark)
 
 
-def keyed(store, client_id, name, fps, height, folder, out_key, run=_run):
-    """The transparent clip of one library clip for one film, kept under the film's own `out_key` (the film keeps its copy whatever happens to the library later).
-    (status, result, error)."""
+def _usable_clip(store, client_id, name):
     lib = library(store, client_id)
     clip = _clip(lib or {'clips': []}, name)
     if clip not in usable(lib):
         raise Problem(409, 'MASCOT_CLIP_NOT_USABLE', f"The clip '{clip['name']}' cannot be used: " + (f"it is marked never-use ({clip['never_use']})." if clip.get('never_use') else f"it is {clip['status']}, not approved."))
+    return clip, lib.get('tolerance') or TOLERANCE
+
+
+def still(store, client_id, name, page, place, height, base_png, folder, out_key, run=_run):
+    """One moment's picture, kept under `out_key`. (status, result, error)."""
+    clip, tolerance = _usable_clip(store, client_id, name)
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    src, base, out = folder / 'clip.mp4', folder / 'base.png', folder / 'still.jpg'
+    try:
+        src.write_bytes(store.get(clip['key']))
+        base.write_bytes(base_png)
+        run(still_args(src, base, out, clip['green'], tolerance, clip['box'], page, place, height))
+        data = out.read_bytes()
+    except (OSError, subprocess.SubprocessError) as e:
+        return 'failed', {}, f'The mascot picture could not be made: {e}'[:500]
+    store.put(out_key, data, 'image/jpeg')
+    return 'ready', {'key': out_key}, None
+
+
+def keyed(store, client_id, name, page, place, height, frames, folder, out_key, run=_run):
+    """The transparent clip of one library clip for one moment of one film, kept under the film's own `out_key` (the film keeps its copy whatever happens to
+    the library later). `frames`: the moment's length in the film's frames (a moment may use less than the whole clip). (status, result, error)."""
+    clip, tolerance = _usable_clip(store, client_id, name)
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     src, out = folder / 'clip.mp4', folder / 'mascot.mov'
-    frames = round(LENGTH_S * float(fps))
     try:
         src.write_bytes(store.get(clip['key']))
-        run(key_args(src, out, clip['green'], lib.get('tolerance') or TOLERANCE, fps, height))
+        args = key_args(src, out, clip['green'], tolerance, clip['box'], page, place, height)
+        run(args[:-1] + ['-frames:v', str(int(frames)), args[-1]])
         seen = json.loads(subprocess.run([settings().FFPROBE_EXECUTABLE, '-v', 'error', '-select_streams', 'v:0', '-count_frames', '-show_entries',
                                           'stream=nb_read_frames,width,height,pix_fmt', '-of', 'json', str(out)], capture_output=True, check=True, timeout=300).stdout)['streams'][0]
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError) as e:
         return 'failed', {}, f'The green of the mascot clip could not be removed: {e}'[:500]
-    if abs(int(seen['nb_read_frames']) - frames) > 1 or 'yuva' not in seen['pix_fmt']:
-        return 'failed', {'seen': seen}, f"The mascot clip is not right: {seen['nb_read_frames']} frames for {frames}, format {seen['pix_fmt']}."
+    if int(seen['nb_read_frames']) != int(frames) or (seen['width'], seen['height']) != (page['width'], page['height']) or 'yuva' not in seen['pix_fmt']:
+        return 'failed', {'seen': seen}, f"The mascot clip is not right: {seen['nb_read_frames']} frames for {frames}, {seen['width']}x{seen['height']}, format {seen['pix_fmt']}."
     data = out.read_bytes()
     store.put(out_key, data, 'video/quicktime')
-    return 'ready', {'key': out_key, 'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest(), 'frames': int(seen['nb_read_frames']), 'width': seen['width'], 'height': seen['height'],
-                     'clip': clip['name'], 'source_sha256': clip['sha256']}, None
+    return 'ready', {'key': out_key, 'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest(), 'frames': int(frames), 'clip': clip['name'], 'source_sha256': clip['sha256']}, None

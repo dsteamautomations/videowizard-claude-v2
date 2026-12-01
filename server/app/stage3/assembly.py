@@ -116,10 +116,10 @@ def _overlays(store, run):
 
 def overlay_marks(store, run):
     """Ticket 75: the overlays as the package compares them and as the proof film's render records them; ('', '') for a film without any."""
-    from .. import overlay_stage
-    o = overlay_stage.session_of(store, run)
-    laid = overlay_stage.film_rows(o)
-    return overlay_stage.package_digest(o), S2.digest(laid)[:8] if laid else ''
+    from .. import mascot_stage, overlay_stage
+    o, m = overlay_stage.session_of(store, run), mascot_stage.session_of(store, run)
+    laid = mascot_stage.film_rows(m) + overlay_stage.film_rows(o)   # the mascot (1 Dec 2026) travels with the overlays, under the text
+    return overlay_stage.package_digest(o) + mascot_stage.package_digest(m), S2.digest(laid)[:8] if laid else ''
 
 
 HANDOVER = '`vw delivery check`, `vw delivery download`, then `vw delivery open`'
@@ -450,8 +450,8 @@ def render(conn, store, user, run):
     assembly, entry = current(store, session)
     _refresh(conn, session)   # handover H4: the job row says whether the film is already there
     done = session['renders'].get('assembly') or {}
-    from .. import overlay_stage
-    laid = overlay_stage.film_rows(overlay_stage.session_of(store, run))   # text overlays, 28 Nov 2026: laid over the joined film; a changed overlay is a new film
+    from .. import mascot_stage, overlay_stage
+    laid = mascot_stage.film_rows(mascot_stage.session_of(store, run)) + overlay_stage.film_rows(overlay_stage.session_of(store, run))   # text overlays, 28 Nov 2026: laid over the joined film; a changed overlay is a new film
     laid_digest = S2.digest(laid)[:8] if laid else ''
     if done.get('status') == 'ready' and done.get('digest') == entry['digest'] and done.get('result') and (done.get('overlays') or '') == laid_digest:
         save_session(store, run, session)

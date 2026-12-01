@@ -418,7 +418,8 @@ def next_for(conn, run):
         try:
             from . import overlay_stage
             from .storage import storage
-            line = overlay_stage.first_line(storage(), run)
+            from . import mascot_stage
+            line = overlay_stage.first_line(storage(), run) or mascot_stage.first_line(storage(), run)   # the mascot (1 Dec 2026) comes after the overlays
             if line:
                 nxt['do_first'] = line
         except Exception:   # noqa: BLE001  the line never blocks `next`

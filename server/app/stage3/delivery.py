@@ -268,7 +268,8 @@ def bundle(conn, store, user, run, outputs):
     checklist = checklist_of(asm_o['summary'], pk_flat, master_o['summary'], brief=brief_summary) + brand_lines(card, {f['kind']: 'Graphics/' + f['name'] for f in brand['files']})
     vis = visuals_info(store, run, outputs)   # design/105
     from .. import overlay_stage
-    overlay_rows = overlay_stage.package_rows(overlay_stage.session_of(store, run))   # text overlays, 28 Nov 2026
+    from .. import mascot_stage
+    overlay_rows = mascot_stage.with_overlays(mascot_stage.package_rows(mascot_stage.session_of(store, run)), overlay_stage.package_rows(overlay_stage.session_of(store, run)))   # text overlays, 28 Nov 2026; the mascot under them, 1 Dec 2026
     for o in overlay_rows:
         files.append({'role': 'overlay', 'name': o['file'], **{k: o[k] for k in ('key', 'sha256', 'bytes')}})
     if lang:   # the source film's files are not copied: they stay with the source and are named from it, as a library clip is
@@ -279,16 +280,16 @@ def bundle(conn, store, user, run, outputs):
     md = '# Human finishing checklist\n\n' + '\n'.join(f"- [{i['where']}] {i['item']}" for i in checklist) + '\n' + editors_table_md(table)
     checklist = checklist + [{'section': 'editor', 'kind': r['kind'], 'rule': r['rule'], 'where': r['where'], 'shot': r['shot'], 'item': r['line']} for r in table]
     checklist += [{'section': 'editor', 'kind': 'text', 'rule': 'overlay', 'where': _tc(o['record_in_frame'], fps), 'shot': None,
-                   'item': f"text overlay {o['id']} \"{o['text']}\" is on track Overlays {o['track']} ({o['file']}); the approved film already shows it"} for o in overlay_rows]
+                   'item': f"{'mascot clip' if o['kind'] == 'mascot' else 'text overlay'} {o['id']} \"{o['text']}\" is on track {o['track_name']} ({o['file']}); the approved film already shows it"} for o in overlay_rows]
     csv_text = media_pool_csv(pk).encode('utf-8')
     events = resolve_events(assembly, pk, master, clips)
-    from .early import OVERLAYS_NOTE
+    from .early import layers_note
     open_edit = (open_edit_text(target, card, brief_summary.get('directory_differences') or [], ai=has_ai(shots), camera=any(e.get('clip_id') for e in events))
                  + (f"\nThis is the {lang['link']['name']} version of {run['code']}. The picture, the cuts and the on-screen text are that film's; the narration "
                     f"(`{layout('narration', 'narration.wav')}`, as long as the film, laid from the first frame) and the subtitles are {lang['link']['name']}. "
                     f"A file that {run['code']}'s package already holds is the same file.\n" if lang else '')
-                 + (OVERLAYS_NOTE.format(n=len(overlay_rows), s='' if len(overlay_rows) == 1 else 's')
-                    + 'The approved film already shows them: switch the overlay tracks off when comparing the timeline with it.\n' if overlay_rows else '')).encode('utf-8')
+                 + layers_note(overlay_rows)
+                 + ('The approved film already shows them: switch these tracks off when comparing the timeline with it.\n' if overlay_rows else '')).encode('utf-8')
     pieces = [{'file': layout('narration', 'narration.mp3'), 'source_in_frame': p['source_start_frame'], 'source_out_frame': p['source_end_frame'], 'record_in_frame': p['timeline_start_frame']}
               for p in ((pk.get('narration') or {}).get('pieces') or [{'source_start_frame': 0, 'source_end_frame': assembly['duration_frames'], 'timeline_start_frame': 0}])]
     if lang:   # the language narration is already laid on the film's time: one piece, the length of the film
@@ -334,7 +335,10 @@ def bundle_early(conn, store, user, run, outputs, session):
     from .. import overlay_stage
     overlay_session = overlay_stage.session_of(store, run)
     overlay_stage.gate(overlay_session)   # text overlays, 28 Nov 2026: the package waits until the step is settled
-    overlay_rows = overlay_stage.package_rows(overlay_session)
+    from .. import mascot, mascot_stage
+    mascot_session = mascot_stage.session_of(store, run)
+    mascot_stage.gate(mascot_session, mascot.library(store, run.get('client_id')))   # the mascot, 1 Dec 2026: after the overlays, before the package
+    overlay_rows = mascot_stage.with_overlays(mascot_stage.package_rows(mascot_session), overlay_stage.package_rows(overlay_session))
     s2 = S2.session_of(store, run)
     pk = S2._package(store, s2)
     fps = pk['timeline']['fps']
@@ -365,7 +369,7 @@ def bundle_early(conn, store, user, run, outputs, session):
                  f"{run['code']}.edl": (TL.edl(run['code'], pk['timeline'], events).encode('utf-8'), 'text/plain'),
                  f"{run['code']}.srt": (captions.encode('utf-8'), 'text/plain'), 'Cut-list.csv': (E.cut_list_csv(events, fps).encode('utf-8'), 'text/csv'),
                  'Relink-list.csv': (TL.relink_csv(clips.values(), set(used), cuts_per_clip).encode('utf-8'), 'text/csv'),
-                 'OPEN-EDIT.md': (E.open_edit_text(run['code'], camera=bool(used), overlays=len(overlay_rows)).encode('utf-8'), 'text/markdown'),
+                 'OPEN-EDIT.md': (E.open_edit_text(run['code'], camera=bool(used), overlays=overlay_rows).encode('utf-8'), 'text/markdown'),
                  **({'Overlays.csv': (overlay_stage.overlays_csv(overlay_rows, fps).encode('utf-8'), 'text/csv')} if overlay_rows else {})}
     for name, (data, mime) in generated.items():
         k = key(run, 'delivery/' + name)
@@ -379,7 +383,7 @@ def bundle_early(conn, store, user, run, outputs, session):
     for f in files + [{'name': 'manifest.json', **mk}]:
         jobs.record_file(conn, run['id'], 'delivery', f['key'], f['name'], f['sha256'], f['bytes'], 'application/octet-stream')
     session['bundle'] = {'manifest': mk, 'film_sha256': None, 'early': True, 'files': len(files), 'bytes': sum(f['bytes'] for f in files),
-                         'inputs': early_inputs(outputs, overlay_stage.package_digest(overlay_session))}   # design/132 E2: the assembly's gate compares these
+                         'inputs': early_inputs(outputs, overlay_stage.package_digest(overlay_session) + mascot_stage.package_digest(mascot_session))}   # design/132 E2: the assembly's gate compares these
     save_session(store, run, session)
     return {'manifest': mk, 'files': len(files), 'bytes': session['bundle']['bytes'], 'early': True, 'cuts': len(events),
             'next': early_next(bool(used))}
@@ -674,7 +678,7 @@ def conversion_keys(store, run, outputs):
     """The few working records a closed film keeps so that it can be converted to another language (SK, 1 Dec 2026): the first-cut record and its
     package, the assembly record, the render plan of the recorded film, the visuals record and the overlays record."""
     rid = run['id']
-    keep = {f'{rid}/stage2/session.json', f'{rid}/stage3/session.json', f'{rid}/visuals/session.json', f'{rid}/visuals/overlays/session.json'}
+    keep = {f'{rid}/stage2/session.json', f'{rid}/stage3/session.json', f'{rid}/visuals/session.json', f'{rid}/visuals/overlays/session.json', f'{rid}/visuals/mascot/session.json'}
     asm = next((o for o in outputs if o['stage'] == 'assembly' and o.get('unit') is None), None)
     if asm:
         keep.add(f"{rid}/stage3/render-assembly-v{(asm.get('summary') or {}).get('version')}.json")

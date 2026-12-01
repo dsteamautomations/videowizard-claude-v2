@@ -253,3 +253,167 @@ def listing(session, film):
                     'clip': row['clip'], 'new': row['new'], 'place': row['place'], 'height': row['height'], 'facts': row.get('facts') or [], 'why': row.get('why'),
                     'still': (r.get('still') or {}).get('key'), 'made': bool(r.get('clip'))})
     return out
+
+
+# ---------- the stills and the clips: requests for the worker, results into the record ----------
+
+def _page(page):
+    return {k: page[k] for k in ('fps', 'width', 'height')}
+
+
+def _digest(row, page):
+    return S2.digest({'row': {k: row[k] for k in ('start_frame', 'end_frame', 'place', 'height', 'clip')}, 'page': _page(page)})
+
+
+def requests(run, session, ids, what, page, events=(), keys=None):
+    """One request per moment for the worker: its still picture (the mascot on the shot's own frame) or its transparent clip. A moment whose clip is still
+    to be made (a new clip) has neither until that clip is in the library."""
+    from . import overlay_stage as OS
+    out = []
+    for r in session.get('rows') or []:
+        row = r['row']
+        if r['id'] not in ids or not row['clip']:
+            continue
+        d = _digest(row, page)
+        q = {'kind': f'mascot-{what}', 'moment': r['id'], 'client_id': run['client_id'], 'clip': row['clip'], 'place': row['place'], 'height': row['height'],
+             'frames': row['end_frame'] - row['start_frame'], 'page': _page(page), 'digest': d, 'out_key': key(run, f"{r['id']}-{d[:12]}.{'jpg' if what == 'still' else 'mov'}")}
+        if what == 'still':
+            q['base'] = OS.base_of(events, keys or {}, (row['start_frame'] + row['end_frame']) // 2)
+        out.append(q)
+    return out
+
+
+def process(store, request, folder, frame_of=None):
+    """One queued mascot request, made. Free. Returns (status, result, error, cost, retry_in) like every worker job."""
+    import subprocess
+    from pathlib import Path
+    from . import overlay_jobs as J
+    cost, page = {'provider': 'motion', 'inr': 0}, request['page']
+    try:
+        if request['kind'] == 'mascot-clip':
+            return (*M.keyed(store, request['client_id'], request['clip'], page, request['place'], request['height'], request['frames'], Path(folder) / 'key', request['out_key']), cost, None)
+        base, data = request.get('base'), None
+        if base:
+            try:
+                data = store.get(base['key'])
+            except Exception:   # noqa: BLE001  the shot's file is not on the server (a camera original kept on the laptop): the still is shown on a plain ground
+                data = None
+        ground = (frame_of or J.frame_of)(data, bool(base and base['picture']), (base or {}).get('at_s') or 0, Path(folder) / 'base', page['width'], page['height'])
+        status, result, error = M.still(store, request['client_id'], request['clip'], page, request['place'], request['height'], ground, Path(folder) / 'still', request['out_key'])
+        return status, ({**result, 'ground': 'shot' if data else 'plain'} if status == 'ready' else result), error, cost, None
+    except Problem as e:
+        return 'failed', {}, e.message, cost, None
+    except (OSError, subprocess.SubprocessError) as e:
+        return 'failed', {}, f'The mascot picture could not be made: the shot\'s frame could not be read ({e.__class__.__name__}).', cost, None
+
+
+def clips_due(session):
+    return [r['id'] for r in session.get('rows') or [] if r['state'] == 'approved' and not r.get('clip')]
+
+
+def _jobs_of(r, page, jobs, kind):
+    d = _digest(r['row'], page)
+    return [j for j in jobs if (j.get('request') or {}).get('moment') == r['id'] and j['request'].get('kind') == kind and j['request'].get('digest') == d]
+
+
+def collect(session, page, jobs):
+    """The worker's results taken into the record: a result counts only for the moment as it is written now. True when anything changed."""
+    changed = False
+    for r in session.get('rows') or []:
+        if not r['row']['clip']:
+            continue
+        for field, kind in (('still', 'mascot-still'), ('clip', 'mascot-clip')):
+            mine = _jobs_of(r, page, jobs, kind)
+            ready = next((j for j in reversed(mine) if j['status'] == 'ready'), None)
+            failed = next((j for j in reversed(mine) if j['status'] == 'failed'), None)
+            if ready and not r.get(field):
+                r[field] = {k: v for k, v in ready['result'].items() if k in ('key', 'bytes', 'sha256', 'frames') and (field == 'clip' or k == 'key')}
+                r.pop('failed', None)
+                changed = True
+            elif failed and not ready and not r.get(field) and r.get('failed') != failed.get('error'):
+                r['failed'] = failed.get('error')
+                changed = True
+    return changed
+
+
+def waiting(session, page, jobs):
+    """The moments the worker is still busy with."""
+    return [r['id'] for r in session.get('rows') or [] if r['row']['clip']
+            and any(j['status'] in ('queued', 'running', 'storage_pending') for kind in ('mascot-still', 'mascot-clip') for j in _jobs_of(r, page, jobs, kind))]
+
+
+def jobs_of(conn, run):
+    return conn.execute("select id, status, request, result, error from vw2_jobs where run_id=%s and provider='motion' and request->>'kind' like 'mascot-%%' order by created_at",
+                        (run['id'],)).fetchall()
+
+
+def queue(conn, store, run, reqs, jobs):
+    """The requests handed to the worker, one job each; a request already queued, running or made for the moment as it is written now is not asked twice."""
+    from psycopg.types.json import Jsonb
+    asked = []
+    for q in reqs:
+        if any(j['request'].get('moment') == q['moment'] and j['request'].get('kind') == q['kind'] and j['request'].get('digest') == q['digest'] and j['status'] != 'failed' for j in jobs):
+            continue
+        k = key(run, f"requests/{q['moment']}-{q['kind']}-{q['digest'][:12]}.json")
+        S2.save_json(store, k, q)
+        conn.execute("insert into vw2_jobs(run_id, stage, unit, provider, request, request_id) values (%s,'visuals',%s,'motion',%s, gen_random_uuid())",
+                     (run['id'], q['moment'], Jsonb({'kind': q['kind'], 'request_key': k, 'moment': q['moment'], 'digest': q['digest']})))
+        asked.append(q['moment'])
+    return asked
+
+
+def report(conn, store, run, session, film, page, lib):
+    """The step as the operator's side reads it: the list, what the worker is busy with, what the package still waits for. The worker's results are taken in first."""
+    jobs = jobs_of(conn, run)
+    if collect(session, page, jobs):
+        save_session(store, run, session)
+    return {'start': session.get('start'), 'mascot': (lib or {}).get('name'), 'moments': listing(session, film),
+            'failed': {r['id']: r['failed'] for r in session.get('rows') or [] if r.get('failed')}, 'busy': waiting(session, page, jobs), 'open': open_points(session, lib)}
+
+
+def after(conn, store, run, session, film, page, events, keys, lib, draw=()):
+    """After a proposal or a decision: the stills of the moments to draw are asked; once no moment waits for the operator, the clips of the approved ones."""
+    jobs = jobs_of(conn, run)
+    queue(conn, store, run, requests(run, session, list(draw), 'still', page, events, keys), jobs)
+    if session.get('proposed') and not any(r['state'] == 'proposed' for r in session.get('rows') or []):
+        queue(conn, store, run, requests(run, session, clips_due(session), 'clip', page), jobs)
+    return report(conn, store, run, session, film, page, lib)
+
+
+def first_line(store, run):
+    """What `vw next` says while the step is open and the assembly is next. None once settled, and for a client without a mascot."""
+    points = open_points(session_of(store, run), M.library(store, run.get('client_id')))
+    return f"First the mascot, after the text overlays and before the editor's package: {'; '.join(points)}. Start with `vw mascot start`." if points else None
+
+
+# ---------- the film and the editor's package: a mascot clip travels as a text overlay does, under the text ----------
+
+def package_rows(session):
+    """The approved moments with their clips, as the package carries them: the file under Media/Mascot/, the film frames, and a track each (a moment that
+    begins while another still shows goes on the next track)."""
+    rows, ends = [], []
+    for r in sorted((r for r in session.get('rows') or [] if r['state'] == 'approved' and r.get('clip')), key=lambda r: (r['row']['start_frame'], r['id'])):
+        row, clip = r['row'], r['clip']
+        track = next((i for i, end in enumerate(ends) if end <= row['start_frame']), len(ends))
+        ends[track:track + 1] = [row['end_frame']]
+        rows.append({'id': r['id'], 'file': f"Media/Mascot/{r['id']}.mov", 'key': clip['key'], 'sha256': clip.get('sha256'), 'bytes': clip.get('bytes'), 'frames': row['end_frame'] - row['start_frame'],
+                     'record_in_frame': row['start_frame'], 'record_out_frame': row['end_frame'], 'track': track + 1, 'track_name': f'Mascot {track + 1}', 'kind': 'mascot',
+                     'text': row['clip'], 'card': '', 'motion': '', 'place': f"{row['place']}, {row['height']:g} of the frame high"})
+    return rows
+
+
+def with_overlays(mascot_rows, overlay_rows):
+    """The mascot clips and the text overlays as one list for the timeline and the package: the mascot on the lower tracks, the text above it."""
+    under = max([m['track'] for m in mascot_rows] or [0])
+    return mascot_rows + [{**o, 'track': o['track'] + under, 'track_name': f"Overlays {o['track']}"} for o in overlay_rows]
+
+
+def package_digest(session):
+    """What the package and the proof film compare; '' when the film has no mascot."""
+    rows = package_rows(session)
+    return S2.digest([{k: r[k] for k in ('id', 'sha256', 'record_in_frame', 'record_out_frame')} for r in rows]) if rows else ''
+
+
+def film_rows(session):
+    """The mascot clips as the proof film lays them, before the text overlays (so the text lies on top)."""
+    return [{'id': r['id'], 'key': r['key'], 'record_in_frame': r['record_in_frame'], 'frames': r['frames']} for r in package_rows(session)]

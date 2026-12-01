@@ -420,7 +420,7 @@ def overlays_csv(rows, fps):
     w.writerow(['overlay', 'file', 'kind', 'text', 'in_tc', 'out_tc', 'in_s', 'out_s', 'track', 'card', 'motion', 'place'])
     for r in rows:
         w.writerow([r['id'], r['file'], r['kind'], r['text'], tc(r['record_in_frame'], fps), tc(r['record_out_frame'], fps), f"{r['record_in_frame'] / float(fps):g}",
-                    f"{r['record_out_frame'] / float(fps):g}", f"Overlays {r['track']}", r['card'], r['motion'], r['place']])
+                    f"{r['record_out_frame'] / float(fps):g}", r.get('track_name') or f"Overlays {r['track']}", r['card'], r['motion'], r['place']])
     return out.getvalue()
 
 
