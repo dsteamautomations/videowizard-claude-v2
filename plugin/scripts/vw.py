@@ -698,6 +698,8 @@ def next_line(nxt):
         line += ' · ' + ', '.join(bits)
         if page.get('do_next'):   # design/194 (the re-review): the one next thing inside the voice stage, as the server says it
             line += '. ' + page['do_next']
+    if nxt.get('stage') == 'language' and nxt.get('do_first'):   # SK, 1 Dec 2026: a language run; the one next thing inside its first stage, as the server says it
+        line += ' ' + nxt['do_first']
     s3 = nxt.get('stage3')
     if s3 and s3.get('do_next'):   # handover (11 Nov 2026): what is left in the assembly or delivery stage, as the server says it
         hand = s3.get('handover')
@@ -776,6 +778,22 @@ def cmd_start(a):
     nxt = call('GET', f"/api/runs/{run['id']}/next")
     emit({**run, 'workspace': str(workspace(run['code'])), 'script_file': copied, 'next': nxt}, 0,
          f"Started {run['code']} for {run.get('client')} in {m['code']}/; images: {run.get('image_provider') or a.images}; drawn shots: {run.get('drawn_route') or 'svg'}" + (f"; {copied} copied into in/" if copied else '') + f"; {directory_line(run.get('client_card'))}. " + next_line(nxt))
+
+
+def cmd_convert(a):
+    """SK, 1 Dec 2026: "convert an existing film to another language". A new run of its own, linked to the source film (VW-n), also a closed one;
+    the source is only read. Then `vw language status` in the new run. `--again`: the operator's yes to a second version in a language the film has."""
+    preflight(a.need_gb)
+    run = write('/api/runs/convert', {'source': a.source, 'language': a.language, **({'again': True} if a.again else {})})
+    if workspace(run['code']).exists():
+        emit({'action': 'refused', 'message': 'Folder runs/{} already exists on this machine.'.format(run['code'])}, 2)
+    write('/api/runs/{}/claim'.format(run['id']), {'machine': machine_id()})
+    m = make_workspace(run)
+    link = (run.get('film') or {}).get('language_of') or {}
+    nxt = call('GET', '/api/runs/{}/next'.format(run['id']))
+    emit({**run, 'workspace': str(workspace(run['code'])), 'next': nxt}, 0,
+         'Started {} in {}/: the {} version of {}. The picture, the timing and the on-screen text are that film\'s; it is only read. {}'
+         .format(run['code'], m['code'], link.get('name') or a.language, link.get('code') or a.source, next_line(nxt)))
 
 
 MOTION_SKIP = ('.hyperframes', 'node_modules', 'snapshots', 'refs')   # design/130: never in the upload
@@ -3861,6 +3879,19 @@ def download_words(manifest, skip, studio, code):
     return how, copies
 
 
+def from_source_film(m, f, folder):
+    """SK, 1 Dec 2026 (a language run): a file of the source film that this computer already holds in the source's own edit folder, with the same
+    size and fingerprint, is copied from there, so the download then finds it here and fetches nothing. Anything else is left to the download."""
+    src = workspace(f['source_film']) / 'edit' / f['name'] if f.get('source_film') and f.get('sha256') else None
+    dest = workspace(m['code']) / folder / f['name']
+    try:
+        if src and not dest.exists() and src.is_file() and (not f.get('bytes') or src.stat().st_size == f['bytes']) and _sha256_of(src) == f['sha256']:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dest)
+    except OSError:
+        pass   # the copy is a saving, never a need: the download fetches the file
+
+
 def download_bundle(m, manifest, into=None, roles=('original', 'normalised', 'narration')):
     """design/47 12.4: three at a time, one line per finished file; a failure stops before dispatch. design/107 Step C: `into` a folder (runs/VW-n/edit/),
     every file of the manifest when `roles` is None."""
@@ -3871,6 +3902,7 @@ def download_bundle(m, manifest, into=None, roles=('original', 'normalised', 'na
 
     def one(f):
         try:
+            from_source_film(m, f, folder)
             p = _download(m, f['key'], folder + '/' + f['name'], expect=f)   # design/108 D2, D4: skipped when already here, verified when not
         except SystemExit:
             raise RuntimeError(f['name'])
@@ -4182,21 +4214,19 @@ def _named(rows, key, limit=12):
 
 
 def cmd_language(a):
-    """Language versions (30 Nov 2026; the film, 1 Dec 2026): a finished film is given a language. `vw language status` says where each language stands
-    and brings a spoken sample to play and the language film to watch. `start --language <name> --text same|language [--voice own|<voice id>]
-    [--sample <text file>]` starts it (the on-screen text as in the base film, or in the language), then sends the sample (paid, a few lines).
-    `list --language` saves the list to translate; `words --language --file <json> [--quote]` sends a translation, or the operator's own wording of
-    lines; `approve --language --quote` records the operator's yes: to the words, and later to the language film. `make --language` speaks the
-    narration (paid), then makes the language film; `accept --language --quote` records the operator's word on sentences that start late;
-    `download --language` saves the language's files beside the editor's package."""
+    """The language stage of a language run (30 Nov 2026; a run of its own, made by `vw convert`, since 1 Dec 2026). The run has one language, so
+    `--language` may be left out. `vw language status` says where it stands and brings the spoken sample to play and the language film to watch.
+    `start --text same [--voice own|<voice id>] [--sample <text file>]` starts it, then sends the sample (paid, a few lines). `list` saves the list
+    to translate; `words --file <json> [--quote]` sends a translation, or the operator's own wording of lines; `approve --quote` records the
+    operator's yes: to the words, and later to the language film, which records the stage. `make` speaks the narration (paid), then makes the
+    language film; `accept --quote` records the operator's word on sentences that start late. Then the editor's flow: `vw delivery bundle`."""
     m = active()
     base = '/api/runs/{}/languages'.format(m['run_id'])
     if a.what == 'status':
         out = call('GET', base, wait=120)
         if not out['languages']:
-            emit(out, 0, "No language is started on this film. Ask the operator three things first: which language; whether the on-screen text (overlays, labels, the corner note) stays as in "
-                         "the base film, with only the narration in the language, or is made in the language too (the next release); and which voice speaks it: the film's own voice ({}) is "
-                         'offered first. Then `vw language start --language <name> --text same --voice own` (another voice: `--voice <voice id>`).'.format(out.get('own_voice') or 'its narration voice'))
+            emit(out, 0, "The language is not started yet. Ask the operator which voice speaks it: the source film's own voice ({}) is offered first. Then "
+                         '`vw language start --text same --voice own` (another voice: `--voice <voice id>`). The on-screen text stays as in the source film.'.format(out.get('own_voice') or 'its narration voice'))
         shown = []
         for lang in out['languages']:
             s = lang.get('sample') or {}
@@ -4212,9 +4242,10 @@ def cmd_language(a):
         emit({**out, 'show_files': shown + films}, 0, ' | '.join('{}: {}'.format(lang['language'], lang['next']) for lang in out['languages'])
              + (' Play each sample for the operator: it is the chosen voice speaking that language. Files: {}.'.format('; '.join(shown)) if shown else '')
              + (' The film to watch and listen to: {}.'.format('; '.join(films)) if films else ''))
-    said = (a.language or '').strip()
-    if not said:
-        emit({'action': 'refused', 'message': 'Name the language: `vw language {} --language <name>`.'.format(a.what)}, 2)
+    said = (a.language or '').strip() or (((call('GET', '/api/runs/{}'.format(m['run_id'])).get('film') or {}).get('language_of') or {}).get('language') or '')
+    if not said:   # not a language run: the server says where a language version is made now
+        call('GET', base, wait=120)
+        emit({'action': 'refused', 'message': 'This run is not a language version. `vw convert --source <VW-n> --language <name>` makes one.'}, 2)
     if a.what == 'start':
         body = {'language': said, **({'voice': a.voice} if a.voice else {}), **({'text': a.text} if a.text else {})}
         if a.sample:
@@ -4270,12 +4301,6 @@ def cmd_language(a):
     if a.what == 'make':
         out = write(base + '/make', {'language': said}, wait=120)
         emit(out, 0, out['next'])
-    if a.what == 'download':
-        manifest, ws = call('GET', '{}/{}/package'.format(base, urllib.parse.quote(said)), wait=120), workspace(m['code'])
-        saved = [_download(m, f['key'], 'edit/' + f['name'], f) for f in manifest['files']]
-        folder = str(Path(saved[0]).parent)
-        emit({'language': manifest['language'], 'files': saved, 'folder': folder}, 0, 'The {} files for the editor are in {}: the film, the narration laid on the film, the subtitles, the timing '
-             'and a note saying what each replaces. The base film\'s package is unchanged.'.format(manifest['language'], folder))
     if not (a.quote or '').strip():
         emit({'action': 'refused', 'message': "Ask the operator, then pass their own words with --quote."}, 2)
     out = write(base + ('/accept' if a.what == 'accept' else '/approve'), {'language': said, 'quote': a.quote})
@@ -4547,6 +4572,9 @@ def build_parser():
     s = sub.add_parser('connect'); s.add_argument('--timeout', type=float, default=600); s.add_argument('--poll', type=float, default=2); s.set_defaults(fn=cmd_connect)
     sub.add_parser('whoami').set_defaults(fn=cmd_whoami)
     sub.add_parser('last', help='the first command of a new video: checks the sign-in and answers the last run (design/192)').set_defaults(fn=cmd_last)
+    s = sub.add_parser('convert', help='convert an existing film to another language (1 Dec 2026): a new run linked to the source film')
+    s.add_argument('--source', required=True, help='the code of the film to convert (VW-n)'); s.add_argument('--language', required=True)
+    s.add_argument('--again', action='store_true', help="the operator's yes to a second version in a language the film already has"); s.add_argument('--need-gb', type=float, default=20.0); s.set_defaults(fn=cmd_convert)
     s = sub.add_parser('start')
     s.add_argument('--client', required=True); s.add_argument('--version'); s.add_argument('--script', help='the script file to copy into in/ (design/34 1.6)')
     s.add_argument('--images', choices=['openai', 'gemini'], help='the image model of this run, asked of the operator, never changed later')
@@ -4667,7 +4695,7 @@ def build_parser():
     s = sub.add_parser('mascot', help='the mascot (1 Dec 2026): a client\'s character at chosen moments, after the text overlays'); s.add_argument('what', choices=['start', 'library', 'add', 'clip', 'list', 'show', 'new', 'approve', 'remove', 'change']); s.add_argument('item', nargs='?'); s.add_argument('--file')
     s.add_argument('--pose'); s.add_argument('--approve-pose', dest='approve_pose', action='store_true'); s.add_argument('--video')
     s.add_argument('--answer', choices=['yes', 'none']); s.add_argument('--name'); s.add_argument('--lock'); s.add_argument('--pictures'); s.add_argument('--best-for', dest='best_for'); s.add_argument('--quote'); s.set_defaults(fn=cmd_mascot)
-    s = sub.add_parser('language', help='a language version of a finished film (30 Nov 2026): start, the words, the narration, the language film, its files'); s.add_argument('what', choices=['start', 'list', 'words', 'approve', 'status', 'make', 'accept', 'download'])
+    s = sub.add_parser('language', help='the language stage of a language run (made by `vw convert`): start, the words, the narration, the language film'); s.add_argument('what', choices=['start', 'list', 'words', 'approve', 'status', 'make', 'accept'])
     s.add_argument('--language'); s.add_argument('--voice'); s.add_argument('--sample'); s.add_argument('--file'); s.add_argument('--quote'); s.add_argument('--text', help='the on-screen text: same (as in the base film) or language'); s.set_defaults(fn=cmd_language)
     for key, helptext in (('category', "the film's video category, read from the script and confirmed by the operator (design/137)"),
                           ('shape', "the film's shape, then the AI video shape, from the clip count (design/139 R1); with no value: the count and the recommendation"),

@@ -109,7 +109,7 @@ def test_a_conversion_makes_a_new_run_linked_to_its_source_and_writes_nothing_on
     store.put(PLAN_KEY, b'{}')
     before = dict(store.f)
     run = convert(conn, store, code='vw-25', said='ta')
-    assert run['code'] == 'VW-31' and run['procedure_version'] == L.PROCEDURE and run['title'] == 'The brick kiln (Tamil)'
+    assert run['code'] == 'VW-31' and run['procedure_version'] == L.PROCEDURE and run['title'] == 'The brick kiln (Tamil version of VW-25)'
     assert run['film'] == {'language_of': {'run_id': 'run-1', 'code': 'VW-25', 'language': 'ta', 'name': 'Tamil'}} and L.source_of(run)['code'] == 'VW-25'
     assert (run['client'], run['client_id'], run['image_provider'], run['drawn_route'], run['owner_id']) == ('Acme', 'c1', 'gemini', 'motion', USER['id'])
     assert conn.locks == ['run:run-1'] and store.f == before   # two operators at once wait on the source; nothing is copied at the start
@@ -149,7 +149,7 @@ def test_a_language_the_application_cannot_make_is_refused_before_anything_is_re
 def test_the_same_language_twice_names_the_open_run_and_asks_before_a_second_after_a_close():
     e = refused(conn=Runs(made=[{'code': 'VW-31', 'status': 'open', 'language': 'ta'}]))
     assert e.code == 'LANGUAGE_RUN_EXISTS' and 'VW-31' in e.message and e.extra['run'] == 'VW-31'
-    assert convert(Runs(made=[{'code': 'VW-31', 'status': 'open', 'language': 'ta'}]), said='Hindi')['title'] == 'The brick kiln (Hindi)'   # another language is another run
+    assert convert(Runs(made=[{'code': 'VW-31', 'status': 'open', 'language': 'ta'}]), said='Hindi')['title'] == 'The brick kiln (Hindi version of VW-25)'   # another language is another run
     e = refused(conn=Runs(made=[{'code': 'VW-31', 'status': 'closed', 'language': 'ta'}]))
     assert e.code == 'LANGUAGE_AGAIN' and 'VW-31' in e.message and '--again' in e.message
     assert convert(Runs(made=[{'code': 'VW-31', 'status': 'closed', 'language': 'ta'}]), again=True)['code'] == 'VW-31'
@@ -288,7 +288,7 @@ def test_the_routes_work_on_the_language_run_and_read_the_film_from_the_source(w
     conn = Conn()
     asked = []
     monkeypatch.setattr(core, 'load_run', lambda c, user, run_id, lock=False, stage=None: lang)
-    monkeypatch.setattr(core, 'current_outputs', lambda c, run_id: asked.append(run_id) or w['outputs'])
+    monkeypatch.setattr(core, 'current_outputs', lambda c, run_id: asked.append(run_id) or (w['outputs'] if run_id == w['run']['id'] else []))
     monkeypatch.setattr(core, 'with_receipt', lambda c, user, body, fn: fn())
     monkeypatch.setattr(main, 'storage', lambda: store)
     monkeypatch.setattr(main.elevenlabs, 'ElevenLabs', Provider)
@@ -297,7 +297,7 @@ def test_the_routes_work_on_the_language_run_and_read_the_film_from_the_source(w
     rid, body = uuid.uuid4(), lambda r: json.loads(r.body)
     new = lambda cls, **kw: cls(request_id=uuid.uuid4(), **kw)
     out = body(main.languages_start(rid, new(main.LanguageStart, voice='own', text='same'), USER, conn))   # the language is the run's own: not named
-    assert out['language'] == 'Tamil' and out['state'] == 'sample' and set(asked) == {w['run']['id']}
+    assert out['language'] == 'Tamil' and out['state'] == 'sample' and set(asked) == {w['run']['id'], 'run-2'}   # the film from the source; the language run asked only for its own record
     assert store.exists('run-2/languages/session.json') and {k: v for k, v in store.f.items() if not k.startswith('run-2/')} == source_files
     with pytest.raises(Problem) as e:
         main.languages_start(rid, new(main.LanguageStart, language='Hindi', voice='own', text='same'), USER, conn)
@@ -438,3 +438,42 @@ def test_the_final_sign_off_and_the_close_of_a_language_run_leave_the_source_who
     D.retention(Deleting(), store, lang, done)
     assert {k for k in store.f if k.startswith('run-1/')} == theirs   # closing the language run removes nothing of the source
     assert store.exists('run-2/languages/ta/Subtitles.srt') and store.exists('run-2/stage3/delivery/manifest.json') and not store.exists('run-2/stage3/delivery/x.tmp')
+
+
+# ---------- the self-review (1 Dec 2026) ----------
+
+def test_a_write_after_the_language_step_is_recorded_is_refused_with_the_way_to_reopen_it(monkeypatch):
+    import uuid
+    from app import core, main
+    monkeypatch.setattr(main, '_language_film', lambda conn, user, run_id: (L, LANG_RUN, Store(), {'languages': {}}, [], {'link': LINK}))
+    monkeypatch.setattr(core, 'current_outputs', lambda c, run_id: [{'stage': 'language', 'unit': None}])
+    monkeypatch.setattr(core, 'with_receipt', lambda c, user, body, fn: fn())
+    with pytest.raises(Problem) as e:
+        main.languages_words(uuid.uuid4(), main.LanguageWords(request_id=uuid.uuid4(), lines={'S001': 'x'}), USER, None)
+    assert e.value.code == 'NOT_ALLOWED' and 'recorded' in e.value.message and 'vw revise --stage language' in e.value.message
+
+
+def test_next_on_a_language_run_never_fails_on_a_fault_of_the_storage(monkeypatch):
+    from app import core, storage
+    monkeypatch.setattr(storage, 'storage', lambda: Store())
+    for name, value in (('current_outputs', []), ('attempts_for', {}), ('open_defect_rows', [])):
+        monkeypatch.setattr(core, name, lambda conn, rid, value=value: value)
+    monkeypatch.setattr(core, 'stage_table', lambda v: [])
+    monkeypatch.setattr(core, 'compute_next', lambda *a: {'stage': 'language'})
+
+    def broken(conn, store, run):
+        raise OSError('storage is away')
+    monkeypatch.setattr(L, 'standing', broken)
+    assert core.next_for(None, LANG_RUN)['stage'] == 'language' and core.next_for(None, LANG_RUN).get('do_first') is None
+
+
+def test_the_language_procedure_is_only_for_a_language_run(monkeypatch):
+    from app import core
+    monkeypatch.setattr(core, 'stage_table', lambda v: [{'name': 'x'}])
+    for run, version in ((SOURCE, L.PROCEDURE), (LANG_RUN, '3')):
+        with pytest.raises(Problem) as e:
+            core.adopt(None, USER, run, version)
+        assert e.value.code == 'NOT_ALLOWED' and 'language' in e.value.message
+    with pytest.raises(Problem) as e:
+        core.create_run(None, USER, 'T', 'Acme', L.PROCEDURE, 'gemini')
+    assert e.value.code == 'NOT_ALLOWED' and 'vw convert' in e.value.message
