@@ -655,10 +655,25 @@ def final(conn, store, user, run, outputs, quote):
 KEEP_STAGES = ('delivery', 'voice', 'visuals')
 
 
+def conversion_keys(store, run, outputs):
+    """The few working records a closed film keeps so that it can be converted to another language (SK, 1 Dec 2026): the first-cut record and its
+    package, the assembly record, the render plan of the recorded film, the visuals record and the overlays record."""
+    rid = run['id']
+    keep = {f'{rid}/stage2/session.json', f'{rid}/stage3/session.json', f'{rid}/visuals/session.json', f'{rid}/visuals/overlays/session.json'}
+    asm = next((o for o in outputs if o['stage'] == 'assembly' and o.get('unit') is None), None)
+    if asm:
+        keep.add(f"{rid}/stage3/render-assembly-v{(asm.get('summary') or {}).get('version')}.json")
+    try:
+        keep.add(S2.session_of(store, run)['package']['key'])
+    except (Problem, KeyError, TypeError):
+        pass   # a film with no first-cut package: nothing more to keep
+    return keep
+
+
 def retention(conn, store, run, outputs):
     """Plan §1 decision 4: keep the final film and package, approved narration, approved images and takes, and every stage-output record (JSON);
     delete everything else under the run (originals, review/master/assembly films, sessions, frames, normalised copies, inspections)."""
-    keep = set()
+    keep = conversion_keys(store, run, outputs)
     for o in outputs:
         for f in o['files']:
             if o['stage'] in KEEP_STAGES or str(f.get('name', '')).endswith('.json'):
