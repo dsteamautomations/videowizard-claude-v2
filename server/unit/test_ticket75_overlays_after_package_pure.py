@@ -30,7 +30,7 @@ def test_overlays_approved_after_the_package_the_package_is_made_again(film, ove
     to_rendered(store, conn)
     overlays['rows'] = [{'id': 'O01'}]
     p = report(store, conn)
-    assert p['package']['state'] == 'stale' and 'text overlays changed' in p['do_next'] and '`vw delivery bundle`' in p['do_next'] and p['handover'] is None
+    assert p['package']['state'] == 'stale' and 'text overlays or the mascot changed' in p['do_next'] and '`vw delivery bundle`' in p['do_next'] and p['handover'] is None
     out = D.bundle(conn, store, USER, RUN, OUTPUTS)
     assert not out.get('current') and session(store)['bundle']['inputs']['overlays']
 
@@ -46,7 +46,7 @@ def test_then_the_proof_film_made_before_the_overlays_is_not_offered_and_is_rend
     for call in (lambda: A.review(conn, store, USER, RUN, 'accepted', '', [], 'I watched and listened; yes'), lambda: A.record(conn, store, USER, RUN, 'I watched and listened; yes')):
         with pytest.raises(Problem) as exc:   # the film without the overlays cannot be approved
             call()
-        assert 'text overlays changed' in exc.value.message
+        assert 'text overlays or the mascot changed' in exc.value.message
     assert session(store)['reviews'] == []
     out = A.render(conn, store, USER, RUN)
     assert not out.get('ready') and len(conn.jobs) == 2
@@ -94,7 +94,7 @@ def test_the_repeated_prepare_and_build_name_the_stale_package_or_film(film, ove
     overlays['rows'] = [{'id': 'O01'}]
     with pytest.raises(Problem) as exc:
         A.prepare(conn, store, USER, RUN, OUTPUTS)   # the gate, as before
-    assert 'text overlays changed' in exc.value.message
+    assert 'text overlays or the mascot changed' in exc.value.message
     D.bundle(conn, store, USER, RUN, OUTPUTS)
     assert '`vw assembly render`' in A.prepare(conn, store, USER, RUN, OUTPUTS)['next']
     assert '`vw assembly render`' in A.build(conn, store, USER, RUN, OUTPUTS)['next']

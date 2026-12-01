@@ -201,10 +201,20 @@ def last(g):
     return r[-1] if r else None
 
 
+def _answered_by_a_take(g, c):
+    """VW-26 (1 Dec 2026; VW-25 defect 69): a "none" correction is over once the shot has a take shot after it (a new still and a new take). Until
+    then it held the shot in the chat for ever. Both times are `guide.now()` ISO strings, so string order is time order."""
+    since = str(c.get('at_route') or c.get('at') or '')
+    return any(str(t.get('at') or '') > since for t in (g or {}).get('takes') or [])
+
+
 def pending(g):
-    """The correction that waits for its route: asked and not routed, or answered "none" (the operator's answer may give it a route)."""
+    """The correction that waits for its route: asked and not routed, or answered "none" (the operator's answer may give it a route), unless a newer
+    take of the shot has answered it."""
     c = last(g)
-    return c if c and c.get('route') in (None, 'none') else None
+    if not c or c.get('route') not in (None, 'none'):
+        return None
+    return None if c.get('route') == 'none' and _answered_by_a_take(g, c) else c
 
 
 def _status(c, take_rows):
@@ -224,7 +234,7 @@ def state(g, take_rows):
     if not c.get('route'):
         return 'redo'
     if c['route'] == 'none':
-        return 'chat'
+        return None if _answered_by_a_take(g, c) else 'chat'
     if c.get('then') and _status(c, take_rows) not in ('failed', 'cancelled', 'rejected'):
         return 'redo'
     return None

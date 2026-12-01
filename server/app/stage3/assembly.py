@@ -101,7 +101,7 @@ def package_first(session, outputs, overlays=''):
     if was == now:
         return
     if was and {k: v for k, v in was.items() if k != 'overlays'} == {k: v for k, v in now.items() if k != 'overlays'}:
-        raise Problem(409, 'NOT_ALLOWED', "The text overlays changed after the editor's package; run `vw delivery bundle` again, then the assembly.")
+        raise Problem(409, 'NOT_ALLOWED', "The text overlays or the mascot changed after the editor's package; run `vw delivery bundle` again, then the assembly.")
     if not was:
         raise Problem(409, 'NOT_ALLOWED', "The editor's package was made before this release; run `vw delivery bundle` again, then the assembly.")
     if was.get('master_digest') != now['master_digest']:
@@ -174,7 +174,7 @@ def progress(session, outputs, overlays=('', '')):
     elif film['state'] == 'failed':
         do = f"the render failed ({r.get('error') or 'see the render record'}): `vw assembly render` again"
     elif of_film and not of_build:
-        do = f"the text overlays changed after the proof film (version {entry['version']}) was rendered: `vw assembly render` makes it again with them, then the operator watches and listens"
+        do = f"the text overlays or the mascot changed after the proof film (version {entry['version']}) was rendered: `vw assembly render` makes it again with them, then the operator watches and listens"
     elif film['state'] != 'ready':
         do = f"version {entry['version']} is built from the settled fills: `vw assembly render`"
     elif seen and last['decision'] == 'accepted':
@@ -540,7 +540,7 @@ def _with_overlays(store, run, film):
     """Ticket 75: a proof film rendered before the text overlays were approved or changed is not the film to review or record."""
     settled(store, run)
     if (film.get('overlays') or '') != overlay_marks(store, run)[1]:
-        raise Problem(409, 'NOT_ALLOWED', 'The text overlays changed after this proof film was rendered: `vw assembly render` makes it again with them, then the operator watches and listens.')
+        raise Problem(409, 'NOT_ALLOWED', 'The text overlays or the mascot changed after this proof film was rendered: `vw assembly render` makes it again with them, then the operator watches and listens.')
 
 
 def review(conn, store, user, run, decision, notes, frame_notes, quote):

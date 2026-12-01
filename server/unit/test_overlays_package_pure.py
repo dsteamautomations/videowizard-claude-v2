@@ -103,7 +103,7 @@ def test_a_package_made_before_an_overlay_changed_is_out_of_date():
     assert A.package_first(bundle, OUTPUTS, 'd1') is None
     with pytest.raises(Problem) as e:
         A.package_first(bundle, OUTPUTS, 'd2')
-    assert 'text overlays changed' in e.value.message and '`vw delivery bundle`' in e.value.message
+    assert 'text overlays or the mascot changed' in e.value.message and '`vw delivery bundle`' in e.value.message
 
 
 def test_a_film_without_overlays_compares_as_before():

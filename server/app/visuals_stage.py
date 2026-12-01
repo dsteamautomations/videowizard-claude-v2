@@ -6623,7 +6623,7 @@ def take_jobs(conn, run, shot_id=None):
 def review_take(conn, store, user, run, outputs, job_id, decision, notes, timing_notes, quote):
     session = session_of(store, run, outputs)
     quote = said(quote, 'Rejected' if decision == 'rejected' else 'Accepted', user)   # design/99 C3: a take's reason is optional
-    job = conn.execute("select * from vw2_jobs where id=%s and run_id=%s and provider in ('video', 'drawn')", (job_id, run['id'])).fetchone()   # design/113 E3: a drawing is reviewed like a take
+    job = conn.execute("select * from vw2_jobs where id=%s and run_id=%s and provider in ('video', 'drawn') and request->>'mascot' is null", (job_id, run['id'])).fetchone()   # design/113 E3: a drawing is reviewed like a take
     need(job and job['status'] == 'ready', 'Review a ready take.')
     need_free(conn, store, run, [job['unit']])   # the critic's point 1 on release 3: an open defect on this shot, or on the drawing it continues from, holds it on every path
     ev = job['result']['evidence']
@@ -6662,7 +6662,7 @@ def select_by_tool(conn, store, user, run, outputs, job_id, quote, notes='', tim
     on, as `select_take` writes it. (`select_take` itself still refuses a held item with no note: every front end gives it one.)"""
     if not str(notes or '').strip():
         session = session_of(store, run, outputs)
-        job = conn.execute("select * from vw2_jobs where id=%s and run_id=%s and provider in ('video', 'drawn')", (job_id, run['id'])).fetchone()
+        job = conn.execute("select * from vw2_jobs where id=%s and run_id=%s and provider in ('video', 'drawn') and request->>'mascot' is null", (job_id, run['id'])).fetchone()
         if job and job['status'] == 'ready' and take_held(store, run, outputs, session, job):
             from . import pictures
             notes = pictures.W['against_note']
@@ -6676,7 +6676,7 @@ def select_take(conn, store, user, run, outputs, job_id, quote, notes='', timing
          'Your words say reject: select places the take in the film. To reject a take, run `vw visuals review --job J --decision rejected --notes "…"`.')
     session = session_of(store, run, outputs)
     quote = said(quote, 'Selected', user)   # design/99 C2
-    job = conn.execute("select * from vw2_jobs where id=%s and run_id=%s and provider in ('video', 'drawn')", (job_id, run['id'])).fetchone()   # design/113 E3: a drawing is reviewed like a take
+    job = conn.execute("select * from vw2_jobs where id=%s and run_id=%s and provider in ('video', 'drawn') and request->>'mascot' is null", (job_id, run['id'])).fetchone()   # design/113 E3: a drawing is reviewed like a take
     need(job and job['status'] == 'ready', 'Select a ready take.')
     need_free(conn, store, run, [job['unit']])   # the critic's point 1 on release 3: an open defect on this shot, or on the drawing it continues from, holds it on every path
     _no_question(session, job['unit'])   # design/110 rule 0

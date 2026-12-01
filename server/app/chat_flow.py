@@ -2255,16 +2255,20 @@ def _candidates(ctx):
     return [], '', note
 
 
+MASCOT_MAKING = {'video': "the mascot's new clip is being made", 'mascot': "the mascot's end-pose picture is being made", 'motion': "the mascot's picture and film clip are being made"}
+
+
 def working(conn, run):
     """One line per shot or thing something is being made for, in plain words: what the operator is waiting on."""
-    rows = conn.execute("select unit, provider, status from vw2_jobs where run_id=%s and stage='visuals' and status in ('queued','running','storage_pending') order by created_at", (run['id'],)).fetchall()
+    rows = conn.execute("select unit, provider, status, (request->>'mascot' = 'true' or request->>'kind' like 'mascot-%%') as mascot from vw2_jobs where run_id=%s and stage='visuals' and status in ('queued','running','storage_pending') order by created_at", (run['id'],)).fetchall()
     seen, out = set(), []
     for r in rows:
         key = (r['unit'], r['provider'])
         if key in seen:
             continue
         seen.add(key)
-        out.append(f"{r['unit'] or 'the film'}: {MAKING.get(r['provider'], 'a picture is being made')}" + (' (waiting its turn)' if r['status'] == 'queued' else ''))
+        made = MASCOT_MAKING.get(r['provider']) if r.get('mascot') or r['provider'] == 'mascot' else None   # Set 3: a mascot's job was called a take, or a drawing being checked
+        out.append(f"{r['unit'] or 'the film'}: {made or MAKING.get(r['provider'], 'a picture is being made')}" + (' (waiting its turn)' if r['status'] == 'queued' else ''))
     return out
 
 

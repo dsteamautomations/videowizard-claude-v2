@@ -34,7 +34,10 @@ def library(store, client_id):
     if not client_id or not store.exists(k):
         return None
     try:
-        return S2.load_json(store, k)
+        lib = S2.load_json(store, k)
+        if not isinstance(lib, dict) or not isinstance(lib.get('clips'), list):   # Set 3: a file of the wrong shape gave a raw error
+            raise ValueError('wrong shape')
+        return lib
     except ValueError as e:
         raise Problem(500, 'MASCOT_LIBRARY_DAMAGED', f'The mascot list file {k} cannot be read ({e.__class__.__name__}). Its clips are still stored beside it; the builder rebuilds the list.')
 

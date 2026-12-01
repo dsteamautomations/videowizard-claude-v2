@@ -339,7 +339,7 @@ def _digest(row, page):
     return S2.digest({'row': {k: row[k] for k in ('start_frame', 'end_frame', 'place', 'height', 'clip')}, 'page': _page(page)})
 
 
-def requests(run, session, ids, what, page, events=(), keys=None):
+def requests(run, session, ids, what, page, events=(), keys=None, overlays=()):
     """One request per moment for the worker: its still picture (the mascot on the shot's own frame) or its transparent clip. A moment whose clip is still
     to be made (a new clip) has neither until that clip is in the library."""
     from . import overlay_stage as OS
@@ -352,7 +352,9 @@ def requests(run, session, ids, what, page, events=(), keys=None):
         q = {'kind': f'mascot-{what}', 'moment': r['id'], 'client_id': run['client_id'], 'clip': row['clip'], 'place': row['place'], 'height': row['height'],
              'frames': row['end_frame'] - row['start_frame'], 'page': _page(page), 'digest': d, 'out_key': key(run, f"{r['id']}-{d[:12]}.{'jpg' if what == 'still' else 'mov'}")}
         if what == 'still':
-            q['base'] = OS.base_of(events, keys or {}, (row['start_frame'] + row['end_frame']) // 2)
+            text = next((o for o in overlays if o.get('still') and o['place'] == row['place'] and o['start_frame'] < row['end_frame'] and row['start_frame'] < o['end_frame']), None)
+            # Set 3 (B13): a text overlay at the same corner and time is drawn too: its own picture (the shot's frame with the text on it) is the ground
+            q['base'] = {'key': text['still'], 'picture': True, 'at_s': 0} if text else OS.base_of(events, keys or {}, (row['start_frame'] + row['end_frame']) // 2)
         out.append(q)
     return out
 
@@ -416,6 +418,24 @@ def waiting(session, page, jobs):
             and any(j['status'] in ('queued', 'running', 'storage_pending') for kind in ('mascot-still', 'mascot-clip') for j in _jobs_of(r, page, jobs, kind))]
 
 
+TRIES = 3   # Set 3: a request that keeps failing is made at most this many times for a moment as it is written (until then: once more at every showing)
+
+
+def failed_words(session, page, jobs):
+    """Each moment's failure in words; after the last try, what the operator can do."""
+    out = {}
+    for r in session.get('rows') or []:
+        if r.get('failed'):
+            tries = max(sum(j['status'] == 'failed' for j in _jobs_of(r, page, jobs, kind)) for kind in ('mascot-still', 'mascot-clip'))
+            out[r['id']] = r['failed'] + (f' (tried {TRIES} times: change or remove the moment, or file a defect)' if tries >= TRIES else '')
+    return out
+
+
+def stills_due(session):
+    """Set 3 (B13): a moment that waits for the operator and has no picture (its picture failed, or was never made) is drawn again."""
+    return [r['id'] for r in session.get('rows') or [] if r['state'] == 'proposed' and not r.get('still')]
+
+
 def jobs_of(conn, run):
     return conn.execute("select id, status, request, result, error from vw2_jobs where run_id=%s and provider='motion' and request->>'kind' like 'mascot-%%' order by created_at",
                         (run['id'],)).fetchall()
@@ -426,7 +446,8 @@ def queue(conn, store, run, reqs, jobs):
     from psycopg.types.json import Jsonb
     asked = []
     for q in reqs:
-        if any(j['request'].get('moment') == q['moment'] and j['request'].get('kind') == q['kind'] and j['request'].get('digest') == q['digest'] and j['status'] != 'failed' for j in jobs):
+        same = [j for j in jobs if j['request'].get('moment') == q['moment'] and j['request'].get('kind') == q['kind'] and j['request'].get('digest') == q['digest']]
+        if any(j['status'] != 'failed' for j in same) or len(same) >= TRIES:
             continue
         k = key(run, f"requests/{q['moment']}-{q['kind']}-{q['digest'][:12]}.json")
         S2.save_json(store, k, q)
@@ -442,7 +463,7 @@ def report(conn, store, run, session, film, page, lib):
     if collect(session, page, jobs):
         save_session(store, run, session)
     return {'start': session.get('start'), 'mascot': (lib or {}).get('name'), 'moments': listing(session, film),
-            'failed': {r['id']: r['failed'] for r in session.get('rows') or [] if r.get('failed')}, 'busy': waiting(session, page, jobs), 'open': open_points(session, lib)}
+            'failed': failed_words(session, page, jobs), 'busy': waiting(session, page, jobs), 'open': open_points(session, lib)}
 
 
 def after(conn, store, run, session, film, page, events, keys, lib, draw=(), overlays=()):
@@ -453,7 +474,7 @@ def after(conn, store, run, session, film, page, events, keys, lib, draw=(), ove
         save_session(store, run, session)
     adopted = adopted + moved
     jobs = jobs_of(conn, run)
-    queue(conn, store, run, requests(run, session, list(draw) + adopted, 'still', page, events, keys), jobs)
+    queue(conn, store, run, requests(run, session, list(dict.fromkeys(list(draw) + adopted + stills_due(session))), 'still', page, events, keys, overlays), jobs)
     if session.get('proposed') and not any(r['state'] == 'proposed' for r in session.get('rows') or []):
         queue(conn, store, run, requests(run, session, clips_due(session), 'clip', page), jobs)
     return report(conn, store, run, session, film, page, lib)
@@ -518,7 +539,7 @@ def context(store, run, outputs):
         notes.setdefault(m.get('name') or f'cut {i}', str(m.get('note') or e.get('kind') or ''))
     kinds = shot_kinds(outputs)
     film = {**film, 'cuts': [{**c, 'kind': kinds.get(c['name']) or notes.get(c['name'], '')} for c in film['cuts']]}
-    overlays = [{'id': r['id'], 'kind': r['row']['kind'], 'place': r['row']['place'], 'start_frame': r['row']['start_frame'], 'end_frame': r['row']['end_frame']}
+    overlays = [{'id': r['id'], 'kind': r['row']['kind'], 'place': r['row']['place'], 'start_frame': r['row']['start_frame'], 'end_frame': r['row']['end_frame'], 'still': (r.get('still') or {}).get('key')}
                 for r in o.get('rows') or [] if r['state'] != 'removed']
     return film, page, events, keys, overlays, M.library(store, run.get('client_id'))
 
