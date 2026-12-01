@@ -2,7 +2,7 @@
 Decision 5: a person's sheet is made from words; a footage frame or web picture of a person is never a parent of any picture (a supplied one is).
 Decision 9: an end image is made only from an approved start (the server makes it from end_prompt once the start is approved).
 A4 decision 5: Gemini Omni only (3-10 s); an older Kling/Seedance choice is still read, but no new take is prepared on it.
-A4 decision 2: takes are locked off unless the shot's camera_move names its one move; no guidance asks for handheld movement."""
+A4 decision 2: takes are locked off (until correction 1 of 1 Dec 2026: unless the shot's camera_move names its one move); no guidance asks for handheld movement."""
 import json
 from fractions import Fraction
 
@@ -173,7 +173,7 @@ def test_the_plan_check_refuses_a_video_shot_longer_than_omni_makes():   # integ
 
 def test_the_guidance_never_asks_for_handheld_movement():
     hand = ' '.join(VS.shot_guidance(shot_(), {'before': side('handheld'), 'after': side('tripod')}))
-    assert 'micro-movement' not in hand and 'locked off' in hand and 'camera_move' in hand
+    assert 'micro-movement' not in hand and 'locked off on a tripod.' in hand and 'camera_move' not in hand   # correction 1 (1 Dec 2026): no move is promised; the layout's camera stands still
 
 
 # ---------- A4 fix-now texts ----------

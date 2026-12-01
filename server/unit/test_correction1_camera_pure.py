@@ -60,3 +60,70 @@ def test_a_still_shot_is_not_read_for_camera_words():
 def test_the_take_words_promise_no_camera_move():
     src = inspect.getsource(VS)
     assert 'the take is locked off on a tripod.' in src and "unless the shot's camera_move names its one move" not in src
+
+
+# ---------- part A (SK, 1 Dec 2026: "Refuse it"): a camera move on an AI-video shot is refused at the plan check ----------
+
+# VW-26's plans v1 and v3, every AI-video shot's camera_move as the plan held it (the dump cut each at 88 characters).
+V1 = [('BEAT_01-B1-S1', 'static'), ('BEAT_01-B1-S3', 'slow push in'), ('BEAT_02-B1-S1', 'slow lateral track right'), ('BEAT_02-B1-S2', 'static'), ('BEAT_05-B1-SH1', 'none'),
+      ('BEAT_05-B1-SH2', 'none'), ('BEAT_05-B1-SH3', 'none'), ('BEAT_06-B1-SH1', 'none'), ('BEAT_06-B1-SH2', 'none'), ('BEAT_07-B1-SH1', 'slow dolly forward along the long string line'),
+      ('BEAT_09-B1-S1', 'slow sideways track right, parallel to the wall'), ('BEAT_10-B1-S3', ''),
+      ('B11_S2_KILN', 'None. Only the chimney smoke moves, rising slowly and leaning slightly right with the bre'),
+      ('B11_S4_HAMLET_DAY', 'Slow truck right, about 8 % of frame width over 4.12 s, constant speed, height and angle '), ('B12_S1_HOUSE', ''), ('B12_S2_INSIDE', ''),
+      ('B12_S3_HAMLET_SUNSET', 'Slow straight dolly out over 6.0 s, easing out in the last second; frame widens about 15 ')]
+V3 = [('BEAT_01-B1-S1', 'slow smooth aerial drone push-in, descending from high above towards the lane at constant'),
+      ('BEAT_01-B1-S3', 'slow smooth dolly push in on a slider, even speed, steady, no shake'), ('BEAT_02-B1-S1', 'slow lateral track right'), ('BEAT_02-B1-S2', 'static'),
+      ('BEAT_02-B1-S5', 'slow smooth dolly push in on a slider, about 1 m at even speed, square to the mould; stea'), ('BEAT_05-B1-SH1', 'none'), ('BEAT_05-B1-SH2', 'none'),
+      ('BEAT_05-B1-SH3', 'none'), ('BEAT_06-B1-SH1', 'none'), ('BEAT_06-B1-SH2', 'none'), ('BEAT_07-B1-SH1', 'slow dolly forward along the long string line'),
+      ('BEAT_09-B1-S1', 'slow sideways track right, parallel to the wall'), ('BEAT_10-B1-S3', ''),
+      ('B11_S2_KILN', 'None: the camera is locked off. Only the chimney smoke moves, rising slowly and leaning s'),
+      ('B11_S4_HAMLET_DAY', 'Smooth aerial push: the drone flies slowly forward and gently down toward the hamlet over'),
+      ('B12_S1_HOUSE', 'Smooth, steady push in on a dolly from about 18 m to 11 m over 4.0 s, easing in and out, '),
+      ('B12_S2_INSIDE', 'Smooth, slow push in on a slider from about 4.5 m to 1.5 m over 4.84 s, easing in and out'),
+      ('B12_S3_HAMLET_SUNSET', 'Slight, slow straight push in over 6.0 s, easing out in the last second; frame narrows ab')]
+MOVING = {1: {'BEAT_01-B1-S3', 'BEAT_02-B1-S1', 'BEAT_07-B1-SH1', 'BEAT_09-B1-S1', 'B11_S4_HAMLET_DAY', 'B12_S3_HAMLET_SUNSET'},
+          3: {'BEAT_01-B1-S1', 'BEAT_01-B1-S3', 'BEAT_02-B1-S1', 'BEAT_02-B1-S5', 'BEAT_07-B1-SH1', 'BEAT_09-B1-S1', 'B11_S4_HAMLET_DAY', 'B12_S1_HOUSE', 'B12_S2_INSIDE',
+              'B12_S3_HAMLET_SUNSET'}}
+
+
+def test_vw26s_sixteen_moving_shots_are_refused_and_its_nineteen_others_pass():
+    refused = {v: {sid for sid, cm in rows if VC.video_move_problem(sid, cm)} for v, rows in ((1, V1), (3, V3))}
+    assert refused == MOVING and sum(len(r) for r in refused.values()) == 16
+    assert (len(V1), len(V3)) == (17, 18)   # 35 values: 16 refused, 19 pass (the handover counted 34 and 18; plan v3 has one shot more than v1)
+
+
+def test_the_refusal_names_the_shot_the_move_and_both_ways_out():
+    assert VC.video_move_problem('B11_S4_HAMLET_DAY', 'Smooth aerial push: the drone flies slowly forward') == (
+        "shot B11_S4_HAMLET_DAY is AI video with a camera move ('Smooth aerial push: the drone flies slowly forward'): an AI-video shot's camera stands still, so the move "
+        'would be dropped. Make it a still (visual_type image) whose `motion` makes a gentle move in the edit (push_in, push_out, pan_left, pan_right), or keep it AI video '
+        'with camera_move empty and let the people and things move. Ask the operator which.')
+
+
+@pytest.mark.parametrize('words', ['', '   ', 'none', 'None', 'static', 'still', 'fixed', 'locked off', 'locked-off', 'on a tripod', 'held still', 'no camera move', 'no movement',
+                                   'None: the camera is locked off. Only the chimney smoke moves, rising slowly and leaning slightly right with the breeze.'])
+def test_no_move_passes(words):
+    assert VC.video_move_problem('S1', words) == ''
+
+
+@pytest.mark.parametrize('words', ['Static camera, slow push in', 'fixed, then the camera pans left to the house', 'a pan', 'handheld', 'nonetheless a slow zoom in', 'x' * 200])
+def test_a_move_after_a_no_move_word_and_any_other_words_are_refused(words):
+    assert VC.video_move_problem('S1', words)
+
+
+def test_the_plan_check_refuses_it_on_an_ai_video_shot_only():
+    from test_design112_s1s3s4_pure import check
+    from test_visuals_pure import plan, shot as pshot
+
+    def with_(kind, **over):
+        return plan([{**pshot('V1', 0, 250, kind), **over}, pshot('V2', 250, 500, 'video'), pshot('V3', 500, 750, 'video'), pshot('IM1', 750, 1000, 'image')])
+    check(with_('video', camera_move=''))
+    check(with_('video', camera_move='static'))
+    with pytest.raises(ValueError) as e:
+        check(with_('video', camera_move='slow lateral track right'))
+    assert 'shot V1 is AI video with a camera move' in str(e.value) and 'Ask the operator which.' in str(e.value)
+    check(with_('image', camera_move='slow push in', motion='push_in'))   # a still moved in the edit is the supported way
+
+
+def test_the_field_no_longer_says_the_camera_has_one_move():
+    src = inspect.getsource(VC)
+    assert "the camera's one move, in words" not in src and 'empty or a no-move word (correction 1)' in src

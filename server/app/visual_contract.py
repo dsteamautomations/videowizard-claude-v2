@@ -292,7 +292,7 @@ class Shot(Model):
     relation: Literal['illustration', 'explanation', 'evocation', 'counterpoint', 'anticipation', 'bridge', 'context']
     framing: str = Field(min_length=1, max_length=2000)
     camera: str = Field(min_length=1, max_length=2000)
-    camera_move: str = Field(default='', max_length=200)   # design/112 S4: the camera's one move, in words; empty is a locked-off camera on a tripod
+    camera_move: str = Field(default='', max_length=200)   # on an AI-video shot: empty or a no-move word (correction 1); free words are kept only for the retired picture-to-video route
     end_state_exact: bool = False   # design/112 S1: the take ends on an exact end image; otherwise the start image and the motion alone
     focus: str = Field(min_length=1, max_length=2000)
     subjects: list[Subject] = Field(default_factory=list, max_length=100)
@@ -595,6 +595,21 @@ def camera_words(shot):
             if m:
                 return m.group(0)
     return ''
+
+
+NO_MOVE = re.compile(r"^\s*(none|no(\s+camera)?\s+move(ment)?|static|still|fixed|locked(?:[- ]off)?|on a tripod|held still)\b", re.I)   # correction 1 (VW-26, 1 Dec 2026)
+
+
+def video_move_problem(shot_id, camera_move):
+    """Correction 1 (VW-26; SK, 1 Dec 2026: "Refuse it"): the refusal for an AI-video shot whose camera_move names a move, else ''. An AI-video
+    shot is made from a guide whose camera is one fixed position (the guide skill; guide.py TAKE_OPEN), so a move would be dropped. It passes
+    when camera_move is empty, or starts with a no-move word and names no move after it."""
+    cm = str(camera_move or '').strip()
+    if not cm or (NO_MOVE.match(cm) and not camera_words({'camera_move': cm})):
+        return ''
+    return (f"shot {shot_id} is AI video with a camera move ({cm[:80]!r}): an AI-video shot's camera stands still, so the move would be dropped. "
+            'Make it a still (visual_type image) whose `motion` makes a gentle move in the edit (push_in, push_out, pan_left, pan_right), '
+            'or keep it AI video with camera_move empty and let the people and things move. Ask the operator which.')
 
 
 def need(value, message):
@@ -918,6 +933,8 @@ def _validate_plan(document, source_gaps, fps=None, film_frames=None, frozen_lim
                                             '(visual_type drawn, a project named by scene_motion with its labels word for word); an AI-painted graphic is for a picture without words.')
                             if seconds is not None and shot.visual_type in GRAPHIC_TYPES + ('drawn',) and seconds < MIN_GRAPHIC_S:
                                 warnings.append({'shot_id': shot.id, 'kind': 'graphic_short', 'message': f'shot {shot.id} is a graphic of {seconds:.1f} s: at least {MIN_GRAPHIC_S} s to read it'})
+                            if shot.visual_type == 'video':   # correction 1: a camera move on an AI-video shot is never made
+                                need(not video_move_problem(shot.id, shot.camera_move), video_move_problem(shot.id, shot.camera_move))
                             if shot.visual_type in STILL_TYPES + ('animation',):   # design/89 B2: graphics move closer only; a frozen still says why
                                 need(shot.visual_type not in GRAPHIC_TYPES or shot.motion in ('push_in', 'none'), f'shot {shot.id}: a graphic moves closer only (push_in) or not at all, so its labels never slide out of frame.')
                                 need(not shot.carries_text or shot.motion in ('push_in', 'none'), f'shot {shot.id} carries text (a label, a title, a caption): it moves by push_in or not at all, never a pan; no crop or pan cuts into its words.')

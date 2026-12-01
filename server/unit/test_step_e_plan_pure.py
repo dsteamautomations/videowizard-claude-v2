@@ -33,9 +33,11 @@ def test_every_ai_video_shot_counts_one_still_whatever_its_end_state():
 def test_a_camera_that_circles_a_person_is_planned_like_a_pan():
     d = base()
     vs1(d)['camera_move'] = 'a slow orbit around the mason'
-    check(d)   # design/207 (SK, 16 Nov 2026): the circling refusal is removed (was: refused)
+    with pytest.raises(ValueError, match='is AI video with a camera move'):   # correction 1 (SK, 1 Dec 2026): refused like every move on an AI-video shot; no rule of its own for circling
+        check(d)
     vs1(d)['camera_move'] = 'it turns slowly to the left to follow her'
-    check(d)
+    with pytest.raises(ValueError, match='is AI video with a camera move'):   # correction 1 (SK, 1 Dec 2026): refused like every move on an AI-video shot; no rule of its own for circling
+        check(d)
 
 
 def test_more_than_four_people_in_one_ai_video_shot_warns_the_operator():
