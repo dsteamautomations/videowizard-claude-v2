@@ -159,9 +159,10 @@ def union_box(found):
 
 def box_of(src, green, tolerance):
     """The character's box in the clip, over its whole length, as [x, y, w, h] in the clip's own pixels: the green out, then every pixel that is left, on
-    every frame. (Until defect 81 of 2 Dec 2026: FFmpeg's cropdetect, which counts a row only when a tenth of it is filled, so a thin part such as a long
+    every frame. A faint pixel (less than half kept) and a speck up to four pixels wide do not count: stray pixels in the green sent the box of some real
+    clips out to the whole frame. (Until defect 81 of 2 Dec 2026: FFmpeg's cropdetect, which counts a row only when a tenth of it is filled, so a thin part such as a long
     neck, and the head above it, was left out and the character was cut in every film.)"""
-    r = subprocess.run([settings().FFMPEG_EXECUTABLE, '-v', 'info', '-i', str(src), '-vf', f'{key_filter(green, tolerance)},alphaextract,bbox=min_val=32',
+    r = subprocess.run([settings().FFMPEG_EXECUTABLE, '-v', 'info', '-i', str(src), '-vf', f'{key_filter(green, tolerance)},alphaextract,erosion,erosion,bbox=min_val=128',
                         '-f', 'null', '-'], capture_output=True, timeout=1800)
     if r.returncode:
         raise OSError('the character could not be found on the green')
