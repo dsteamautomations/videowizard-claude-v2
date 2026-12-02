@@ -272,6 +272,8 @@ def bundle(conn, store, user, run, outputs):
     overlay_rows = mascot_stage.with_overlays(mascot_stage.package_rows(mascot_stage.session_of(store, run)), overlay_stage.package_rows(overlay_stage.session_of(store, run)))   # text overlays, 28 Nov 2026; the mascot under them, 1 Dec 2026
     for o in overlay_rows:
         files.append({'role': 'overlay', 'name': o['file'], **{k: o[k] for k in ('key', 'sha256', 'bytes')}})
+    from .. import overlay_titles   # 2 Dec 2026: the text overlays a second time, as editable titles
+    title_files, titles_note = overlay_titles.package_files(target['code'], overlay_stage.session_of(store, run), lambda: overlay_titles.page_of(run, pk['timeline']), assembly['duration_frames'])
     if lang:   # the source film's files are not copied: they stay with the source and are named from it, as a library clip is
         files[own:] = [f if f['role'] == 'brand' else {**f, 'source_film': f.get('source_film') or run['code']} for f in files[own:]]
     fps = pk['timeline']['fps']
@@ -289,7 +291,7 @@ def bundle(conn, store, user, run, outputs):
                     f"(`{layout('narration', 'narration.wav')}`, as long as the film, laid from the first frame) and the subtitles are {lang['link']['name']}. "
                     f"A file that {run['code']}'s package already holds is the same file.\n" if lang else '')
                  + TL.timecode_note(clips.values(), {e['clip_id'] for e in events if e.get('clip_id')})
-                 + layers_note(overlay_rows)
+                 + layers_note(overlay_rows) + titles_note
                  + ('The approved film already shows them: switch these tracks off when comparing the timeline with it.\n' if overlay_rows else '')).encode('utf-8')
     pieces = [{'file': layout('narration', 'narration.mp3'), 'source_in_frame': p['source_start_frame'], 'source_out_frame': p['source_end_frame'], 'record_in_frame': p['timeline_start_frame']}
               for p in ((pk.get('narration') or {}).get('pieces') or [{'source_start_frame': 0, 'source_end_frame': assembly['duration_frames'], 'timeline_start_frame': 0}])]
@@ -303,7 +305,7 @@ def bundle(conn, store, user, run, outputs):
     generated = {**timeline_files, 'Subtitles.srt': (srt, 'text/plain'), 'Finishing-checklist.md': (md.encode('utf-8'), 'text/markdown'), 'Finishing-checklist.json': (json.dumps(checklist, ensure_ascii=False, indent=1).encode('utf-8'), 'application/json'),
                  'Media-pool.csv': (csv_text, 'text/csv'), 'OPEN-EDIT.md': (open_edit, 'text/markdown'),
                  **({'AI-shots.md': (ai_shots_md(shots).encode('utf-8'), 'text/markdown')} if shots else {}),   # design/105 E-c
-                 **({'Overlays.csv': (overlay_stage.overlays_csv(overlay_rows, fps).encode('utf-8'), 'text/csv')} if overlay_rows else {})}
+                 **({'Overlays.csv': (overlay_stage.overlays_csv(overlay_rows, fps).encode('utf-8'), 'text/csv')} if overlay_rows else {}), **title_files}
     for name, (data, mime) in generated.items():
         k = key(target, 'delivery/' + name)
         store.put(k, data, mime)
@@ -370,12 +372,14 @@ def bundle_early(conn, store, user, run, outputs, session):
     nar = pk.get('narration') or {}
     cues = E.cues(nar.get('sentences') or [], nar.get('words') or [], fps)
     captions = E.srt(cues, fps)
+    from .. import overlay_titles   # 2 Dec 2026: the text overlays a second time, as editable titles
+    title_files, titles_note = overlay_titles.package_files(run['code'], overlay_session, lambda: overlay_titles.page_of(run, pk['timeline']), plan['duration_frames'])
     generated = {f"{run['code']}.fcpxml": (TL.fcpxml(run['code'], pk['timeline'], events, pieces, [], [], plan['duration_frames'], reference=False, captions=cues, overlays=overlay_rows).encode('utf-8'), 'application/xml'),
                  f"{run['code']}.edl": (TL.edl(run['code'], pk['timeline'], events).encode('utf-8'), 'text/plain'),
                  f"{run['code']}.srt": (captions.encode('utf-8'), 'text/plain'), 'Cut-list.csv': (E.cut_list_csv(events, fps).encode('utf-8'), 'text/csv'),
                  'Relink-list.csv': (TL.relink_csv(clips.values(), set(used), cuts_per_clip).encode('utf-8'), 'text/csv'),
-                 'OPEN-EDIT.md': ((E.open_edit_text(run['code'], camera=bool(used), overlays=overlay_rows) + TL.timecode_note(clips.values(), set(used))).encode('utf-8'), 'text/markdown'),
-                 **({'Overlays.csv': (overlay_stage.overlays_csv(overlay_rows, fps).encode('utf-8'), 'text/csv')} if overlay_rows else {})}
+                 'OPEN-EDIT.md': ((E.open_edit_text(run['code'], camera=bool(used), overlays=overlay_rows) + titles_note + TL.timecode_note(clips.values(), set(used))).encode('utf-8'), 'text/markdown'),
+                 **({'Overlays.csv': (overlay_stage.overlays_csv(overlay_rows, fps).encode('utf-8'), 'text/csv')} if overlay_rows else {}), **title_files}
     for name, (data, mime) in generated.items():
         k = key(run, 'delivery/' + name)
         store.put(k, data, mime)
