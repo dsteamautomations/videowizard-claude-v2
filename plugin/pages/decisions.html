@@ -812,7 +812,7 @@ function block(line,n){
       const cw=el('div','edit'), ta=el('textarea'); ta.maxLength=MAX; ta.style.minHeight='48px'; ta.setAttribute('aria-label','Add a comment (optional)');
       ta.placeholder=line.comment_hint||'Add a comment (optional). It is kept with your answer; where a set is corrected, it says what to correct.'; ta.value=drafts['c:'+line.line]||'';
       ta.addEventListener('input',()=>{drafts['c:'+line.line]=ta.value;}); cw.appendChild(ta); acts.appendChild(cw); }
-    (line.buttons||[]).forEach((b,i)=>{const btn=el('button',i===0?'go':null,(line.key==='motion'?'Use ':'')+b.label); btn.addEventListener('click',()=>{ const said=line.comment?comment(line):''; if(b.needs_words&&!said){editing[line.line]=b.choice; draw(true); const ta=$('ta-'+line.line); if(ta) ta.focus();} else write(line,b.choice,said); }); acts.appendChild(btn); if(pics.length) gate.push(btn);});
+    (line.buttons||[]).forEach((b,i)=>{const btn=el('button',i===0?'go':null,(line.key==='motion'?'Use ':'')+b.label); btn.addEventListener('click',()=>hintGate(b,line.line,()=>{ const said=line.comment?comment(line):''; if(b.needs_words&&!said){editing[line.line]=b.choice; draw(true); const ta=$('ta-'+line.line); if(ta) ta.focus();} else write(line,b.choice,said); })); acts.appendChild(btn); if(pics.length) gate.push(btn);});
     if(gate.length){ acts.appendChild(gmsg); check(); }
     if(line.cost) acts.appendChild(el('span','said',line.cost));   // design/211: what leaving the thing out costs
     if(line.own&&assets) acts.appendChild(ownBox(line));
@@ -882,6 +882,17 @@ function draw(force){
 function fail(e){ const m='Could not save ('+((e&&e.code)||'error')+'). Check that you are signed in to Claude, then try again.'; $('msg').textContent=m; if(!$('things').hidden) tRefuse(m); if(!$('sets').hidden) sRefuse(m); }
 function ref(line){ return db.doc('rounds/'+round.round+'/answers/'+line.line); }
 function marksOf(line){ const a=answers[line.line], m=a&&a.pics; return m&&Object.keys(m).length?m:null; }   // design/211: the pictures of this line answered on their own
+const SUREH={};   // the change hint (2 Dec 2026): a change that reopens other work is said first; the words are asked only after "Change it anyway"
+function hintGate(b,id,go){ if(!b||!b.reopens||SUREH[id]) return go();
+  const old=$('hintgate'); if(old) old.remove();
+  const box=document.createElement('div'), card=document.createElement('div'), p=document.createElement('p'), yes=document.createElement('button'), no=document.createElement('button');
+  box.id='hintgate'; box.setAttribute('role','dialog'); box.setAttribute('aria-modal','true'); box.setAttribute('aria-label','What this change reopens');
+  box.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;z-index:999;padding:16px';
+  card.style.cssText='background:var(--surface);color:var(--fg);border:1px solid var(--line);max-width:540px;border-radius:10px;padding:18px 20px;font-size:1rem;line-height:1.5';
+  p.textContent=b.reopens; p.style.margin='0 0 14px';
+  yes.type=no.type='button'; yes.id='hint-anyway'; no.id='hint-keep'; yes.textContent='Change it anyway'; no.textContent='Keep it'; yes.style.cssText=no.style.cssText='margin-right:10px;padding:8px 14px;font-size:1rem';
+  yes.addEventListener('click',()=>{ SUREH[id]=1; box.remove(); go(); }); no.addEventListener('click',()=>box.remove());
+  card.appendChild(p); card.appendChild(yes); card.appendChild(no); box.appendChild(card); document.body.appendChild(box); no.focus(); }
 function write(line,choice,notes,more){ if(!db||!round) return; const m=marksOf(line); ref(line).set(Object.assign({key:line.key,item:line.item||'',choice:choice,notes:String(notes||'').slice(0,MAX),at:new Date().toISOString()},m?{pics:m}:{},more||{})).catch(fail); draw(true); }   // `more`: the operator's own picture and their words of permission (design/210 part 2)
 function undo(line){ if(!db||!round) return; const m=marksOf(line), a=answers[line.line]; if(m&&a.choice!=='pics') ref(line).set({key:line.key,item:line.item||'',choice:'pics',notes:'',pics:m,at:new Date().toISOString()}).catch(fail); else ref(line).delete().catch(fail); }   // the picture marks stay until each is undone under its picture
 function setMark(line,id,kind){   // one picture answered (or its answer undone): saved with the line's answer, or alone as the choice `pics`
@@ -1388,7 +1399,7 @@ function pThing(l){
   side.push(mk('h3',{class:'sansh'+(l.kind==='question'?' pask':''),id:'sansh'},l.ask||''));
   const yes=l.check&&l.check.state==='pass';
   const bar=(l.buttons||[]).map((b,i)=>mk('button',{class:'sbtn'+(l.kind==='question'?' pq':'')+(yes&&(b.act==='approve'||b.act==='select')?' primary':'')+(b.act==='reject'?' danger':''),type:'button','data-act':b.act,'data-choice':b.choice,
-    'aria-expanded':b.sure||b.needs_words?String(S.panel==='b'+i):null,on:{click:()=>{ if(b.sure||b.needs_words) return sOpen(S.panel==='b'+i?null:'b'+i); sAnswer(l,b.choice,''); }}},
+    'aria-expanded':b.sure||b.needs_words?String(S.panel==='b'+i):null,on:{click:()=>{ if(b.sure||b.needs_words) return hintGate(b,l.line+':b'+i,()=>sOpen(S.panel==='b'+i?null:'b'+i)); sAnswer(l,b.choice,''); }}},
     b.label,l.kind==='question'&&b.say?mk('small',{},b.say):null));
   if(pics.length) bar.forEach(b=>gate.push(b));
   side.push(mk('div',{class:l.kind==='question'?'pqbar':'sbar',id:'pbar',role:'group','aria-label':l.ask||''},bar));
@@ -1486,7 +1497,7 @@ function kThing(l){
   if(k.rejected) side.push(mk('p',{class:'kwas',id:'pwas'},k.rejected));
   if(!rec){ const pass=!k.check||k.check.state==='pass';
     const bar=(l.buttons||[]).map((b,i)=>b.take===k.n&&mk('button',{class:'sbtn'+(pass&&b.act==='select'&&!b.sure?' primary':'')+(b.act==='reject'?' danger':''),type:'button','data-act':b.act,'data-choice':b.choice,
-      'aria-expanded':b.sure||b.needs_words?String(S.panel==='b'+i):null,on:{click:()=>{ if(b.sure||b.needs_words) return sOpen(S.panel==='b'+i?null:'b'+i); sAnswer(l,b.choice,''); }}},b.label)).filter(Boolean);
+      'aria-expanded':b.sure||b.needs_words?String(S.panel==='b'+i):null,on:{click:()=>{ if(b.sure||b.needs_words) return hintGate(b,l.line+':b'+i,()=>sOpen(S.panel==='b'+i?null:'b'+i)); sAnswer(l,b.choice,''); }}},b.label)).filter(Boolean);
     if(bar.length) side.push(mk('div',{class:'sbar',id:'pbar',role:'group','aria-label':l.ask||''},bar));
     if(S.panel) side.push(mk('div',{class:'spanel',id:'spanel'},pPanel(l)));
     side.push(mk('p',{class:'smsg',id:'smsg',role:'status',hidden:!S.msg},S.msg)); }

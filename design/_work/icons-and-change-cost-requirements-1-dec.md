@@ -123,11 +123,34 @@ Nothing to build. Correction 1 parts C, D and E are already on this branch and o
 - Helper texts say style is a "should" and that no rule is written about a shared part: both change, or the must contradicts them.
 - The icon card must come before the shared parts card, since the parts need the brief.
 
-**Open decision 4.** How a shot is known to show icons: (a) the plan names it (`graphic_kind: icon`, written by the assistant, with a warning when the words say icons and the kind does not), or (b) the server guesses from the words alone. My recommendation: (a).
+**Decision 4: answered by SK, 2 Dec 2026: "Plan names it"** (option a). Asked as: How a shot is known to show icons: (a) the plan names it (`graphic_kind: icon`, written by the assistant, with a warning when the words say icons and the kind does not), or (b) the server guesses from the words alone. My recommendation: (a).
 
 **Open decision 5.** Films already past their plan at the deploy: (a) not asked and not changed (my recommendation, by your rule that old runs are not repaired), or (b) asked at the next icon drawing.
 
 **Open decision 6.** "Illustrated" samples and icons are drawn as vector drawings with shading, not painted by the picture model. My recommendation: yes, so one film never mixes drawn and painted icons.
+
+---
+
+## Built, 2 Dec 2026: Part 1.3 (the pan line) and Part 2 (the hint)
+
+SK, 2 Dec 2026: "Approve both". Built on `fixes-27-nov`, server 0.134.0, plugin 0.114.0 (the minimum stays 0.113.0). design/35 rows 496 and 497. Not deployed.
+
+**The pan line.** R4: the treatment of both kinds of film says a still that carries words only pushes in or stays (`scripts/pan_wording.py`, +15 words). R5: the refusal of a camera move on AI video and the short-shot warning say the same (`visual_contract.py`). The plan check is unchanged.
+
+**The hint.** H1, H2, H5: `server/app/change_hint.py` (`of`), which writes nothing. H3: the chat (`chat_flow.answer`: the change is recorded only with the quote "Change it anyway"; `--choice keep` records nothing), the card (`chat_card.html`), the artifact page (`decisions.html`, `hintGate`: the treatment, plan, spec and drawing lines, the pictures of step 6, the takes of step 7). H4: the older visuals page asks the same function before a line is sent back or a gap revised. Added at the self-review: "Ask for a different one" on the Direction carries the hint too.
+
+**Tests** (run by the builder's assistant, 2 Dec 2026): `test_pan_line_pure` 4, `test_change_hint_pure` 11, `test_change_hint_chat_pure` 9, `test_change_hint_browser_pure` 3 (the page in a headless browser). Whole server unit suite: 4610 passed, 9 skipped, 2 failed (the two older failures, `test_design221_p4_pure` and `test_review_page_browser`, unchanged). Plugin suite: 789 passed. The hint function was written before its tests, against the rule; the chat, card and page tests were written after their code too. `server/tests` (database) not run: stale since October.
+
+**Not covered.**
+- "Keep it" is logged only from the chat. On the card, the artifact page and the older page a kept change leaves no line; "Change it anyway" is logged from the chat, the card and the artifact page, not from the older page.
+- "No" on a picture (another is made) and the buttons of the reference round carry no hint: the approved list names the Direction, a treatment line, a plan section, a picture, a drawing and a take, changed with words.
+- A change the assistant sends with no card at all (a treatment or plan file sent again by itself) is not held for the hint.
+- The Direction's hint counts the treatment lines and the look boards, as the note's table says; it does not go on to the plan sections of those lines.
+- A picture of step 6 that is not made for one shot (a component, a style sheet) and the shared parts card carry no hint.
+- The older page's hint covers the treatment line and the plan gap only, with the browser's own confirm box.
+- The minutes of making are what the run's jobs took from order to finish, waiting in the queue included.
+- A laptop on plugin 0.113.0 gets the hint in the chat and on the card, not on the artifact page.
+- Not run for real: no operator has seen the hint; the money and the counts are tested on data shaped as VW-27's, not on VW-27's own records.
 
 ---
 

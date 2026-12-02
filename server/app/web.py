@@ -415,7 +415,7 @@ def _page_call(fn, action):
 def _visuals_act(code, vw2_session, body):
     """One JSON post per button. Every action calls the server function the vw tool calls (design/65 §8), behind the visuals stage gate."""
     from fastapi.responses import JSONResponse
-    from . import guide, visuals_stage as V
+    from . import change_hint, guide, visuals_stage as V
     from .storage import storage
     user = page_user(vw2_session)
     if not user:
@@ -433,6 +433,7 @@ def _visuals_act(code, vw2_session, body):
         V.need_free(conn, store, run, [body.get('shot_id')])   # the critic's point 1 on release 3: a page action on a shot an open defect holds
         outputs = core.current_outputs(conn, run['id'])
         calls = {
+            'hint': lambda: {'hint': change_hint.at(conn, store, run, outputs, str(body.get('kind') or ''), body.get('id'))},   # the change hint (2 Dec 2026): what a change reopens, asked before it is sent; it writes nothing
             'treatment': lambda: V.treatment(store, user, run, outputs, None, quote, accept=list(body.get('accept') or []), send_back=list(body.get('send_back') or []), notes=str(body.get('notes') or '')),   # design/124 Change 6
             'select': lambda: V.select_choice(store, user, run, outputs, {body['gap_id']: body['choice_id']}),
             'accept': lambda: V.accept(store, user, run, outputs, list(body.get('gap_ids') or ['all']), quote),

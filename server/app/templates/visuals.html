@@ -266,6 +266,8 @@ const said=[];   // design/129 UX1: the last five messages, from the bar's Histo
 function msg(t,err,busy,kind){const f=$('fmsg');t=plain(t);if(kind!=='dec')msgAt=Date.now();f.innerHTML=(busy?'<span class="spin"></span>':'')+esc(t||'');const k=kind==='warn'?'dec':(kind||(err?'err':(busy?'info':'ok')));f.className='status '+k;   // UX1: blue working, green done, red refused, amber waiting; R24: net, a failed connection; warn: amber, kept in History
   if(t&&kind!=='dec'){said.unshift([k,new Date().toTimeString().slice(0,5)+'  '+t]);said.length=Math.min(said.length,5);}}
 function needWords(id,text){const e=$(id);if(e){e.classList.add('need-words');e.focus();e.addEventListener('input',()=>e.classList.remove('need-words'),{once:true});}msg(text||'Your words are required: type them in the box at the foot first.',true);}   // design/74 L31
+// the change hint (2 Dec 2026): what a change reopens, asked before it is sent; '' when nothing depends on it or the hint cannot be had (the change goes ahead)
+async function reopens(kind,id){try{const j=await act({action:'hint',kind:kind,id:id});return (j&&j.hint&&j.hint.say)||'';}catch(e){return '';}}
 async function act(body){
   if(inflight){throw new Error('Still recording the last action; try again in a moment.');}
   inflight=true;const pb=pressed&&pressed.live&&pressed.el.isConnected?pressed.el:null;if(pb){pb.disabled=true;pb.classList.add('busy');}   // U18: the button pressed shows it is working
@@ -1184,10 +1186,11 @@ async function doClick(b){
   if(a==='select'){await send({action:'select',gap_id:b.dataset.gap,choice_id:b.dataset.choice},'Choice recorded.');return;}
   if(a==='t-accept'){await send({action:'treatment',accept:[b.dataset.line],quote:q},b.dataset.line+' accepted.');return;}   // design/124 Change 6: the click is the verdict; the words at the foot are kept when given
   if(a==='t-back'){const id=b.dataset.line,w=(($('tn-'+id)||{}).value||'').trim();if(!w){needWords('tn-'+id,'Say what to change in this line, then Send back.');return;}
+    const h=await reopens(id==='direction'?'direction':'line',id);if(h&&!confirm(h))return;
     await send({action:'treatment',send_back:[id],notes:w,quote:q},id+' sent back: the assistant revises only this line.');return;}
   if(a==='treatment'){if(!q){need();return;}await send({action:'treatment',quote:q},'Treatment recorded: the assistant writes the plan.');return;}
   if(a==='accept-selected'){if(!q){need('Your yes for these gaps is required.');return;}const ids=Object.keys(selGaps);if(!ids.length){msg('Tick a gap first.',true);return;}const j=await send({action:'accept',gap_ids:ids,quote:q},ids.length+' gap(s) accepted.');if(j)selGaps={};return;}
-  if(a==='revise-selected'){if(!q){need('Say what to change in the box, then Revise.');return;}const ids=Object.keys(selGaps);if(!ids.length){msg('Tick a gap first.',true);return;}for(const gid of ids){const j=await send({action:'revise',gap_id:gid,notes:q,quote:q},gid+' sent back for revision.');if(!j)return;}selGaps={};return;}
+  if(a==='revise-selected'){if(!q){need('Say what to change in the box, then Revise.');return;}const ids=Object.keys(selGaps);if(!ids.length){msg('Tick a gap first.',true);return;}for(const gid of ids){const h=await reopens('gap',gid);if(h&&!confirm(h))continue;const j=await send({action:'revise',gap_id:gid,notes:q,quote:q},gid+' sent back for revision.');if(!j)return;}selGaps={};return;}
   if(a==='approve'||a==='reject'||a==='reapprove'){savingCard(b.dataset.ref);const was=(data.references||[]).find(r=>r.id===b.dataset.ref)||{};   // design/99 C2, C3: one click; the reason, optional, after it; U17: reapprove, a rejected picture approved after all (visuals_stage.reapprove_reference)
     const j=await send(a==='reapprove'?{action:'reapprove',reference_id:b.dataset.ref,sha256:b.dataset.sha}:a==='approve'?{action:'approve',reference_id:b.dataset.ref,sha256:b.dataset.sha}:{action:'reject',reference_id:b.dataset.ref},a!=='reject'?'Picture approved.':data.kept&&((data.references||[]).find(r=>r.id===b.dataset.ref)||{}).kind==='frame'?"The picture is ignored. The element's set will be made from its description.":'Picture rejected; the next one starts from the approved picture.');   // follow-up fix 7: a kept film has no search
     if(j&&a==='reject'&&was.kind!=='supplied'){rejOpen=b.dataset.ref;selPic={ref:b.dataset.ref};renderStep();}

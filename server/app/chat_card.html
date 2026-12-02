@@ -8,6 +8,10 @@
 <div id="body" style="font-size:14px;line-height:1.6;overflow-x:auto"></div>
 <p id="tot" style="font-size:13px;color:var(--text-secondary);margin:10px 0 0"></p>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><button type="button" id="acc"></button><button type="button" id="chg"></button></div>
+<div id="hint" style="display:none;margin-top:12px;background:var(--bg-warning);color:var(--text-warning);border-radius:var(--radius);padding:10px 14px;font-size:14px;line-height:1.6">
+<p id="htx" style="margin:0 0 8px"></p>
+<button type="button" id="hgo">Change it anyway</button> <button type="button" id="hno">Keep it</button>
+</div>
 <div id="box" style="display:none;margin-top:12px">
 <textarea id="note" rows="3" style="width:100%" placeholder="Say what should change"></textarea>
 <p id="err" style="font-size:13px;color:var(--text-danger);margin:4px 0 0;display:none">Type what should change first</p>
@@ -20,7 +24,7 @@
 <script>
 const D=__DATA__;
 const $=id=>document.getElementById(id),N=D.e.length;
-let ans={},cur=0,done=false,store=false,timer=0;
+let ans={},cur=0,done=false,store=false,timer=0,sure={};
 try{const v=localStorage.getItem(D.id);if(v)ans=JSON.parse(v)||{};localStorage.setItem(D.id,JSON.stringify(ans));store=true}catch(e){ans={}}
 function keep(){if(store)try{localStorage.setItem(D.id,JSON.stringify(ans))}catch(e){}}
 function el(tag,text,css){const x=document.createElement(tag);if(text!=null)x.textContent=text;if(css)x.style.cssText=css;return x}
@@ -43,13 +47,16 @@ $('tot').textContent=e.tot||'';
 const acc=$('acc'),chg=$('chg'),isA=a&&a.c==='accept',isC=a&&a.c==='change';
 acc.textContent=isA?'Accepted ✓':'Accept';acc.style.cssText=isA?'background:var(--bg-success);color:var(--text-success);border-color:var(--border-success)':'';acc.setAttribute('aria-pressed',isA?'true':'false');
 chg.textContent=isC?'Change saved ✓':'Change this';chg.style.cssText=isC?'background:var(--bg-warning);color:var(--text-warning);border-color:var(--border-warning)':'';chg.setAttribute('aria-pressed',isC?'true':'false');
-$('box').style.display=isC&&!done?'block':'none';$('note').value=isC?a.n:'';$('err').style.display='none';
+$('hint').style.display='none';$('box').style.display=isC&&!done?'block':'none';$('note').value=isC?a.n:'';$('err').style.display='none';
 const m=missing();$('left').textContent=done?'Your answers are in the message box below. Press Enter to send them. Nothing is recorded until you do.':(m.length?m.length+' still to answer':'All answered: press Submit all');
 }
 function next(){const m=missing();if(!m.length){draw();return}const j=m.find(i=>i>cur);cur=j==null?m[0]:j;draw()}
 function advance(){draw();if(D.auto){clearTimeout(timer);timer=setTimeout(next,500)}}
 $('acc').onclick=()=>{if(done||(ans[cur]&&ans[cur].c==='accept'))return;ans[cur]={c:'accept'};keep();advance()};
-$('chg').onclick=()=>{if(done)return;clearTimeout(timer);$('box').style.display='block';$('note').focus()};
+function words(){$('hint').style.display='none';$('box').style.display='block';$('note').focus()}
+$('chg').onclick=()=>{if(done)return;clearTimeout(timer);const e=D.e[cur];if(e.h&&!sure[cur]&&!(ans[cur]&&ans[cur].c==='change')){$('htx').textContent=e.h;$('hint').style.display='block';$('hgo').focus();return}words()};
+$('hgo').onclick=()=>{if(done)return;sure[cur]=1;words()};
+$('hno').onclick=()=>{$('hint').style.display='none'};
 $('note').oninput=()=>{$('err').style.display='none'};
 $('save').onclick=()=>{if(done)return;const n=$('note').value.trim();if(!n){$('err').style.display='block';return}ans[cur]={c:'change',n:n};keep();advance()};
 let msg='';

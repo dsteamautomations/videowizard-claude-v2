@@ -253,7 +253,7 @@ def _table(session, gap, selection=None):
 
 
 def _buttons(item):
-    return [{'label': b['label'], 'choice': b['choice'], 'needs_words': bool(b.get('needs_words'))} for b in item['buttons']]
+    return [{'label': b['label'], 'choice': b['choice'], 'needs_words': bool(b.get('needs_words')), **({'reopens': b['reopens']} if b.get('reopens') else {})} for b in item['buttons']]   # the change hint (2 Dec 2026)
 
 
 def _plan_page(ctx, base):
@@ -1138,6 +1138,7 @@ def _pictures_answer(ctx, a, choice, words):
     button = next((b for b in buttons if b['choice'] == choice), None)
     V.need(button, f"Not an answer to this line: {choice!r}. Its answers are: " + ', '.join(b['label'] for b in buttons) + '.')
     V.need(not button['needs_words'] or words, button.get('need') or P.PAGE['words_need'])
+    CF.hint_on_page(ctx, item, button)
     return button['label'] + (f': {words}' if words else ''), item['_run'](choice, button['label'], words)
 
 
@@ -1150,6 +1151,7 @@ def _spec_answer(ctx, key, choice, words, item_id, items=None):
     button = next((b for b in item['buttons'] if b['choice'] == choice), None)
     V.need(button, f"Not an answer to this line: {choice!r}. Its answers are: " + ', '.join(b['label'] for b in item['buttons']) + '.')
     V.need(not button.get('needs_words') or words, 'Say what should change in this line, in your own words.')
+    CF.hint_on_page(ctx, item, button)
     return words or button['label'], item['_run'](choice, button['label'], words)
 
 
@@ -1179,6 +1181,7 @@ def _plan_answer(ctx, key, choice, words, item_id):
     button = next((b for b in item['buttons'] if b['choice'] == choice), None)
     V.need(button, f"Not an answer to this line: {choice!r}. Its answers are: " + ', '.join(b['label'] for b in item['buttons']) + '.')
     V.need(not button.get('needs_words') or words, 'Say what should change in this line, in your own words.')
+    CF.hint_on_page(ctx, item, button)
     return words or button['label'], item['_run'](choice, button['label'], words)
 
 
@@ -1245,7 +1248,7 @@ def _page(conn, store, user, run, outputs):
             lines.append({**head, 'state': 'open', 'item': i['id'], 'title': _title(i), 'rows': i['_card'].get('r') or [], 'text': i['_card'].get('t') or '',
                           'asked': bool(st.get('asked')), 'changed': bool(st.get('changed')), 'changes': CF._changes(st.get('changes')),
                           **({'pics': [pic(k, label, mark) for k, label, mark in i['_boards']]} if i.get('_boards') else {}),   # SK, 23 Nov 2026: the look boards of a film with no camera footage
-                          'buttons': [{'label': b['label'], 'choice': b['choice'], 'needs_words': bool(b.get('needs_words'))} for b in i['buttons']]})
+                          'buttons': _buttons(i)})
     for line in lines:   # a refusal of the last "done" stays on its line until the line is answered again
         if line['key'] in (session.get('page_refused') or {}):
             line['refused'] = session['page_refused'][line['key']]
@@ -1382,6 +1385,7 @@ def page_record(conn, store, user, run, outputs, answers):
                 button = next((b for b in item['buttons'] if b['choice'] == choice), None)
                 V.need(button, f"Not an answer to this line: {choice!r}. Its answers are: " + ', '.join(b['label'] for b in item['buttons']) + '.')
                 V.need(not button.get('needs_words') or words, 'Say what should change in this line, in your own words.')
+                CF.hint_on_page(ctx, item, button)
                 said = words or button['label']
                 out = item['_run'](choice, button['label'], words)
                 tell = tell or str((out or {}).get('tell') or '')

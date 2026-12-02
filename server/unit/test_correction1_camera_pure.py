@@ -95,7 +95,7 @@ def test_vw26s_sixteen_moving_shots_are_refused_and_its_nineteen_others_pass():
 def test_the_refusal_names_the_shot_the_move_and_both_ways_out():
     assert VC.video_move_problem('B11_S4_HAMLET_DAY', 'Smooth aerial push: the drone flies slowly forward') == (
         "shot B11_S4_HAMLET_DAY is AI video with a camera move ('Smooth aerial push: the drone flies slowly forward'): an AI-video shot's camera stands still, so the move "
-        'would be dropped. Make it a still (visual_type image) whose `motion` makes a gentle move in the edit (push_in, push_out, pan_left, pan_right), or keep it AI video '
+        'would be dropped. Make it a still (visual_type image) whose `motion` makes a gentle move in the edit (push_in, push_out, pan_left, pan_right; a still that carries words only push_in or none), or keep it AI video '
         'with camera_move empty and let the people and things move. Ask the operator which.')
 
 

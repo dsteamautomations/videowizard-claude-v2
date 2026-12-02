@@ -16,6 +16,7 @@ every take is made and checked. The still, the word to make the first take and "
 a second take is "Make another" on the page."""
 import hashlib
 import json
+import logging
 import re
 from datetime import datetime, timezone
 from fractions import Fraction
@@ -23,8 +24,11 @@ from io import BytesIO
 from pathlib import Path
 
 from . import pictures as P
+from . import runlog
 from . import takes as T
 from . import visuals_stage as V
+
+log = logging.getLogger(__name__)
 
 NOTHING = 'Nothing is needed from you now.'
 NEEDED = 'Your answer is needed.'
@@ -2228,8 +2232,61 @@ def _record_set(conn, store, user, run, outputs, quote, eid):
     return out
 
 
+HINT_HOW = (' A button with `reopens`: when the operator chooses it, or types a change, first say its `reopens` text as it is and ask with two options, '
+            '"Change it anyway" and "Keep it"; ask what to change only after "Change it anyway", and record it with `--quote "Change it anyway"` and their '
+            'words as `--notes`. On "Keep it" record `--choice keep`: nothing changes and the same decision is shown again.')
+HINT_THEN = ('Nothing was recorded. Say `reopens.say` to the operator as it is and ask with two options, "Change it anyway" and "Keep it". On "Change it anyway" '
+             'send the same answer again with `--quote "Change it anyway"` and what to change as `--notes` (ask for it if you do not have it). On "Keep it" '
+             'send `--choice keep`.')
+
+
+def _hint_log(ctx, item_id, entry, quote):
+    """The hint and the operator's choice, a line of the run's log. A log that cannot be written never holds the answer."""
+    try:
+        runlog.write(ctx['conn'], {'run_id': ctx['run']['id'], 'stage': 'visuals', 'kind': 'step', 'about': f'item {item_id}', 'rule': '', 'entry': entry,
+                                   'by_kind': 'operator', 'by_name': '', 'quote': quote, 'request_id': None})
+    except Exception as exc:   # noqa: BLE001
+        log.warning('change hint not logged for %s: %s', item_id, exc)
+
+
+def hint_on_page(ctx, item, button):
+    """A change recorded from the page, on a button that carried the hint: the page said it and took "Change it anyway" before the words."""
+    if button.get('reopens'):
+        _hint_log(ctx, item['id'], 'change hint: the operator chose Change it anyway (on the page)', button['reopens'])
+
+
+def _hints(ctx, items):
+    """The change hint (SK, 2 Dec 2026) on every button of a waiting item that takes the operator's words for a change: what the change reopens,
+    said before it is sent (`change_hint.of`). An item nothing depends on gets none. A hint that cannot be worked out is logged and left out:
+    the change goes ahead as before."""
+    from . import change_hint as H
+    wordy = lambda i: [b for b in i['buttons'] + list(i.get('other_choices') or []) + list((i.get('_line') or {}).get('buttons') or [])   # `_line`: the page's line of a picture or a take
+                       if (b.get('needs_words') and b['choice'] != 'select') or b['choice'] == 'different']   # "Ask for a different one" changes the Direction too
+    if not any(wordy(i) for i in items):
+        return items
+    try:
+        if '_jobs' not in ctx:
+            ctx['_jobs'] = H.jobs_of(ctx['conn'], ctx['run'])   # one read for every builder of this call
+        jobs = ctx['_jobs']
+    except Exception as exc:   # noqa: BLE001
+        log.warning('change hint: the jobs could not be read: %s', exc)
+        return items
+    for i in items:
+        try:
+            hint = H.of_item(ctx['session'], ctx['plan'], jobs, i) if wordy(i) else None
+        except Exception as exc:   # noqa: BLE001
+            log.warning('change hint not worked out for %s: %s', i.get('id'), exc)
+            hint = None
+        if hint:
+            i['_hint'] = hint
+            for b in wordy(i):
+                b['reopens'] = hint['say']
+    return items
+
+
 def _candidates(ctx):
-    """Every decision that waits for the operator, in the order it is asked; a summary for the treatment; and what is with the assistant meanwhile."""
+    """Every decision that waits for the operator, in the order it is asked; a summary for the treatment; and what is with the assistant meanwhile.
+    Each carries its change hint: the builders below are wrapped once, at the end of this file (`_hinted`), so the page gets the same hint."""
     t_items, summary, back = _treatment_items(ctx)
     if t_items or back:
         none_yet = not any(v['state'] == 'accepted' for v in ((ctx['session'].get('treatment_draft') or {}).get('lines') or {}).values())
@@ -2361,7 +2418,8 @@ def _public(item, summary, n_waiting, one=False):
                    + (item['_typed'] if item.get('_typed') else f"A typed answer that asks for a change is recorded as `--choice {typed}` with their words as `--notes`, at once, without a further question; " if typed else 'A typed answer is recorded with their words as `--quote`; ')
                    + ('' if item.get('_typed') else 'a typed answer that plainly accepts is recorded as the accepting button. ')
                    +
-                   f"Record the reply: `vw visuals decide{' --one' if one else ''} --item {item['id']} --choice <the button's choice> --quote \"<their words>\"` (`--notes` for what to change). Say nothing about what you did."}
+                   f"Record the reply: `vw visuals decide{' --one' if one else ''} --item {item['id']} --choice <the button's choice> --quote \"<their words>\"` (`--notes` for what to change). Say nothing about what you did."
+                   + (HINT_HOW if item.get('_hint') else '')}
 
 
 # ---------- design/190 (SK, 13 Nov 2026): the treatment's lines, and the plan's gaps, on one card; one submit ----------
@@ -2387,7 +2445,8 @@ def _card_code(card_id, items, summary):
         body = (f"t:{_lit(c['t'])}" if 't' in c else 'r:[\n' + ',\n'.join(f'[{_lit(k)},{_lit(v)}]' for k, v in c['r']) + ']' if 'r' in c
                 else f"tot:{_lit(c['tot'])},tb:[\n" + ',\n'.join('[' + ','.join(_lit(x) for x in row) + ']' for row in c['tb']) + ']')
         ch = f"ch:[{','.join(_lit(x) for x in c['ch'])}]," if c.get('ch') else ''
-        entries.append(f"{{n:{_lit(c['n'])},c:{c['c']},{'a:1,' if c.get('a') else ''}{ch}{body}}}")
+        h = f"h:{_lit(it['_hint']['say'])}," if it.get('_hint') else ''   # the change hint: said when "Change this" is pressed, before the words
+        entries.append(f"{{n:{_lit(c['n'])},c:{c['c']},{'a:1,' if c.get('a') else ''}{ch}{h}{body}}}")
     data = ('{' + f"id:{_lit(card_id)},say:{_lit(CARD_SAY.format(what='gap' if plan else 'line'))},sum:{_lit(summary or '')},auto:1,"
             + f"cols:{json.dumps(GAP_COLS)},w:[5,19,13,9,27,27],e:[\n" + ',\n'.join(entries) + ']}')
     data = data.replace('</', '<\\/').replace('\u2028', '\\u2028').replace('\u2029', '\\u2029')   # nothing in an entry can end the script or break a line of it
@@ -2459,6 +2518,8 @@ def card_answer(conn, store, user, run, outputs, card_id, answers, one=False):
     recorded = list(before)
     for n, it, choice, words in todo:   # the changes first, each with its own words; then every accepted entry in one record
         if choice == 'change':
+            if it.get('_hint'):   # the card said the hint before it took the words
+                _hint_log({'conn': conn, 'run': run}, it['id'], 'change hint: the operator chose Change it anyway (on the card)', it['_hint']['say'])
             if treatment:
                 V.treatment(store, user, run, outputs, None, words, send_back=[it['_key']], notes=words)
             else:
@@ -2682,7 +2743,17 @@ def answer(conn, store, user, run, outputs, item_id, choice, quote='', notes='',
     V.need(current,
            f"{item_id} is not the decision that is open. The open one is {now[0]['id']} ({now[0]['position']}): show it with `vw visuals next` and record the operator's answer to it. One decision at a time, in the server's order.")
     choices = current['buttons'] + list(current.get('other_choices') or [])
+    hint = current.get('_hint')
+    if hint and choice == 'keep':   # the change hint: "Keep it": nothing changes, the same decision stays open
+        _hint_log(ctx, item_id, 'change hint: the operator chose Keep it; nothing was changed', hint['say'])
+        return {'kept': item_id, **_next_after(conn, store, user, run, outputs, one, many), 'then': 'Kept as it is: nothing was changed. The same decision is open: show it again and record the operator\'s answer to it.'}
     button = next((b for b in choices if b['choice'] == choice), None)
+    if hint and button and button.get('reopens'):
+        if ' '.join(str(quote or '').split()).lower() != 'change it anyway':
+            _hint_log(ctx, item_id, 'change hint: returned before the change was recorded', hint['say'])
+            return {'answered': None, 'not_recorded': True, 'reopens': hint, 'then': HINT_THEN}
+        _hint_log(ctx, item_id, 'change hint: the operator chose Change it anyway', hint['say'])
+        quote = notes   # the operator's own words of the change are the quote, as before
     V.need(button, f"Not an answer to this item: {choice!r}. Its answers are: " + ', '.join(f"{b['choice']} ({b['label']})" for b in choices) + '.')
     words = str(notes or '').strip() or str(quote or '').strip()
     words = '' if words.lower() == button['label'].lower() else words
@@ -2705,3 +2776,18 @@ def answer(conn, store, user, run, outputs, item_id, choice, quote='', notes='',
                        else 'No decision waits now: give the `working` lines and the last line.')
                     + (' ' + nxt['then'] if nxt.get('then') and nxt['then'] != said else '')
                     + (' The operator asked for a change: make only that change, send it again, and it returns in its turn.' if button.get('needs_words') else '')}
+
+# ---------- the change hint (SK, 2 Dec 2026): every builder of items a change can be asked on hands them out with their hint ----------
+
+def _hinted(build, items=lambda out: out):
+    def run(ctx):
+        out = build(ctx)
+        _hints(ctx, items(out))
+        return out
+    run.__name__, run.__doc__ = build.__name__, build.__doc__
+    return run
+
+
+_treatment_items = _hinted(_treatment_items, lambda out: out[0])
+_plan_items = _hinted(_plan_items, lambda out: out[0])
+_drawing_items, _waiting_items, _guide_items = _hinted(_drawing_items), _hinted(_waiting_items), _hinted(_guide_items)

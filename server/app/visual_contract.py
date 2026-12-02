@@ -608,7 +608,7 @@ def video_move_problem(shot_id, camera_move):
     if not cm or (NO_MOVE.match(cm) and not camera_words({'camera_move': cm})):
         return ''
     return (f"shot {shot_id} is AI video with a camera move ({cm[:80]!r}): an AI-video shot's camera stands still, so the move would be dropped. "
-            'Make it a still (visual_type image) whose `motion` makes a gentle move in the edit (push_in, push_out, pan_left, pan_right), '
+            'Make it a still (visual_type image) whose `motion` makes a gentle move in the edit (push_in, push_out, pan_left, pan_right; a still that carries words only push_in or none), '
             'or keep it AI video with camera_move empty and let the people and things move. Ask the operator which.')
 
 
@@ -945,7 +945,7 @@ def _validate_plan(document, source_gaps, fps=None, film_frames=None, frozen_lim
                                     and shot.visual_type == 'video' and not any(s.behaviour == 'acts' and s.beats for s in shot.subjects)):   # a graphic build is never under 4 s (a state holds 3 s)
                                 what = 'AI video'
                                 warnings.append({'shot_id': shot.id, 'kind': 'short_route', 'message': f'shot {shot.id} is {seconds:.1f} s of {what} with no visible action: under {STILL_MOVING_MAX_S} s the default is a moving still '
-                                                 f"(a footage frame or an AI still with a push or a pan); say why this shot needs {what} in its warning_answers (kind short_route), or make it a still"})
+                                                 f"(a footage frame or an AI still with a push or a pan; a still that carries words only pushes in or stays); say why this shot needs {what} in its warning_answers (kind short_route), or make it a still"})
                             if seconds is not None and shot.visual_type == 'image':   # design/89 B1 (SK): 4 s moving, 3 s frozen
                                 limit = STILL_FROZEN_MAX_S if shot.motion == 'none' else STILL_MOVING_MAX_S
                                 if seconds > limit + 0.04:
