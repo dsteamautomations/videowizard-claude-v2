@@ -96,7 +96,8 @@ def test_the_refusal_names_the_shot_the_move_and_both_ways_out():
     assert VC.video_move_problem('B11_S4_HAMLET_DAY', 'Smooth aerial push: the drone flies slowly forward') == (
         "shot B11_S4_HAMLET_DAY is AI video with a camera move ('Smooth aerial push: the drone flies slowly forward'): an AI-video shot's camera stands still, so the move "
         'would be dropped. Make it a still (visual_type image) whose `motion` makes a gentle move in the edit (push_in, push_out, pan_left, pan_right; a still that carries words only push_in or none), or keep it AI video '
-        'with camera_move empty and let the people and things move. Ask the operator which.')
+        'with camera_move empty and let the people and things move. Ask the operator which. '
+        'When the operator asked for this camera move in their own words, record those words in `camera_move_quote`: the plan then takes the move, with a warning that it may not come out.')   # 2 Dec 2026: the camera leeway
 
 
 @pytest.mark.parametrize('words', ['', '   ', 'none', 'None', 'static', 'still', 'fixed', 'locked off', 'locked-off', 'on a tripod', 'held still', 'no camera move', 'no movement',
@@ -139,7 +140,7 @@ def test_a_video_line_of_the_treatment_whose_picture_moves_the_camera_is_warned(
     out = VS.treatment_move_warnings(entry({'id': 'S1', 'route': 'video', 'picture': 'the camera tracks right, parallel to the walls'}))
     assert out == [{'gap_id': 'G1', 'shot_id': 'S1', 'kind': 'camera_on_video',
                     'message': "shot S1 is AI video and its picture moves the camera (\"tracks right\"): an AI-video shot's camera stands still; "
-                               'make it a still moved in the edit, or keep the camera still'}]
+                               'make it a still moved in the edit, or keep the camera still; when the operator asked for the move, the plan takes it with their words (`camera_move_quote`)'}]   # 2 Dec 2026: the camera leeway
 
 
 def test_a_line_with_routes_is_read_and_a_line_with_no_id_is_numbered():

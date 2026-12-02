@@ -270,7 +270,7 @@ def test_a_named_passer_by_is_no_longer_warned_and_old_answers_still_load():
 def test_a_circling_camera_is_not_refused():
     d = base()
     vs1(d)['camera_move'] = 'a slow orbit around the mason'
-    with pytest.raises(ValueError, match='is AI video with a camera move'):   # correction 1 (SK, 1 Dec 2026): refused like every move on an AI-video shot; no rule of its own for circling
+    with pytest.raises(ValueError, match='is AI video with a (camera move|circling camera)'):   # correction 1 (SK, 1 Dec 2026): refused like every move on an AI-video shot; no rule of its own for circling
         check(d)
     assert not hasattr(VC, 'CIRCLING')
 

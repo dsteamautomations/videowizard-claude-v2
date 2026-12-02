@@ -16,7 +16,7 @@ from . import visuals_stage as VS
 from .config import settings
 from .errors import Problem
 from .planning.digest import digest
-from .visual_contract import need, route_of
+from .visual_contract import need, route_of, video_move
 
 HOW = 'guide'   # the kind of attempt in the record of generations
 
@@ -28,6 +28,10 @@ TAKE_OPEN = ('Edit the video. It is a rough 3D blocking render made of plain col
              'in its exact look. The image is exactly the first frame. Keep every movement, path, position and timing of the video exactly, and keep the camera exactly '
              'as in the video (held still on a tripod: no shake, no drift). One continuous shot: no cuts, no zoom, real-time speed, no slow motion. The small black squares on box '
              'people mark their face and chest, and the purple squares their back, so they show which way each person faces. Never show the boxes; no 3D-render look, no captions, no subtitles.')
+# The camera leeway (SK, 2 Dec 2026): a shot whose camera move the operator asked for. The layout video still shows one fixed position; these words carry the move.
+_FIXED, _NO_ZOOM = ', and keep the camera exactly as in the video (held still on a tripod: no shake, no drift)', 'no cuts, no zoom, '
+assert TAKE_OPEN.count(_FIXED) == 1 and TAKE_OPEN.count(_NO_ZOOM) == 1
+TAKE_OPEN_MOVE = TAKE_OPEN.replace(_FIXED, ', but not its camera: the camera makes one move over the whole shot: {move}; steady, no shake').replace(_NO_ZOOM, 'no cuts, ')
 # layout B (SK, 20 Nov 2026): said only when the shot's video was rendered flat (its render records the look); the first frame and the still keep EEVEE's light
 FLAT_LINE = ('The video is drawn in flat colours with thin black outlines only to mark the layout; the footage shows neither: '
              'its light, shadows and surfaces are those of the image.')
@@ -672,7 +676,7 @@ def effective_prompt(g, words):
     """The prompt as sent: the fixed opening, the flat look explained when the video has it, the line that explains the marks when the guide has them,
     the writer's blocks, the two fixed closing lines."""
     flat = (g.get('render') or {}).get('look') == 'flat'
-    lines = [TAKE_OPEN] + ([FLAT_LINE] if flat else []) + [x for x in [marks_line(g.get('marks'), 'video', flat, g.get('fronts'))] if x]
+    lines = [TAKE_OPEN_MOVE.replace('{move}', g['camera_move'].rstrip('. ')) if g.get('camera_move') else TAKE_OPEN] + ([FLAT_LINE] if flat else []) + [x for x in [marks_line(g.get('marks'), 'video', flat, g.get('fronts'))] if x]
     lines.append(words.strip())
     lines += [l for l in (LIGHT_LINE, SILENCE_LINE) if l.lower() not in words.lower()]
     return '\n'.join(lines)
@@ -690,6 +694,7 @@ def set_prompt(conn, store, user, run, outputs, shot_id, prompt):
     need(not wrong, 'Not sent as written: ' + '; '.join(wrong) + '.')
     need('ONE action only' in words, 'Open the action paragraph with "ONE action only:" and give a second on every move, repeating the guide\'s own times.')
     g['take_prompt'] = {'prompt': words, 'by': user['id'], 'by_name': user.get('name') or '', 'at': now()}
+    g['camera_move'] = video_move(VS.guarded(lambda: VS.locate(store, session, shot_id))[3])   # 2 Dec 2026: the move the operator asked for, from the plan
     VS.save_session(store, run, session)
     return {'shot_id': shot_id, 'words': len(words.split()), 'prompt': effective_prompt(g, words),
             'next': 'Run `vw visuals next`: the server orders the take itself when the operator approved the picture with "Approve and shoot"; no card asks for it.'}
@@ -731,6 +736,7 @@ def shoot(conn, store, user, run, outputs, shot_id, quote, again=False, same=Fal
     plan, gap, scene, shot = VS.guarded(lambda: VS.locate(store, session, shot_id))
     VS._no_question(session, shot_id)
     g = entry_of(session, shot_id)
+    g['camera_move'] = video_move(shot)   # 2 Dec 2026: read again at the order, so a plan changed since the words is honoured
     need(shot_id not in (session.get('selections') or {}), f'{shot_id} has a take selected: no new take is made while it stands. To make another, the operator rejects the selected take first.')   # design/222, the second critic's point 3
     card = ready_card(session, shot_id, take_price())
     need(card['missing'] != ['the rendered guide'],   # release 4: only the video is awaited: said plainly; no take is ever sent without the whole video

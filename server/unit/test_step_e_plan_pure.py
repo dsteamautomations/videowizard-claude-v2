@@ -33,10 +33,10 @@ def test_every_ai_video_shot_counts_one_still_whatever_its_end_state():
 def test_a_camera_that_circles_a_person_is_planned_like_a_pan():
     d = base()
     vs1(d)['camera_move'] = 'a slow orbit around the mason'
-    with pytest.raises(ValueError, match='is AI video with a camera move'):   # correction 1 (SK, 1 Dec 2026): refused like every move on an AI-video shot; no rule of its own for circling
+    with pytest.raises(ValueError, match='is AI video with a (camera move|circling camera)'):   # correction 1 (SK, 1 Dec 2026): refused like every move on an AI-video shot; no rule of its own for circling
         check(d)
     vs1(d)['camera_move'] = 'it turns slowly to the left to follow her'
-    with pytest.raises(ValueError, match='is AI video with a camera move'):   # correction 1 (SK, 1 Dec 2026): refused like every move on an AI-video shot; no rule of its own for circling
+    with pytest.raises(ValueError, match='is AI video with a (camera move|circling camera)'):   # correction 1 (SK, 1 Dec 2026): refused like every move on an AI-video shot; no rule of its own for circling
         check(d)
 
 

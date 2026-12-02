@@ -297,6 +297,7 @@ class Shot(Model):
     relation: Literal['illustration', 'explanation', 'evocation', 'counterpoint', 'anticipation', 'bridge', 'context']
     framing: str = Field(min_length=1, max_length=2000)
     camera: str = Field(min_length=1, max_length=2000)
+    camera_move_quote: str = Field(default='', max_length=300)   # 2 Dec 2026 (the camera leeway): the operator's own words asking for the move in camera_move; with them an AI-video shot's move is taken, with a warning
     camera_move: str = Field(default='', max_length=200)   # on an AI-video shot: empty or a no-move word (correction 1); free words are kept only for the retired picture-to-video route
     end_state_exact: bool = False   # design/112 S1: the take ends on an exact end image; otherwise the start image and the motion alone
     focus: str = Field(min_length=1, max_length=2000)
@@ -606,16 +607,39 @@ def camera_words(shot):
 NO_MOVE = re.compile(r"^\s*(none|no(\s+camera)?\s+move(ment)?|static|still|fixed|locked(?:[- ]off)?|on a tripod|held still)\b", re.I)   # correction 1 (VW-26, 1 Dec 2026)
 
 
-def video_move_problem(shot_id, camera_move):
+CAMERA_CIRCLES = re.compile(r'\b(orbit\w*|circl\w+|arc(?:s|ed|ing)?\s+around|360)\b', re.I)   # 2 Dec 2026: refused on AI video, with or without the operator's words
+
+
+def _no_move(cm):
+    return not cm or bool(NO_MOVE.match(cm) and not camera_words({'camera_move': cm}))
+
+
+def video_move_problem(shot_id, camera_move, quote=''):
     """Correction 1 (VW-26; SK, 1 Dec 2026: "Refuse it"): the refusal for an AI-video shot whose camera_move names a move, else ''. An AI-video
     shot is made from a guide whose camera is one fixed position (the guide skill; guide.py TAKE_OPEN), so a move would be dropped. It passes
-    when camera_move is empty, or starts with a no-move word and names no move after it."""
+    when camera_move is empty, or starts with a no-move word and names no move after it.
+    The camera leeway (SK, 2 Dec 2026): a move passes too when `quote` holds the operator's words asking for it; a circling camera never passes.
+    (From 1 Dec to 2 Dec 2026 every move was refused, whoever asked.)"""
     cm = str(camera_move or '').strip()
-    if not cm or (NO_MOVE.match(cm) and not camera_words({'camera_move': cm})):
+    if _no_move(cm):
+        return ''
+    if CAMERA_CIRCLES.search(cm):   # SK, 2 Dec 2026: "We can remove that circling camera for now. As we have not tested that yet"
+        return (f"shot {shot_id} is AI video with a circling camera ({cm[:80]!r}): a camera that circles its subject is not tried yet and is not made. "
+                'Choose a side glide, a steady push-in or a static camera, or make it a still moved in the edit.')
+    if str(quote or '').strip():   # the camera leeway: the operator asked for it; the plan check warns (camera_move_trial)
         return ''
     return (f"shot {shot_id} is AI video with a camera move ({cm[:80]!r}): an AI-video shot's camera stands still, so the move would be dropped. "
             'Make it a still (visual_type image) whose `motion` makes a gentle move in the edit (push_in, push_out, pan_left, pan_right; a still that carries words only push_in or none), '
-            'or keep it AI video with camera_move empty and let the people and things move. Ask the operator which.')
+            'or keep it AI video with camera_move empty and let the people and things move. Ask the operator which. '
+            'When the operator asked for this camera move in their own words, record those words in `camera_move_quote`: the plan then takes the move, with a warning that it may not come out.')
+
+
+def video_move(shot):
+    """The camera leeway (SK, 2 Dec 2026): the camera move an AI-video shot is made with, else ''. Only a move the operator asked for in their own
+    words (camera_move_quote), and never a circling camera. The take's words carry it (guide.effective_prompt)."""
+    cm = str(shot.get('camera_move') or '').strip()
+    ok = shot.get('visual_type') == 'video' and str(shot.get('camera_move_quote') or '').strip() and not _no_move(cm) and not CAMERA_CIRCLES.search(cm)
+    return cm if ok else ''
 
 
 def need(value, message):
@@ -940,7 +964,7 @@ def _validate_plan(document, source_gaps, fps=None, film_frames=None, frozen_lim
                             if seconds is not None and shot.visual_type in GRAPHIC_TYPES + ('drawn',) and seconds < MIN_GRAPHIC_S:
                                 warnings.append({'shot_id': shot.id, 'kind': 'graphic_short', 'message': f'shot {shot.id} is a graphic of {seconds:.1f} s: at least {MIN_GRAPHIC_S} s to read it'})
                             if shot.visual_type == 'video':   # correction 1: a camera move on an AI-video shot is never made
-                                need(not video_move_problem(shot.id, shot.camera_move), video_move_problem(shot.id, shot.camera_move))
+                                need(not video_move_problem(shot.id, shot.camera_move, shot.camera_move_quote), video_move_problem(shot.id, shot.camera_move, shot.camera_move_quote))
                             if shot.visual_type in STILL_TYPES + ('animation',):   # design/89 B2: graphics move closer only; a frozen still says why
                                 need(shot.visual_type not in GRAPHIC_TYPES or shot.motion in ('push_in', 'none'), f'shot {shot.id}: a graphic moves closer only (push_in) or not at all, so its labels never slide out of frame.')
                                 need(not shot.carries_text or shot.motion in ('push_in', 'none'), f'shot {shot.id} carries text (a label, a title, a caption): it moves by push_in or not at all, never a pan; no crop or pan cuts into its words.')
@@ -1505,6 +1529,7 @@ def _graphics_run(gap_id, ids, seconds):   # design/93 G1
 # design/124 Change 8: the warnings that change what the operator will see, each in one plain sentence shown with its gap on the plan step;
 # the technical ones stay between the assistant and the server.
 WARNING_PLAIN = {
+    'camera_move_trial': 'You asked for a camera move in this AI-video shot. It may not come out; the first, small take will show it.',   # 2 Dec 2026: the camera leeway
     'cut_off_pause': 'This cut falls in the middle of a sentence, not in a pause.',
     'words_off_picture': 'This picture is not on screen when its words are spoken.',
     'state_off_words': 'A part of this graphic appears before or after the words it shows.',
