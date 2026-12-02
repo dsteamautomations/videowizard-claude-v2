@@ -21,7 +21,7 @@ from pathlib import Path
 
 from psycopg.types.json import Jsonb
 
-from . import apify, core, film, generations, image_check, jobs, keys, library, still_push, video_generators
+from . import apify, core, film, generations, image_check, jobs, keys, library, runlog, still_push, video_generators
 from . import footage as FM   # design/88
 from .config import settings
 from .errors import Problem, UNEXPECTED
@@ -543,6 +543,13 @@ def carried_warnings(session, run, plan, outputs):
                             'message': f"shot {sh['id']} is a drawn graphic that carries text and lists no labels. Add scene_motion: {{labels: [every text the viewer reads, word for word, "
                                        'never the corner note], cues: [{selector: "#id", word or at_s}]} to it now, in the plan; if its only text is the corner note or a logo '
                                        'picture, set carries_text to false on it. `vw motion brief` is refused for every drawn shot until then.'})
+            if labelled and session.get('icon_rule') and sh.get('graphic_kind') != 'icon' and sh['visual_type'] in ('image', 'drawn') and ICON_WORDS.search(icon_text(sh)):
+                out.append({'kind': 'icons_painted', 'shot_id': sh['id'],   # I4 (SK, 2 Dec 2026): icons are always drawn on a film that draws
+                            'message': f"shot {sh['id']} is a painted picture and its words say icons: on this film icons are always drawn, in the film's one icon style. "
+                                       'Make it a drawn shot with graphic_kind: icon, or take the icons out of its words.'} if sh['visual_type'] == 'image' else
+                           {'kind': 'icon_kind', 'shot_id': sh['id'],   # decision 4: the plan names an icon shot
+                            'message': f"shot {sh['id']} is a drawn graphic whose words say icons and its kind is {sh.get('graphic_kind') or 'diagram'}: set graphic_kind to icon, so its "
+                                       "icons follow the film's one icon style and are drawn once on the icon sheet; or take the icons out of its words."})
             if sh['visual_type'] == 'drawn' and not film.camera_allowed(run, sh.get('camera_flow')):   # design/221 section 10 point 4: a warning, never a refusal
                 out.append({'kind': 'camera_flow', 'shot_id': sh['id'],
                             'message': f"shot {sh['id']}: the camera flow {film.CAMERA[sh.get('camera_flow') or 'fixed'][0]} is not one the film's motion style allows "
@@ -834,6 +841,8 @@ def new_version(store, run, session, plan, user, warnings, answers=''):
              f"This plan does not change {answers}: `--answers {answers}` goes with the plan change the operator's answer asks for "
              f"(\"{answer['answer']}\" to \"{answer['question']}\"). Change {answers} as the answer says and propose again; nothing was stored.")
     version = len(session['versions']) + 1
+    if version == 1:   # SK, 2 Dec 2026 (decision 5): one icon style per film holds for a film whose first plan version is proposed from now on; a film past it is not asked and not changed
+        session['icon_rule'] = True
     record = {'run_id': str(run['id']), 'version': version, 'source_plan_digest': session['source']['plan_digest'], 'document': plan,
               'by': user['id'], 'at': datetime.now(timezone.utc).isoformat()}
     pk = save_json(store, key(run, f'plan-v{version}.json'), record)
@@ -7015,7 +7024,7 @@ def set_motion(store, user, run, outputs, shot_id, name, content, rules_text='',
         need(not opens_changed(session, prev, st), STILL_OPENS.format(shot=shot_id, prev=prev))
         need(passed_project(session, guarded(lambda: locate(store, session, prev))[3]), CHAIN_FIRST.format(shot=shot_id, prev=prev))
     if not still and session.get('motion_parts'):   # release 2, F11: no animated project while a new parts file waits for the operator, or was rejected (its brief is refused too)
-        need_parts(plan, session)
+        need_parts(plan, session, run)
     els = {e['id']: e for e in plan.get('elements') or []}
     placed = lambda ids: any(re.search(r'href\s*=\s*["\']#' + re.escape(i) + r'["\']', text) for i in ids)
     for p in shared:   # fix set A1.1: a shape that is no thing of the plan, drawn once: the drawings its part names place it
@@ -7038,6 +7047,8 @@ def set_motion(store, user, run, outputs, shot_id, name, content, rules_text='',
          'brief-lines.json is not the brief\'s lines as `vw motion brief` wrote them: run `vw motion brief --shot ' + shot_id + '` again, read the rules again, then upload.')
     lines = brief_lines or motion_brief(store, run, outputs, shot_id)['lines']   # design/221 S3: the brief the rules were written from, line by line
     held = pictures.rules_of(rules_text)
+    if shot_id in icon_ids(plan, session):   # I5 (SK, 2 Dec 2026): the drawing's check carries the icon-style must
+        need(any(h['id'] == pictures.rule_id(icon_must(run)) and h.get('class') != 'should' for h in held), ICON_RULE_MISSING.format(shot=shot_id, must=icon_must(run)))
     odd = next((h['rule'] for h in held if pictures.RULE_MARKED.match(h['rule'])), None)   # release 2, F13: a mark the server cannot read is never kept as the rule's words
     need(not odd, RULE_MARK.format(shot=shot_id, rule=odd))
     cmp = comparing(session, plan, held)
@@ -7282,6 +7293,115 @@ PARTS_EVERY = ('Shapes that are no thing of the plan repeat too: read every spec
                '(data-shots, from: {ids}). Where two specs give another count or proportion for the same shape, that is an open choice: answer with it '
                'and the count you recommend.')   # fix set A1.1, A1.5
 PARTS_NONE = 'No shape repeats across the drawings: there are no shared parts. Brief the drawings now (`vw motion brief --shot S`).'   # fix set A1.1: nothing to show, so no card
+# ---------- one icon style per film (SK, 2 Dec 2026; I1 to I8, decisions 4 to 6) ----------
+
+ICON_WORDS = re.compile(r'\bicons?\b', re.I)   # ponytail: the bare word, so "a cultural icon" is warned too (a warning, never a refusal); a list of meanings if it is noisy
+ICON_MUST_HEAD = "Every icon is drawn in the film's icon style"
+ICON_ASK = ("The film's icon style is not recorded: it is asked by the server's card (`vw visuals next`): show that card. "
+            'No brief of a shot that shows icons before.')
+ICONS_FIRST = ('This film shows icons ({shots}): every icon is drawn once on the icon sheet, before any brief. Run `vw motion parts`, start one `vw-motion-parts` helper, '
+               'and upload its file with `vw motion parts --file work/motion/parts/parts.svg`; the operator approves its picture in the chat (`vw visuals next`). '
+               'Then brief each drawing.')
+ICONS_TOO = ' The icons of {shots} are drawn on the same file, the icon sheet.'
+ICONS_MISSING = ('The icon sheet has no icon of {shots}: draw every icon an icon shot shows once, as <symbol id="part-icon-<name>" data-shots="<the shots that show it>">, '
+                 'on the same sheet (work/motion/parts/parts.svg), and upload it again; the operator approves the sheet in the chat (`vw visuals next`).')
+ICONS_STALE = ('The icon style changed after the icon sheet was approved: run `vw motion parts` again (its brief carries the new style), give it to a `vw-motion-parts` helper '
+               'to draw the icons again, upload the file and have the operator approve it in the chat (`vw visuals next`).')
+ICON_RULE_MISSING = ('{shot} shows icons: its rules need this one, as a must, word for word: "{must}". Add it to work/motion/{shot}/rules.md as `must (still): …` '
+                     'and upload again.')
+ICON_DROPPED = ("{shot}: the operator dropped the icon that is not in the film's icon style: take the icon out of the shot in the plan (its words, its labels and cues), "
+                'propose the plan, then rebuild the drawing from round 1 without it.')
+ICON_NONE = 'This film shows no icons (no drawn shot of its plan has graphic_kind icon): its icon style is not asked.'
+
+
+def icon_text(shot):
+    return ' '.join(str(shot.get(k) or '') for k in ('title', 'purpose', 'depicts', 'message', 'focus', 'production_method', 'information_progression'))
+
+
+def icon_ids(plan, session):
+    """The icon shots: the drawn shots of the plan's chosen scenes that the plan names as icons (decision 4: `graphic_kind: icon`). None for a film
+    whose first plan version is from before the rule (decision 5: not asked, not changed)."""
+    if not session.get('icon_rule'):
+        return []
+    return [s['id'] for g_ in plan['gaps'] for sc in chosen_scenes(g_, session['choice_selections'].get(g_['gap_id'])) for s in sc['shots']
+            if s.get('visual_type') == 'drawn' and s.get('graphic_kind') == 'icon']
+
+
+def icon_must(run):
+    return f'{ICON_MUST_HEAD}: {film.icon_line(run)}.'
+
+
+def icon_failed(rec):
+    """I7: the icon-style must is among the failed musts of this verdict."""
+    return any(r.get('pass') is False and r.get('class') != 'should' and str(r.get('rule') or '').startswith(ICON_MUST_HEAD) for r in (rec or {}).get('rules') or [])
+
+
+def icon_held_next(shot_id):
+    return (f"Held: the icon-style must fails. Render it (`vw motion render --shot {shot_id}`): the operator decides on its card in the chat (`vw visuals next`): "
+            'keep it, change it or drop it. Do not change the style or redraw it another way first.')
+
+
+def icon_colours(plan, run):
+    """I2: the three colours offered with the card, from the film's palette (the plan's, then the film record's): the ground it names (else its first
+    colour) as the background, the most readable other colour as the main, the next as the accent. None when it names fewer than three as #RRGGBB."""
+    from .font_sample import _contrast
+    text = str(((plan.get('foundation') or {}).get('graphic_style') or {}).get('palette') or '') + ' ' + str(film.colours(run) or '')
+    found = list(dict.fromkeys(c.upper() for c in re.findall(r'#[0-9A-Fa-f]{6}\b', text)))
+    if len(found) < 3:
+        return None
+    bg = (ground_colour(plan, run) or found[0]).upper()
+    rest = sorted((c for c in found if c != bg), key=lambda c: -_contrast(bg, c))
+    return {'main': rest[0], 'accent': rest[1], 'background': bg}
+
+
+def icon_reopens(session, plan):
+    """What a change of the icon style reopens, in the change hint's words; '' when nothing stands on it yet."""
+    drawn = [p for p in (session.get('motion_parts_approved') or {}).get('parts') or [] if p['id'].startswith('part-icon-')]
+    made = [s for s in icon_ids(plan, session) if any(p.get('shot_id') == s for p in (session.get('motion_projects') or {}).values())]
+    bits = ([f"the icon sheet ({len(drawn)} icon{'' if len(drawn) == 1 else 's'}, approved), drawn and approved again"] if drawn else []) \
+        + ([f"{len(made)} drawing{'' if len(made) == 1 else 's'} of icon shots ({', '.join(made)}), checked and made again"] if made else [])
+    return 'This change reopens: ' + '; '.join(bits) + '. Change it anyway, or keep it?' if bits else ''
+
+
+def set_icon_style(conn, store, user, run, outputs, value, quote, anyway=False):
+    """I8: the one function that records the film's icon style, for the card (chat and page) and for `vw icons`. `value`: the style, then the main
+    colour, the accent and the background as #RRGGBB; the style alone takes the colours recorded, else those of the film's palette. A change that
+    reopens work is said first and recorded only with `anyway`; a colour the palette lacks is added with the operator's words (as `vw motion
+    colour`); the choice and the words go to the run's log."""
+    _motion_run(run)
+    session = session_of(store, run, outputs)
+    plan = guarded(lambda: current_plan(store, session))
+    shots = icon_ids(plan, session)
+    need(shots, ICON_NONE)
+    was = film.icons(run)
+    style, *given = str(value or '').split() or ['']
+    if not given and style.lower() in film.ICON_STYLES:
+        given = [was[k] for k in film.ICON_ROLES] if was else list((icon_colours(plan, run) or {}).values())
+    doc = film.check('icons', ' '.join([style, *given]))
+    now = {'style': doc['value'], **doc['colours']}
+    hint = icon_reopens(session, plan) if was and was != now and not anyway else ''
+    if hint:
+        return {'not_recorded': True, 'reopens': hint,
+                'then': 'Say this to the operator, word for word. On "Change it anyway" send the same again with --anyway; on "Keep it" send nothing: nothing was changed.'}
+    run['film'] = film.record(conn, user, run, 'icons', ' '.join([doc['value'], *doc['colours'].values()]), quote)
+    palette = {c.upper() for c in re.findall(r'#[0-9A-Fa-f]{6}\b', str(((plan.get('foundation') or {}).get('graphic_style') or {}).get('palette') or '') + ' ' + str(film.colours(run) or ''))}
+    new = [(role, c) for role, c in doc['colours'].items() if c not in palette]
+    for role, c in new:   # a colour outside the film's palette: added with the operator's words
+        added_colour(session, plan, user, f'icons, {role} colour', c, f'the {role} colour of the icons', "the film's icon style", shots, quote)
+    if new:
+        save_session(store, run, session)
+    said = f"{doc['value']} (main {now['main']}, accent {now['accent']}, background {now['background']})"
+    try:
+        runlog.write(conn, {'run_id': run['id'], 'stage': 'visuals', 'kind': 'step', 'about': 'the film', 'rule': 'one icon style per film (SK, 2 Dec 2026)',
+                            'entry': f'the icon style of the film: {said}', 'by_kind': 'operator', 'by_name': user.get('name') or '', 'quote': quote, 'request_id': None})
+    except Exception as exc:   # noqa: BLE001: a log that cannot be written never holds the answer
+        logging.getLogger(__name__).warning('icon style not logged: %s', exc)
+    return {'recorded': True, 'icons': now,
+            'tell': f"Icon style: {film.icon_line(run)}. Every icon of this film follows it. To change it later: `vw icons <style> [<main> <accent> <background>] --quote \"<their words>\"`."
+                    + (' It changed: the icon sheet is drawn again in the new style and approved again (`vw motion parts`), and the rules of every icon shot are read again.'
+                       if was and was != now else '')}
+
+
 MOTION_PARTS_CHANGED = 'Its parts changed since this drawing was rendered: render it again (`vw motion render --shot {shot}`); nothing is rebuilt.'
 
 
@@ -7291,15 +7411,26 @@ def parts_ready(session):
     return bool(ok) and ok.get('sha256') == (session.get('motion_parts') or {}).get('sha256')
 
 
-def need_parts(plan, session):
-    """design/221 row 1: with two or more drawn graphics, no brief before the shared parts are approved."""
-    n = len(drawn_ids(plan, session))
-    if n < 2:
+def icons_lacking(icons, parts):
+    """I6: the icon shots none of these parts draws an icon for (`part-icon-…`, naming the shot in data-shots)."""
+    return [s for s in icons if not any(p['id'].startswith('part-icon-') and s in (p.get('shots') or []) for p in parts)]
+
+
+def need_parts(plan, session, run=None):
+    """design/221 row 1: with two or more drawn graphics, no brief before the shared parts are approved. I6 (SK, 2 Dec 2026): the same file is the
+    film's icon sheet: a film with an icon shot needs it also with one drawn graphic; an icon shot the approved sheet draws no icon for, or a sheet
+    approved for another icon style (`run` given), is refused."""
+    n, icons = len(drawn_ids(plan, session)), icon_ids(plan, session)
+    if n < 2 and not icons:
         return
     up = session.get('motion_parts') or {}
-    need(up, PARTS_FIRST.format(n=n))
+    need(up, ICONS_FIRST.format(shots=', '.join(icons)) if n < 2 else PARTS_FIRST.format(n=n) + (ICONS_TOO.format(shots=', '.join(icons)) if icons else ''))
     need(not up.get('rejected'), PARTS_REJECTED.format(words=(up.get('rejected') or {}).get('words')))
     need(parts_ready(session), PARTS_WAIT)
+    ok = session['motion_parts_approved']
+    lack = icons_lacking(icons, ok.get('parts') or [])
+    need(not lack, ICONS_MISSING.format(shots=', '.join(lack)))
+    need(run is None or not icons or ok.get('icons') == film.icon_line(run), ICONS_STALE)
 
 
 def _part_names(p, shot):
@@ -7389,8 +7520,8 @@ def parts_brief(store, run, outputs):
     _motion_run(run)
     session = session_of(store, run, outputs)
     plan = guarded(lambda: current_plan(store, session))
-    ids = drawn_ids(plan, session)
-    need(len(ids) >= 2, PARTS_ONE)
+    ids, icons = drawn_ids(plan, session), icon_ids(plan, session)
+    need(len(ids) >= 2 or icons, PARTS_ONE)
     briefs = [motion_brief(store, run, outputs, sid, session=session) for sid in ids]
     shots = {sid: guarded(lambda sid=sid: locate(store, session, sid))[3] for sid in ids}
     bare = [sid for sid in ids if shots[sid].get('drawing_spec') and (session.get('spec_approvals') or {}).get(sid, {}).get('digest') != spec_digest(shots[sid]['drawing_spec'])]
@@ -7400,6 +7531,10 @@ def parts_brief(store, run, outputs):
     head = ['# Shared parts of the drawn graphics', '', f"Things shown by two or more drawings (each is a part to draw once): {twice or 'none'}.",
             'Things of the plan (data-element names the id): ' + '; '.join(f"{e} {x.get('name') or e}" for e, x in els.items()) + '.',
             PARTS_EVERY.format(ids=', '.join(ids))]   # fix set A1.1: every shape that repeats, not only the plan's things
+    if icons:   # I6: the icon sheet
+        head.append(f"Icon sheet: {', '.join(icons)} show{'s' if len(icons) == 1 else ''} icons. Draw every icon these shots show once, each as "
+                    '<symbol id="part-icon-<name>" data-shots="<the shots that show it>">, also an icon one drawing alone shows, all in the film\'s icon style: '
+                    f'{film.icon_line(run)}. An icon added to the plan later is drawn onto this same file.')
     return {'brief': '\n'.join(head + [f"\n## {b['shot_id']}\n\n{b['brief']}" for b in briefs]), 'refs': need_pictures(store, run, session, list(dict.fromkeys(r for b in briefs for r in b['refs'])), 'The shared parts'),
             **({'rejected': (session.get('motion_parts') or {})['rejected']['words']} if (session.get('motion_parts') or {}).get('rejected') else {})}
 
@@ -7411,7 +7546,8 @@ def set_parts(store, user, run, outputs, name, content):
     _motion_run(run)
     session = session_of(store, run, outputs)
     plan = guarded(lambda: current_plan(store, session))
-    need(len(drawn_ids(plan, session)) >= 2, PARTS_ONE)
+    icons = icon_ids(plan, session)
+    need(len(drawn_ids(plan, session)) >= 2 or icons, PARTS_ONE)
     need(re.search(r'\.svg$', name or '', re.I) and content and len(content) <= motion.MAX_PARTS, 'The shared parts are one .svg file under 1 MB (work/motion/parts/parts.svg).')
     try:
         text = content.decode('utf-8')
@@ -7419,6 +7555,8 @@ def set_parts(store, user, run, outputs, name, content):
         text = ''
     parts, problems = motion.read_parts(text, {e['id'] for e in plan.get('elements') or []}, drawn_ids(plan, session)) if text else ([], ['the parts file is not UTF-8 text'])
     need(not problems, 'The parts file breaks the rules: ' + '; '.join(problems[:6]))
+    lack = icons_lacking(icons, parts)   # I6: every icon shot has its icons on the sheet (an empty file too is refused for it)
+    need(not lack, ICONS_MISSING.format(shots=', '.join(lack)))
     ok = session.get('motion_parts_approved') or {}   # issue 16 (R1): a part whose drawing is the same as in the approved file keeps the approved part's fingerprint,
     try:   # so a change of its labels alone makes no still, render or brief stale. Retired: any change inside a part's <symbol>, also of its labels or spacing, made them all stale
         was = motion.part_drawings(store.get(ok['key']).decode('utf-8')) if ok.get('parts') and parts else {}
@@ -7477,7 +7615,8 @@ def parts_answer(store, user, run, outputs, sha, ok, quote, words=''):
     need(up.get('sha256') == sha, 'These shared parts are not the latest upload: run `vw visuals next` again.')
     at = datetime.now(timezone.utc).isoformat()
     if ok:
-        session['motion_parts_approved'] = {**{k: up[k] for k in ('sha256', 'key', 'parts')}, 'quote': quote, 'by': user['id'], 'at': at}
+        session['motion_parts_approved'] = {**{k: up[k] for k in ('sha256', 'key', 'parts')}, **({'icons': film.icon_line(run)} if film.icons(run) else {}),   # I6: the icon style the sheet was approved in
+                                            'quote': quote, 'by': user['id'], 'at': at}
         up.pop('rejected', None)
         save_session(store, run, session)
         stale = parts_changed(store, session)
@@ -7972,7 +8111,7 @@ def animation_round(session, shot_id, said):
     (frames a "not seen" asked for, a check sent again); else one more. A still's rounds are its own and are never counted here."""
     mine = [c for c in (session.get('motion_checks') or {}).get(shot_id) or [] if not c.get('still')]
     ans = (session.get('motion_held') or {}).get(shot_id) or {}
-    if ans.get('answer') == 'reject':   # rebuilt from round 1: only the checks after the rejected one count
+    if ans.get('answer') in ('reject', 'drop'):   # rebuilt from round 1: only the checks after the rejected one count
         at = max((i for i, c in enumerate(mine) if (c.get('sha256'), c.get('round')) == (ans.get('sha256'), ans.get('round'))), default=-1)
         mine = mine[at + 1:]
     if not mine:
@@ -7990,10 +8129,15 @@ def held_drawing(session, shot_id):
     """design/221 row 18: the latest verdict of the shot's animated project when a must still fails after its last round (3, or 4 after "One more
     round") and the operator has not answered its card; else None."""
     rec = next((c for c in reversed((session.get('motion_checks') or {}).get(shot_id) or []) if not c.get('still')), None)
-    if not rec or not held_rules(rec) or int(rec.get('round') or 1) < HELD_ROUNDS + bool((session.get('motion_more') or {}).get(shot_id)):
-        return None
+    if not rec or not held_rules(rec) or (int(rec.get('round') or 1) < HELD_ROUNDS + bool((session.get('motion_more') or {}).get(shot_id)) and not icon_failed(rec)):
+        return None   # I7 (SK, 2 Dec 2026): a failed icon-style must holds the drawing at once, whatever its round
     ans = (session.get('motion_held') or {}).get(shot_id) or {}
     return None if (ans.get('sha256'), ans.get('round')) == (rec.get('sha256'), rec.get('round')) else rec
+
+
+def held_choices(rec):
+    """The answers a held drawing takes; `drop` only when its icon-style must failed (I7: keep it, change it or drop it)."""
+    return ('select', 'reject', 'more') + (('drop',) if icon_failed(rec) else ())
 
 
 def held_answer(conn, store, user, run, outputs, shot_id, job_id, choice, quote, words=''):
@@ -8003,7 +8147,7 @@ def held_answer(conn, store, user, run, outputs, shot_id, job_id, choice, quote,
     session = session_of(store, run, outputs)
     rec = held_drawing(session, shot_id)
     need(rec, f'{shot_id}: no drawing of it is held now: run `vw visuals next`.')
-    need(choice in ('select', 'reject', 'more'), f'Not an answer to a held drawing: {choice!r} (select, reject or more).')
+    need(choice in held_choices(rec), f"Not an answer to a held drawing: {choice!r} ({', '.join(held_choices(rec)[:-1])} or {held_choices(rec)[-1]}).")
     need(choice != 'more' or not (session.get('motion_more') or {}).get(shot_id), HELD_MORE_USED.format(shot=shot_id))
     words = str(words or '').strip()
     if choice == 'select' and not words:   # the critic's point 10a (release 1, B1): one click, as on the page: no reason is asked; the fixed note says so
@@ -8018,7 +8162,10 @@ def held_answer(conn, store, user, run, outputs, shot_id, job_id, choice, quote,
     save_session(store, run, session)
     if choice == 'select':
         return {**out, 'recorded': True}
-    review_take(conn, store, user, run, outputs, job_id, 'rejected', words or ("one more round, at the operator's word" if choice == 'more' else ''), '', quote)
+    review_take(conn, store, user, run, outputs, job_id, 'rejected', words or ("one more round, at the operator's word" if choice == 'more' else
+                                                                                "the icon is dropped, at the operator's word" if choice == 'drop' else ''), '', quote)
+    if choice == 'drop':
+        return {'recorded': True, 'for_the_assistant': ICON_DROPPED.format(shot=shot_id)}
     if choice == 'more':
         return {'recorded': True, 'for_the_assistant': (f"{shot_id}: one more round, at the operator's word: give the open musts to a `vw-motion-shot` helper to redo it and "
                                                         'send its verdict as round 4. After it the operator decides again: select it anyway or reject it.')}
@@ -8211,13 +8358,15 @@ def motion_verdict(store, user, run, outputs, body, conn=None):
             if png and (was_st.get('approved') or {}).get('png') == png:   # the same picture made again (the parts changed elsewhere): its approval stays
                 st['approved'] = was_st['approved']
             session.setdefault('motion_stills', {})[shot['id']] = st
-    elif (not names and not blind) or (names and rnd >= top):   # design/221 row 18: a drawing held after its last round is bound too, rendered for its card
+    elif (not names and not blind) or (names and (rnd >= top or icon_failed(rec))):   # design/221 row 18: a drawing held after its last round is bound too, rendered for its card; I7: held at once
         bound[shot['id']] = sha
     elif bound.get(shot['id']) == sha:
         bound.pop(shot['id'])
     save_session(store, run, session)
     n_notes = f"{len(notes)} note{'' if len(notes) == 1 else 's'}"
-    if names and not still and rnd >= top:
+    if names and not still and icon_failed(rec):   # I7: no quiet switch
+        nxt = icon_held_next(shot['id'])
+    elif names and not still and rnd >= top:
         nxt = (f"Held after round {rnd}: {len(names)} must rule{' still fails' if len(names) == 1 else 's still fail'}. Render it (`vw motion render --shot {shot['id']}`): "
                "the operator decides on its card in the chat (`vw visuals next`): select it anyway with a reason, reject it, or one more round"
                + ('.' if top > HELD_ROUNDS else ' (once).'))
@@ -8256,6 +8405,8 @@ def motion_brief(store, run, outputs, shot_id, session=None, build=False, conn=N
     need(shot['visual_type'] == 'drawn', f"shot {shot['id']} is {shot['visual_type']}: a brief is for a drawn shot.")
     need_motion_style(run)   # design/221 S1: no brief before its facts: the motion style (asked at the treatment), then the font; a film from before passes as it did
     need_font(run, session)
+    icon = shot['id'] in icon_ids(plan, session)
+    need(not icon or film.icons(run), ICON_ASK)   # I3 (SK, 2 Dec 2026): no brief of an icon shot before the film's icon style
     fps, W, H = _film_frame(session)
     frames = shot['end_frame'] - shot['start_frame']
     exact = Fraction(frames) / Fraction(str(fps))
@@ -8295,7 +8446,7 @@ def motion_brief(store, run, outputs, shot_id, session=None, build=False, conn=N
                        'no scene_motion.labels: add scene_motion: {labels: [every text the viewer reads, word for word, never the corner note], cues: [{selector: "#id", word or at_s}]} '
                        f"to {'it' if one else 'each'} in the plan, then propose the plan. If the only text of a shot is the corner note or a logo picture, set carries_text to "
                        'false on that shot in the plan.')
-        need_parts(plan, session)   # design/221 row 1: two or more drawn graphics: their shared parts, drawn once and approved, before any brief
+        need_parts(plan, session, run)   # design/221 row 1: two or more drawn graphics: their shared parts, drawn once and approved, before any brief
         if prev:   # design/221 row 2: built on the earlier drawing's passed project and its last frame
             before = guarded(lambda: locate(store, session, prev))[3]
             sha, on = passed_project(session, before), opens_on(session, prev)
@@ -8332,6 +8483,8 @@ def motion_brief(store, run, outputs, shot_id, session=None, build=False, conn=N
               ('Continues from', f"Continues from {prev}: this drawing is built on {prev}'s project: start from a copy of {prev}'s files and from {prev}'s last frame, and open "
                                  f"exactly as {prev} ends (same framing, same size, same parts). Its still end-frame comes first, built from {prev}'s approved still end-frame "
                                  f"(from-{prev}/opens-on.png, with that still's files); the motion is started only after {prev}'s project has passed its fact check." if prev else ''),   # design/221 row 2; the critic's point 7
+              ('Icon style', f"Icon style (the film's, chosen by the operator): {film.icon_line(run)}. Every icon of this drawing is in it; an icon of the icon sheet is placed, "
+                             f'never drawn again. The rule writer writes this one rule, as a must a still can show, word for word: "{icon_must(run)}"' if icon else ''),   # I5
               ('Palette', palette_line(plan, session, shot['id'])),   # design/218: the plan's palette; phase 3 part G: and the colours added for this drawing
               ('Fonts', f"Fonts: {', '.join(chr(34) + n + chr(34) for n in fonts[1])}, from assets/fonts/{' or assets/fonts/'.join(fonts[0])} with @font-face; no other family."
                + (f" The film's font is {film.font(run)}: every text is set in it (its family for each script, as named here; two files of one family are its regular and its bold); "

@@ -1781,9 +1781,53 @@ def _font_card(ctx):
     return item
 
 
+def _icon_card(ctx):
+    """One icon style per film (SK, 2 Dec 2026; I2, I3): asked once by a card of the server before the first brief of a shot that shows icons
+    and before the shared parts card: the sample picture (one icon in each style, in the film's colours; made once and kept), one button for each
+    style with the colours of the film's palette, and "Other colours" for the operator's own three. A palette that names no three colours: each
+    style button asks the three colours. None for a film with the style recorded, with no icon shot, that does not draw this way, or from before
+    the rule (decision 5)."""
+    from . import film as F, icon_sample
+    session, plan, run, store = ctx['session'], ctx['plan'], ctx['run'], ctx['store']
+    if F.older(run) or F.icons(run) or V.drawn_route(run) != 'motion' or not V.icon_ids(plan, session):
+        return None
+    offered = V.icon_colours(plan, run)
+    shown_in = offered or icon_sample.NEUTRAL
+    key = V.key(run, 'icon-sample-' + hashlib.sha256(json.dumps(shown_in, sort_keys=True).encode()).hexdigest()[:10] + '.png')
+    if not store.exists(key):
+        png = icon_sample.sample(shown_in)
+        if png:
+            store.put(key, png, 'image/png')
+    shown = store.exists(key)
+
+    def run_(choice, quote, words):
+        words = str(words or '')
+        style = choice if choice != 'other' else next((s for s in F.ICON_STYLES if re.search(rf'\b{s}\b', words, re.I)), '')
+        return V.set_icon_style(ctx['conn'], store, ctx['user'], run, ctx['outputs'], ' '.join([style, *re.findall(r'#[0-9A-Fa-f]{6}\b', words)]) if style else '', words.strip() or quote)
+    ask = 'Ask the operator the three icon colours (main, accent, background), each as #RRGGBB.'
+    buttons = [_button(s.capitalize(), s, words=not offered, tell='' if offered else ask) for s in F.ICON_STYLES]
+    if offered:
+        buttons.append(_button('Other colours', 'other', words=True, tell='Ask the operator the icon style and the three colours (main, accent, background), each as #RRGGBB.'))
+    said = (f"The colours, from the film's palette: main {offered['main']}, accent {offered['accent']}, background {offered['background']}." if offered else
+            "The film's palette names no three colours with their #RRGGBB: the operator gives the main colour, the accent and the background. The sample is drawn in neutral colours.")
+    return _item('icons:choose', 'icons', 'the icon style of the film', 'Which style do the icons of this film use?', run_, buttons,
+                 text='\n'.join([f'- {s.capitalize()}: {d.split(": ", 1)[1]}' for s, d in F.ICON_STYLES.items()] + ['', said, 'One icon style for the whole film; it is asked once.']
+                                + ([] if shown else [icon_sample.NOT_AVAILABLE])),
+                 show=[{'key': key, 'name': 'icon-sample.png'}] if shown else [])
+
+
+def _held_buttons(rec, more_used):
+    """The answers on a held drawing's card. I7 (SK, 2 Dec 2026): when its icon-style must failed: keep it, change it, or drop it."""
+    if V.icon_failed(rec):
+        first = [_button('Keep it', 'select'), _button('Change it', 'reject', words=True, tell='Ask the operator what to change in the icon, in their words.'), _button('Drop it', 'drop')]
+    else:
+        first = [_button('Select it anyway', 'select'), _button('Reject it', 'reject')]   # the critic's point 10a (release 1, B1): one click, the open musts are listed on the card
+    return first + ([] if more_used else [_button('One more round', 'more')])
+
+
 def _waiting_items(ctx):
-    font = _font_card(ctx) if ctx['plan'] else None
-    return ([font] if font else []) + _waiting_cards(ctx)
+    first = [c for c in ((_font_card(ctx), _icon_card(ctx)) if ctx['plan'] else ()) if c]
+    return first + _waiting_cards(ctx)
 
 
 def _waiting_cards(ctx):
@@ -1895,7 +1939,7 @@ def _waiting_cards(ctx):
                 _decided(conn, run, user, 'the shared parts', 'design/221 row 1 (the shared parts, approved in the chat)',
                          'the shared parts approved' if choice == 'approve' else f'the shared parts rejected: "{words}"', words or quote)
                 return out
-            items.append(_item(f"parts:{up['sha256'][:10]}", 'parts', where, f"The shared parts of the drawn graphics ({len(up['parts'])}): each is drawn once and every drawing uses it. Are they right?", run_,
+            items.append(_item(f"parts:{up['sha256'][:10]}", 'parts', where, f"The shared parts of the drawn graphics ({len(up['parts'])}){', with the icon sheet' if any(p['id'].startswith('part-icon-') for p in up['parts']) else ''}: each is drawn once and every drawing uses it. Are they right?", run_,
                                [_button('Approve', 'approve'), _button('Reject', 'reject', words=True, tell='Ask the operator what to change in the parts, in their words.')],
                                text='\n'.join(f"- {p['id']}: {p['title']}" + (f" ({els.get(p['element'], p['element'])})" if p.get('element') else '') for p in up['parts']),
                                show=[{'key': up['picture_key'], 'name': 'shared-parts' + ('.svg' if up['picture_key'].endswith('.svg') else '.png')}]))
@@ -1940,11 +1984,11 @@ def _waiting_cards(ctx):
                 out = V.held_answer(conn, store, user, run, outputs, group, str(job['id']), choice, quote, words)
                 _decided(conn, run, user, f'shot {group}', 'design/221 row 18 (a held drawing, decided in the chat)',
                          f'the held drawing selected anyway: "{words}"' if choice == 'select' else "one more round, at the operator's word" if choice == 'more'
-                         else 'the held drawing rejected' + (f': "{words}"' if words else ''), words or quote)
+                         else "the icon dropped, at the operator's word" if choice == 'drop' else 'the held drawing rejected' + (f': "{words}"' if words else ''), words or quote)
                 return out
-            buttons = [_button('Select it anyway', 'select'),   # the critic's point 10a (release 1, B1): one click, the open musts are listed on the card
-                       _button('Reject it', 'reject')] + ([] if (session.get('motion_more') or {}).get(group) else [_button('One more round', 'more')])
+            buttons = _held_buttons(rec, (session.get('motion_more') or {}).get(group))
             items.append(_item(f"held:{group}:{str(rec.get('sha256'))[:10]}:{rec.get('round')}", 'held drawing', where,
+                               f"{title(group)}: held: an icon is not in the film's icon style. Keep it, change it, or drop it?" if V.icon_failed(rec) else
                                f"{title(group)}: held after round {rec.get('round')}: {len(musts)} must rule{' still fails' if len(musts) == 1 else 's still fail'}. What do you decide?",
                                run_, buttons, text='\n'.join('- ' + m for m in musts),
                                show=[{'key': k, 'name': f'{group}-{n}'} for k, n in ((res.get('key'), 'drawing.mp4'), (res.get('sheet_key'), 'frames.jpg')) if k], name=title(group), head=P.heading_text(session, plan, [group])))
@@ -2368,6 +2412,8 @@ SAYS = {'Accept': 'Take it as it is', 'Change this': 'I will ask you what to cha
         'Make it': 'Make the set now (paid)', 'Yes, use it': 'Use the footage picture', 'Yes, make one': 'Have a set made (paid)',
         'Take the effect away': 'Make the drawing again without the added effect',
         'Select it anyway': 'Use it in the film as it is', 'Reject it': 'It is rebuilt from the start', 'One more round': 'The helpers try once more (allowed once)',
+        'Keep it': 'Use the drawing as it is, with the icon as drawn', 'Change it': 'The drawing is rebuilt with your words', 'Drop it': 'The icon is taken out of the shot',   # I7 (SK, 2 Dec 2026)
+        'Line': 'Outlines, no fill', 'Filled': 'Solid flat shapes', 'Illustrated': 'Drawn with flat shading', 'Other colours': 'You give the style and the three colours',
         'Use it as the reference': 'Take the footage picture; nothing is made', 'Make a clean set from it': 'A set is made from the footage picture', 'Have a set made': 'A set of three pictures is made',
         'No set needed': 'Its words carry it; nothing is made', 'Ask me each one': 'I ask you every thing in turn',
         'Make a set': 'A set is made of it; it comes back to you to judge', 'Minor corrections': 'Its pictures are corrected with your words; the rest of each is kept', 'Leave out': 'This thing gets no reference',

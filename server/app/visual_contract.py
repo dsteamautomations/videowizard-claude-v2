@@ -291,7 +291,7 @@ class Shot(Model):
     start_frame: int = Field(ge=0)
     end_frame: int = Field(gt=0)
     visual_type: Literal['image', 'video', 'diagram', 'animation', 'drawn', 'footage']   # design/113: drawn, a graphic the server renders from a declarative scene; design/124-b item 1: footage, a clip stretch or a footage frame
-    graphic_kind: Literal['diagram', 'chart', 'map', 'title', 'text'] = 'diagram'   # design/96 J2: what a graphic is checked for; leader lines only on a diagram
+    graphic_kind: Literal['diagram', 'chart', 'map', 'title', 'text', 'icon'] = 'diagram'   # design/96 J2: what a graphic is checked for; leader lines only on a diagram. SK, 2 Dec 2026 (decision 4): icon, a shot that shows icons, in the film's one icon style
     narration: str = Field(max_length=12000)
     purpose: str = Field(min_length=1, max_length=4000)
     relation: Literal['illustration', 'explanation', 'evocation', 'counterpoint', 'anticipation', 'bridge', 'context']

@@ -23,7 +23,12 @@ RETIRED_SHAPES = ('1:1', '4:5', 'square')   # SK, 2 Nov 2026 (design/138 A3): ke
 RATES = (24, 25, 30, 50, 60)                # design/139 Q2: whole rates; 23.976, 29.97 and 59.94 are offered as 24, 30 and 60
 FONTS = {'Noto Sans': 'NotoSans-Variable.ttf', 'Inter': 'Inter-Variable.ttf', 'Roboto': 'Roboto-Variable.ttf',
          'Montserrat': 'Montserrat-Variable.ttf', 'Lato': 'Lato-Regular.ttf'}   # design/139 Q4: files under server/fonts (renders have no network)
-LOCKS = {'category': 'visuals', 'shape': 'analysis', 'colours': None, 'font': None, 'motion': None, 'footage': None}   # the stage whose first job fixes the choice (footage: fixed by the media record, in `record`)
+LOCKS = {'category': 'visuals', 'shape': 'analysis', 'colours': None, 'font': None, 'motion': None, 'footage': None, 'icons': None}   # the stage whose first job fixes the choice (footage: fixed by the media record, in `record`)
+ICON_STYLES = {   # SK, 2 Dec 2026 (I1; decision 6: illustrated icons are vector drawings too, never painted): one icon style per film
+    'line': 'line icons: outlines of one stroke weight in the main colour, round ends and joins, no fill',
+    'filled': 'filled icons: solid flat shapes in the main colour, no outline',
+    'illustrated': 'illustrated icons: vector drawings with flat shading (a lighter and a darker tone of the main colour), never a photo or a painted picture'}
+ICON_ROLES = ('main', 'accent', 'background')
 FOOTAGE = ('own', 'none')   # SK, 23 Nov 2026: camera footage of the film's own, or none (asked with the title)
 OLDER = {'category': library.DEFAULT_CATEGORY, 'frame': '16:9', 'fps': 25, 'font': 'Noto Sans'}
 
@@ -234,6 +239,18 @@ def font_scripts(run):
     return set() if older(run) else set(_value(run, 'font').get('scripts') or ())
 
 
+def icons(run):
+    """The film's icon style, {'style', 'main', 'accent', 'background'}; None when not recorded (and for a film from before the film record)."""
+    v = None if older(run) else _value(run, 'icons')
+    return {'style': v['value'], **v['colours']} if v and v.get('value') else None
+
+
+def icon_line(run):
+    """The icon style as every brief, rule and card says it."""
+    i = icons(run)
+    return f"{ICON_STYLES[i['style']]}; main {i['main']}, accent {i['accent']}, background {i['background']} (the accent for one detail of an icon)" if i else ''
+
+
 def colours(run):
     """The operator's preferred colours as they said them, 'no preference', or None when not asked yet."""
     return None if older(run) else _value(run, 'colours').get('value')
@@ -327,6 +344,17 @@ def check(key, value, video=None, fps=None, scripts=None):
             have = [n for n in font_set() if _holds(n, scripts)]
             raise Problem(422, 'FILM_CHOICE', f"{value} has no {' or '.join(SCRIPT_NAMES[s] for s in lacks)} letters, and this film is written in {', '.join(SCRIPT_NAMES[s] for s in sorted(scripts))}; offer: {', '.join(have)}.")
         return {'value': value}
+    if key == 'icons':   # the style, then the main colour, the accent and the background
+        style, *given = value.split() or ['']
+        if style.lower() not in ICON_STYLES:
+            raise Problem(422, 'FILM_CHOICE', f'{style!r} is not an icon style; the styles are: {", ".join(ICON_STYLES)}.')
+        given = [c.upper() for c in given]
+        if len(given) != 3 or not all(re.fullmatch(r'#[0-9A-F]{6}', c) for c in given):
+            raise Problem(422, 'FILM_CHOICE', 'Give the three icon colours as #RRGGBB, in this order: main, accent, background.')
+        twice = next((c for c in given if given.count(c) > 1), None)
+        if twice:
+            raise Problem(422, 'FILM_CHOICE', f'Two of the icon colours are the same ({twice}): the main colour, the accent and the background are three different colours.')
+        return {'value': style.lower(), 'colours': dict(zip(ICON_ROLES, given))}
     if key == 'motion':
         name = value.lower()
         if name not in styles():

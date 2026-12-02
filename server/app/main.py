@@ -1231,11 +1231,12 @@ def post_library_unmark(run_id: UUID, body: LibraryOne, user=User, conn=DB):
 
 
 class FilmChoice(Write):   # design/137, design/139: one choice with the operator's words
-    key: Literal['category', 'shape', 'colours', 'font', 'motion', 'footage']   # design/179: the motion style; defect 70 (27 Nov 2026): 'footage', the intake's answer, which the tool has sent since 0.109.0 and `film.record` takes: it was refused here (422), so no new film could record its intake
+    key: Literal['category', 'shape', 'colours', 'font', 'motion', 'footage', 'icons']   # design/179: the motion style; defect 70 (27 Nov 2026): 'footage', the intake's answer, which the tool has sent since 0.109.0 and `film.record` takes: it was refused here (422), so no new film could record its intake
     value: str = Field(min_length=1, max_length=300)
     quote: str = Field(min_length=1, max_length=2000)
     video: str | None = None
     fps: int | None = None
+    anyway: bool = False   # SK, 2 Dec 2026: a change of the icon style that reopens work is recorded only after "Change it anyway"
 
 
 @app.get('/api/runs/{run_id}/film')
@@ -1285,6 +1286,10 @@ def get_font_sample(run_id: UUID, user=User, conn=DB):
 @app.post('/api/runs/{run_id}/film')
 def post_film(run_id: UUID, body: FilmChoice, user=User, conn=DB):
     run = core.load_run(conn, user, run_id, lock=True)
+    if body.key == 'icons':   # I8 (SK, 2 Dec 2026): the same server function as the card's buttons
+        status, resp = core.with_receipt(conn, user, body_dict(body), lambda: (200, visuals_stage.guarded(lambda: visuals_stage.set_icon_style(
+            conn, storage(), user, run, core.current_outputs(conn, run['id']), body.value, body.quote, body.anyway))))
+        return Response(resp, status_code=status)
     scripts = (_film_scripts(core.current_outputs(conn, run['id'])) | {'latin'}) if body.key == 'font' else None   # design/179 S6, S8: a font must hold the film's language
     status, resp = core.with_receipt(conn, user, body_dict(body), lambda: (200, _film_said(run, body.key, film.record(conn, user, run, body.key, body.value, body.quote, body.video, body.fps, scripts))))
     return Response(resp, status_code=status)
