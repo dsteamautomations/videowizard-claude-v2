@@ -46,9 +46,12 @@ def _windows_entries():
     return out
 
 
-def _mac_plist():
-    p = Path('/Applications/DaVinci Resolve/DaVinci Resolve.app/Contents/Info.plist')
-    if not p.exists():
+MAC_APPS = ('/Applications/DaVinci Resolve/DaVinci Resolve.app', '/Applications/DaVinci Resolve Studio.app', '/Applications/DaVinci Resolve.app')   # the usual install, then the App Store's two names (review of 2 Dec 2026; not tried on a Mac)
+
+
+def _mac_plist(apps=MAC_APPS):
+    p = next((Path(a) / 'Contents' / 'Info.plist' for a in apps if (Path(a) / 'Contents' / 'Info.plist').exists()), None)
+    if not p:
         return None
     import plistlib
     with p.open('rb') as f:
@@ -398,7 +401,7 @@ def compare(cuts, events, narration_pieces):
     for lane, got, want in plan:
         for i, (g, w) in enumerate(zip(got, want), 1):
             for k in ('file', 'record_in', 'record_out', 'source_in', 'source_out'):
-                if (not g['file'].replace('\\', '/').endswith(w['file'])) if k == 'file' else g.get(k) != w[k]:
+                if (g['file'].replace('\\', '/').rsplit('/', 1)[-1] != w['file'].rsplit('/', 1)[-1]) if k == 'file' else g.get(k) != w[k]:   # by the file's name: a relinked original lies in another folder (review of 2 Dec 2026; before: the whole path's end)
                     out.append({'cut': i if lane == 1 else f'voiceover {i}', 'file': w['file'], 'field': k, 'timeline': g.get(k), 'plan': w[k]})
         if len(got) != len(want):
             out.append({'cut': None, 'file': 'voiceover' if lane == -1 else 'video', 'field': 'count', 'timeline': len(got), 'plan': len(want)})

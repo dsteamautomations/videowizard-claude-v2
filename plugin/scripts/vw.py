@@ -4030,6 +4030,8 @@ def cmd_delivery(a):
             relinked = None
             if a.originals:   # design/115 H4: the relink check first; its corrected timeline is the one imported
                 import csv
+                if not (ws / 'edit' / 'Relink-list.csv').exists():   # review of 2 Dec 2026: this was a raw error
+                    emit({'action': 'refused', 'message': 'The edit folder has no Relink-list.csv, so the originals cannot be checked. Run `vw delivery download` again, or run `vw delivery open` without --originals and relink by hand.'}, 2)
                 with (ws / 'edit' / 'Relink-list.csv').open(encoding='utf-8', newline='') as fh:
                     rows = list(csv.DictReader(fh))
                 try:
@@ -4043,14 +4045,14 @@ def cmd_delivery(a):
             try:
                 report = resolve_bridge.studio_import(resolve_bridge.adapter(), ws / 'edit', manifest, m['code'], timeline=relinked)
             except (SystemExit, Exception) as exc:   # Resolve not running, scripting off, or an import failure: the free route still works
-                emit({'open': handoff.free_route_text(m['code']), 'studio_error': resolve_bridge.plain(exc)}, 0, resolve_bridge.refused(exc, m['code']))
+                emit({**({} if isinstance(exc, resolve_bridge.AfterImport) else {'open': handoff.free_route_text(m['code'])}), 'studio_error': resolve_bridge.plain(exc)}, 0, resolve_bridge.refused(exc, m['code']))   # after the import: no steps to import by hand
             report = _kept_timeline(m, report)
             kept = ' The timeline file is kept on the server too.' if isinstance(report.get('drt'), dict) else ' The timeline file could not be uploaded: the delivery record will hold no Resolve timeline file; the hand-over goes on.'
             write(base + '/resolve/reserve', {'machine': machine_id(), 'authorization': 'Resolve Studio import by the plugin'})
             write(base + '/resolve/mark', {'machine': machine_id(), 'state': 'dispatched'})
             led = write(base + '/resolve/mark', {'machine': machine_id(), 'state': 'reported', 'report': {'route': 'studio', 'timeline_verified': report['drt_verified'], **report}})
-            named = '' if report.get('project', m['code']) == m['code'] else f" It is in the Resolve project `{report['project']}`: a project named {m['code']} was open, and it was left as it is."
-            emit({'report': report, 'ledger': led}, 0, (f"Imported into Resolve Studio: {report['readback_events']} cuts read back, 0 frames off; .drp and .drt in Timeline/.{named}{kept} Next: `vw delivery zip`." if report['drt_verified']
+            named = '' if report.get('project', m['code']) == m['code'] else f" It is in the Resolve project `{report['project']}`: a project named {m['code']} was open in Resolve (the editor's own, or the one an earlier try of this step left open), and it was left as it is."
+            emit({'report': report, 'ledger': led}, 0, (f"Imported into Resolve Studio: {report['readback_events']} cuts read back, 0 frames off; {'.drp and .drt in Timeline/.' if report.get('drp') else '.drt in Timeline/; Resolve did not export the project file (.drp), and the hand-over goes on without it.'}{named}{kept} Next: `vw delivery zip`." if report['drt_verified']
                                                         else f"Imported, but the readback differs from the plan in {len(report['differences'])} place(s): " + '; '.join(f"cut {d['cut']} {d['field']} {d['timeline']} vs {d['plan']}" for d in report['differences'][:5])
                                                         + '. The timeline is in Resolve, but the step is not counted as done, and the next commands will be refused until it is closed. '
                                                         + 'To go on: first `vw delivery resolve --close --note "the readback differs"`. Then, in Resolve, play the start, the middle and the end of the timeline '

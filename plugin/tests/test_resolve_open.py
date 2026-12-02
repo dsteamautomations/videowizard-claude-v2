@@ -118,3 +118,106 @@ def test_a_readback_that_differs_leaves_the_operator_a_way_forward():
     src = (Path(__file__).resolve().parents[1] / 'scripts' / 'vw.py').read_text(encoding='utf-8')
     said = src.split("Imported, but the readback differs from the plan in", 1)[1].split("if a.what == 'relink-check'", 1)[0]
     assert '`vw delivery resolve --close --note' in said and '`vw delivery confirm --quote' in said and 'next to Approved-film.mp4' in said and 'tell the builder what differs' in said
+
+
+# ---------- the faults clear from the code (SK, 2 Dec 2026: "address the obvious issues"); none tried on a real Resolve ----------
+
+class Stub:
+    """An adapter for studio_import: the import works; one later step can fail."""
+    project_name = 'VW-30'
+
+    def __init__(self, fail=None, drp=True):
+        self.fail, self.drp = fail, drp
+
+    def project(self, name, timeline):
+        return name
+
+    def import_timeline(self, path, name):
+        if self.fail == 'import':
+            raise SystemExit('Resolve could not import VW-30.fcpxml.')
+
+    def export_drt(self, path):
+        if self.fail == 'drt':
+            raise SystemExit('DRT export failed.')
+        return path
+
+    def export_project(self, path):
+        return path if self.drp else None
+
+    def readback(self):
+        if self.fail == 'readback':
+            raise TypeError("'NoneType' object is not callable")
+        return []
+
+    def check(self):
+        return {'resolve': 'stub'}
+
+
+MANIFEST = {'timeline': {'fps': 25, 'width': 1920, 'height': 1080}, 'resolve_events': [], 'narration_pieces': []}
+
+
+def test_an_import_that_fails_is_still_said_as_not_taken():
+    with pytest.raises(SystemExit) as e:
+        R.studio_import(Stub(fail='import'), '/x/edit', MANIFEST, 'VW-30')
+    assert not isinstance(e.value, R.AfterImport) and R.refused(e.value, 'VW-30').startswith('Resolve did not take the import by scripting.')
+
+
+@pytest.mark.parametrize('fail', ['drt', 'readback'])
+def test_a_failure_after_the_import_says_the_timeline_is_in_resolve_and_never_to_import_again(fail):
+    with pytest.raises(R.AfterImport) as e:
+        R.studio_import(Stub(fail=fail), '/x/edit', MANIFEST, 'VW-30')
+    said = R.refused(e.value, 'VW-30')
+    assert 'did not take the import' not in said and 'File > Import > Timeline' not in said
+    for part in ('The timeline is in Resolve, in the project `VW-30`', 'Do not import it again', 'next to Approved-film.mp4', '`vw delivery confirm --quote'):
+        assert part in said, part
+    assert 'NoneType' not in said
+
+
+def test_a_project_file_that_resolve_did_not_export_is_not_claimed():
+    assert R.studio_import(Stub(drp=False), '/x/edit', MANIFEST, 'VW-30')['drp'] is None
+    assert R.studio_import(Stub(), '/x/edit', MANIFEST, 'VW-30')['drp']
+    src = (Path(__file__).resolve().parents[1] / 'scripts' / 'vw.py').read_text(encoding='utf-8')
+    assert "'.drp and .drt in Timeline/.' if report.get('drp') else '.drt in Timeline/; Resolve did not export the project file (.drp), and the hand-over goes on without it.'" in src
+    assert 'if not self.pm.ExportProject(' in (Path(__file__).resolve().parents[1] / 'scripts' / 'resolve_bridge.py').read_text(encoding='utf-8')
+
+
+def test_scripting_files_that_do_not_load_say_why():
+    said = R.plain(ImportError('DLL load failed while importing fusionscript'))
+    assert 'were not found or could not be loaded' in said and 'DLL load failed' in said and 'RESOLVE_SCRIPT_API' in said
+
+
+def test_the_scripting_files_are_looked_for_in_every_known_place():
+    got = R.module_folders({'RESOLVE_SCRIPT_API': '/custom/Scripting'})
+    assert got[0] == '/custom/Scripting/Modules'
+    for want in ('/Library/Application Support/Blackmagic Design/DaVinci Resolve/Developer/Scripting/Modules',
+                 '/Applications/DaVinci Resolve Studio.app/Contents/Resources/Developer/Scripting/Modules',
+                 '/Applications/DaVinci Resolve.app/Contents/Resources/Developer/Scripting/Modules',
+                 'C:/ProgramData/Blackmagic Design/DaVinci Resolve/Support/Developer/Scripting/Modules'):
+        assert want in got, want
+    assert len(R.module_folders({})) == len(got) - 1
+
+
+def test_resolve_on_a_mac_is_found_in_the_app_store_places_too(tmp_path):
+    assert H.MAC_APPS == ('/Applications/DaVinci Resolve/DaVinci Resolve.app', '/Applications/DaVinci Resolve Studio.app', '/Applications/DaVinci Resolve.app')
+    import plistlib
+    app = tmp_path / 'DaVinci Resolve Studio.app'
+    (app / 'Contents').mkdir(parents=True)
+    (app / 'Contents' / 'Info.plist').write_bytes(plistlib.dumps({'CFBundleName': 'DaVinci Resolve Studio', 'CFBundleShortVersionString': '21.0.1'}))
+    plist = H._mac_plist((str(tmp_path / 'missing.app'), str(app)))
+    assert H.find_resolve('Darwin', plist=plist) == {'found': True, 'version': '21.0.1', 'edition': 'studio'}
+    assert H._mac_plist((str(tmp_path / 'missing.app'),)) is None
+
+
+def test_a_relinked_original_in_another_folder_matches_its_cut_by_name():
+    ev = [{'file': 'Media/Camera/A001_C003.mp4', 'record_in_frame': 0, 'record_out_frame': 50, 'source_in_frame': 10, 'source_out_frame': 60}]
+    cut = {'lane': 1, 'record_in': 0, 'record_out': 50, 'source_in': 10, 'source_out': 60}
+    assert H.compare([{**cut, 'file': 'D:\\Shoot\\Day 2\\A001_C003.mp4'}], ev, []) == []
+    assert H.compare([{**cut, 'file': '/Volumes/Cam/Day 2/A001_C003.mp4'}], ev, []) == []
+    assert H.compare([{**cut, 'file': 'C:/runs/VW-30/edit/Media/Camera/A001_C003.mp4'}], ev, []) == []          # the copy, as before
+    assert [d['field'] for d in H.compare([{**cut, 'file': '/Volumes/Cam/A001_C004.mp4'}], ev, [])] == ['file']  # another file is still a difference
+
+
+def test_originals_without_a_relink_list_is_said_plainly_and_a_second_project_is_explained():
+    src = (Path(__file__).resolve().parents[1] / 'scripts' / 'vw.py').read_text(encoding='utf-8')
+    assert "has no Relink-list.csv" in src and "Run `vw delivery download` again, or run `vw delivery open` without --originals" in src
+    assert "(the editor's own, or the one an earlier try of this step left open)" in src

@@ -109,16 +109,40 @@ def plain(exc):
     if isinstance(exc, SystemExit):
         return str(exc)
     if isinstance(exc, ImportError):
-        return "Resolve's scripting files were not found on this computer: is DaVinci Resolve installed here?"
+        return ("Resolve's scripting files were not found or could not be loaded on this computer"
+                + (f' ({exc})' if str(exc) else '') + '. Is DaVinci Resolve installed here? When it is installed in another place, '
+                'set RESOLVE_SCRIPT_API to its Developer/Scripting folder and run the step again.')
     if isinstance(exc, (TypeError, AttributeError)) and 'NoneType' in str(exc):
         return NOT_READY
     return f'Resolve gave an error ({exc}).'
+
+
+class AfterImport(SystemExit):
+    """The timeline is in Resolve; a step after the import (the export of the timeline file, the readback) did not finish. Review of 2 Dec 2026:
+    this was said as "Resolve did not take the import", with the steps to import by hand, into a second project."""
+    def __init__(self, cause, project):
+        super().__init__(plain(cause))
+        self.project = project
+
+
+def module_folders(env=None):
+    """Where Resolve's scripting module may be: the place the operator named, the usual installs, and the App Store installs on a Mac (not tried on one)."""
+    env = os.environ if env is None else env
+    return ([env['RESOLVE_SCRIPT_API'].rstrip('/\\') + '/Modules'] if env.get('RESOLVE_SCRIPT_API') else []) + [
+        '/Library/Application Support/Blackmagic Design/DaVinci Resolve/Developer/Scripting/Modules',
+        '/Applications/DaVinci Resolve Studio.app/Contents/Resources/Developer/Scripting/Modules',
+        '/Applications/DaVinci Resolve.app/Contents/Resources/Developer/Scripting/Modules',
+        'C:/ProgramData/Blackmagic Design/DaVinci Resolve/Support/Developer/Scripting/Modules']
 
 
 def refused(exc, code):
     """The whole answer when Resolve did not take the import: the reason, what to check, and the steps by hand. Nothing here guesses the edition
     (SK, 2 Dec 2026: the team's Resolve is the paid one; the tool kept saying "free")."""
     import handoff
+    if isinstance(exc, AfterImport):
+        return (f'The timeline is in Resolve, in the project `{exc.project}`, but the check after the import did not finish. {exc} Do not import it again. '
+                'In Resolve, play the start, the middle and the end of the timeline next to Approved-film.mp4 (in the edit folder). '
+                'If they match, run `vw delivery confirm --quote "<their words>"`. If they do not match, stop and tell the builder what differs.')
     return (f'Resolve did not take the import by scripting. {plain(exc)} Check that Resolve is running with external scripting on '
             f'(Preferences > System > General > External scripting using: Local). {handoff.free_route_text(code)}')
 
@@ -128,8 +152,7 @@ class ResolveAdapter:
         try:
             import DaVinciResolveScript as dvr
         except ImportError:
-            candidates = ['/Library/Application Support/Blackmagic Design/DaVinci Resolve/Developer/Scripting/Modules', 'C:/ProgramData/Blackmagic Design/DaVinci Resolve/Support/Developer/Scripting/Modules']
-            for c in candidates:
+            for c in module_folders():
                 if Path(c).exists():
                     sys.path.append(c)
             import DaVinciResolveScript as dvr
@@ -195,7 +218,8 @@ class ResolveAdapter:
         return out
 
     def export_project(self, path):
-        self.pm.ExportProject(self.p.GetName(), str(path))
+        if not self.pm.ExportProject(self.p.GetName(), str(path)):   # review of 2 Dec 2026: the result was not read, and success claimed the file
+            return None
         return path
 
     def import_timeline(self, path, name):   # design/107 slice 3
@@ -267,12 +291,16 @@ def studio_import(adapter, edit_dir, manifest, code, timeline=None):
     edit_dir = Path(edit_dir)
     adapter.project(code, manifest['timeline'])
     adapter.import_timeline(Path(timeline) if timeline else edit_dir / 'Timeline' / f'{code}.fcpxml', code)   # design/115 H4: the relinked timeline when the originals were checked
-    drt = adapter.export_drt(edit_dir / 'Timeline' / f'{code}.drt')
-    drp = adapter.export_project(edit_dir / 'Timeline' / f'{code}.drp')
-    cuts = adapter.readback()
+    try:   # from here the timeline is in Resolve: a failure is said as that, never as an import that was not taken
+        drt = adapter.export_drt(edit_dir / 'Timeline' / f'{code}.drt')
+        drp = adapter.export_project(edit_dir / 'Timeline' / f'{code}.drp')
+        cuts = adapter.readback()
+        checked = adapter.check()
+    except (SystemExit, Exception) as exc:
+        raise AfterImport(exc, getattr(adapter, 'project_name', code))
     differences = handoff.compare(cuts, manifest.get('resolve_events') or [], manifest.get('narration_pieces') or [])
     return {'timeline': code, 'events': len(manifest.get('resolve_events') or []), 'readback_events': len([c for c in cuts if c['lane'] == 1]), 'differences': differences,
-            'drt_verified': not differences, 'drt': str(drt), 'drp': str(drp), 'check': adapter.check(), 'project': getattr(adapter, 'project_name', code)}
+            'drt_verified': not differences, 'drt': str(drt), 'drp': str(drp) if drp else None, 'check': checked, 'project': getattr(adapter, 'project_name', code)}
 
 
 def adapter():
