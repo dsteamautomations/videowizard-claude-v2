@@ -555,11 +555,10 @@ def carried_warnings(session, run, plan, outputs):
                             'message': f"shot {sh['id']}: the camera flow {film.CAMERA[sh.get('camera_flow') or 'fixed'][0]} is not one the film's motion style allows "
                                        f"({', '.join(film.styles()[film.motion(run)]['camera'])}). Choose one of those, or fixed when in doubt."})
             move = camera_words(sh) if sh['visual_type'] in ('drawn', 'video') else ''   # fix set M1: settled with the plan, not asked in the middle of the builds
-            if video_move(sh):   # the camera leeway (SK, 2 Dec 2026): the operator asked for the move; taken, and said plainly that it may not come out
+            if video_move(sh, plan.get('elements')):   # the camera leeway (SK, 2 Dec 2026): the operator asked for the move, on a shot with no people; taken, and said in full, in plain words
                 out.append({'kind': 'camera_move_trial', 'shot_id': sh['id'],
-                            'message': f"shot {sh['id']}: the operator asked for a camera move (\"{video_move(sh)[:80]}\"). It may not come out: the first take is the small one and shows it; "
-                                       'then it is made again, or the shot becomes a still moved in the edit.'
-                                       + (' People are in the shot: a take with a camera move fails more often.' if still_push.shows_people(plan.get('elements'), sh) else '')})
+                            'message': f"shot {sh['id']}: the operator asked for a camera move (\"{video_move(sh, plan.get('elements'))[:80]}\"). Tell the operator all of this, in these plain words, "
+                                       'before they decide: ' + WARNING_PLAIN['camera_move_trial']})
             elif move and sh['visual_type'] == 'video':   # correction 1 (VW-26, 1 Dec 2026): an AI-video shot is made from a layout whose camera is one fixed position
                 out.append({'kind': 'camera_words', 'shot_id': sh['id'],
                             'message': f"shot {sh['id']} is AI video and its words ask for a camera move (\"{move}\"): an AI-video shot's camera stands still. "
@@ -6390,7 +6389,7 @@ def shot_guidance(shot, neighbours, category=library.DEFAULT_CATEGORY):
     support = {(s or {}).get('support') for s in neighbours.values()} - {None, 'unknown'}
     if shot.get('visual_type') == 'video' and support:   # B4; design/124 A4 decision 2: steady takes, never handheld movement asked for
         lines.append(('The clips beside this gap are handheld, but the take stays steady: ' if 'handheld' in support else 'The clips beside this gap are steady: ')
-                     + (f'the take is steady, with the one camera move the operator asked for: {video_move(shot)}.' if video_move(shot) else 'the take is locked off on a tripod.'))   # correction 1: no move; 2 Dec 2026: the operator's own move
+                     + 'the take is locked off on a tripod.')   # correction 1: a camera move is never made on this route
     return lines
 
 

@@ -156,7 +156,7 @@ class Provider:
                 'input':[{'type':'video','uri':self.upload(video)}]+images+[{'type':'text','text':snapshot['effective_prompt']}],
                 **({'generation_config':{'video_config':{'task':'reference_to_video'}}} if remake else {}),
                 'response_format':{'type':'video','aspect_ratio':snapshot['aspect_ratio'],'resolution':snapshot['resolution'],'duration':f"{int(snapshot['duration_seconds'])}s"}}
-        if snapshot.get('guide'):   # integration step D: the guide first, then the still, then the words; the length in the request, equal to the guide's
+        if snapshot.get('guide') and not (snapshot.get('camera_move') or '').strip():   # integration step D (a take with the operator's camera move, 2 Dec 2026, goes below: the still and the words, no layout video): the guide first, then the still, then the words; the length in the request, equal to the guide's
             still=snapshot['start_image']
             return {'model':snapshot['model'],'background':True,'store':True,
                 'input':[{'type':'video','uri':self.upload(store.get(snapshot['guide']['key']))},
@@ -168,7 +168,7 @@ class Provider:
         return {'model':snapshot['model'],'background':True,'store':True,
             'input':[{'type':'image','mime_type':i['mime_type'],'data':base64.b64encode(store.get(i['key'])).decode()} for i in images]+[{'type':'text','text':prompt}],
             'response_format':{'type':'video','aspect_ratio':snapshot['aspect_ratio'],'resolution':snapshot['resolution'],
-                **({'duration':f"{int(snapshot['duration_seconds'])}s"} if snapshot.get('kind')=='mascot' else {})}}   # a mascot clip (1 Dec 2026) is six seconds; a film's own first take is sent as before
+                **({'duration':f"{int(snapshot['duration_seconds'])}s"} if snapshot.get('kind')=='mascot' or snapshot.get('guide') else {})}}   # a mascot clip (1 Dec 2026) is six seconds; a film's own first take is sent as before
 
     def submit(self,body,identity):
         return self.request('POST',GOOGLE,body,identity,paid=True)

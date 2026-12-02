@@ -97,7 +97,8 @@ def test_the_refusal_names_the_shot_the_move_and_both_ways_out():
         "shot B11_S4_HAMLET_DAY is AI video with a camera move ('Smooth aerial push: the drone flies slowly forward'): an AI-video shot's camera stands still, so the move "
         'would be dropped. Make it a still (visual_type image) whose `motion` makes a gentle move in the edit (push_in, push_out, pan_left, pan_right; a still that carries words only push_in or none), or keep it AI video '
         'with camera_move empty and let the people and things move. Ask the operator which. '
-        'When the operator asked for this camera move in their own words, record those words in `camera_move_quote`: the plan then takes the move, with a warning that it may not come out.')   # 2 Dec 2026: the camera leeway
+        'When the operator asked for this camera move in their own words, on a shot with no people, record those words in `camera_move_quote`: the plan then takes the move, '
+        'the take is made from the still and the words without the layout video, and the operator is warned of what may go wrong.')   # 2 Dec 2026: the camera leeway
 
 
 @pytest.mark.parametrize('words', ['', '   ', 'none', 'None', 'static', 'still', 'fixed', 'locked off', 'locked-off', 'on a tripod', 'held still', 'no camera move', 'no movement',

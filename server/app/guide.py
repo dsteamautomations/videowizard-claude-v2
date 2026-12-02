@@ -28,10 +28,13 @@ TAKE_OPEN = ('Edit the video. It is a rough 3D blocking render made of plain col
              'in its exact look. The image is exactly the first frame. Keep every movement, path, position and timing of the video exactly, and keep the camera exactly '
              'as in the video (held still on a tripod: no shake, no drift). One continuous shot: no cuts, no zoom, real-time speed, no slow motion. The small black squares on box '
              'people mark their face and chest, and the purple squares their back, so they show which way each person faces. Never show the boxes; no 3D-render look, no captions, no subtitles.')
-# The camera leeway (SK, 2 Dec 2026): a shot whose camera move the operator asked for. The layout video still shows one fixed position; these words carry the move.
-_FIXED, _NO_ZOOM = ', and keep the camera exactly as in the video (held still on a tripod: no shake, no drift)', 'no cuts, no zoom, '
-assert TAKE_OPEN.count(_FIXED) == 1 and TAKE_OPEN.count(_NO_ZOOM) == 1
-TAKE_OPEN_MOVE = TAKE_OPEN.replace(_FIXED, ', but not its camera: the camera makes one move over the whole shot: {move}; steady, no shake').replace(_NO_ZOOM, 'no cuts, ')
+# The camera leeway (SK, 2 Dec 2026): a shot with no people whose camera move the operator asked for is made from its still and its words alone;
+# the layout video is not sent (trial 1 of that day: with it the camera did not move; trial 2: without it the camera moved as asked). The words are
+# the form of trial 2 (video_providers.motion_text's): the frame tag first, the writer's words, the camera line, one unbroken shot, the length last.
+MOVE_OPEN = '[# Sources <FIRST_FRAME>@Image1]'
+MOVE_LINES = ('Natural, unhurried motion; no sudden, exaggerated or floating movement.', 'Camera: {move}; steady, no shake; nothing else about the frame changes.',
+              'No person and no animal enters the picture.', 'Light stays exactly as in the image.', 'In a single unbroken scene, one continuous shot, no scene cuts, no jump cuts. No dialogue. No music. No captions or overlay text.',
+              'Use Image1 as the starting frame.', '{seconds}s')
 # layout B (SK, 20 Nov 2026): said only when the shot's video was rendered flat (its render records the look); the first frame and the still keep EEVEE's light
 FLAT_LINE = ('The video is drawn in flat colours with thin black outlines only to mark the layout; the footage shows neither: '
              'its light, shadows and surfaces are those of the image.')
@@ -675,8 +678,11 @@ def marks_line(marks, of, flat=False, fronts=()):
 def effective_prompt(g, words):
     """The prompt as sent: the fixed opening, the flat look explained when the video has it, the line that explains the marks when the guide has them,
     the writer's blocks, the two fixed closing lines."""
+    if g.get('camera_move'):
+        return '\n'.join([MOVE_OPEN, words.strip()] + [l.replace('{move}', g['camera_move'].rstrip('. ')).replace('{seconds}', str(int(g.get('seconds') or 0)))
+                                                        for l in MOVE_LINES])
     flat = (g.get('render') or {}).get('look') == 'flat'
-    lines = [TAKE_OPEN_MOVE.replace('{move}', g['camera_move'].rstrip('. ')) if g.get('camera_move') else TAKE_OPEN] + ([FLAT_LINE] if flat else []) + [x for x in [marks_line(g.get('marks'), 'video', flat, g.get('fronts'))] if x]
+    lines = [TAKE_OPEN] + ([FLAT_LINE] if flat else []) + [x for x in [marks_line(g.get('marks'), 'video', flat, g.get('fronts'))] if x]
     lines.append(words.strip())
     lines += [l for l in (LIGHT_LINE, SILENCE_LINE) if l.lower() not in words.lower()]
     return '\n'.join(lines)
@@ -694,7 +700,8 @@ def set_prompt(conn, store, user, run, outputs, shot_id, prompt):
     need(not wrong, 'Not sent as written: ' + '; '.join(wrong) + '.')
     need('ONE action only' in words, 'Open the action paragraph with "ONE action only:" and give a second on every move, repeating the guide\'s own times.')
     g['take_prompt'] = {'prompt': words, 'by': user['id'], 'by_name': user.get('name') or '', 'at': now()}
-    g['camera_move'] = video_move(VS.guarded(lambda: VS.locate(store, session, shot_id))[3])   # 2 Dec 2026: the move the operator asked for, from the plan
+    plan, _, _, shot = VS.guarded(lambda: VS.locate(store, session, shot_id))
+    g['camera_move'] = video_move(shot, plan.get('elements'))   # 2 Dec 2026: the move the operator asked for on a shot with no people, from the plan
     VS.save_session(store, run, session)
     return {'shot_id': shot_id, 'words': len(words.split()), 'prompt': effective_prompt(g, words),
             'next': 'Run `vw visuals next`: the server orders the take itself when the operator approved the picture with "Approve and shoot"; no card asks for it.'}
@@ -736,7 +743,7 @@ def shoot(conn, store, user, run, outputs, shot_id, quote, again=False, same=Fal
     plan, gap, scene, shot = VS.guarded(lambda: VS.locate(store, session, shot_id))
     VS._no_question(session, shot_id)
     g = entry_of(session, shot_id)
-    g['camera_move'] = video_move(shot)   # 2 Dec 2026: read again at the order, so a plan changed since the words is honoured
+    g['camera_move'] = video_move(shot, plan.get('elements'))   # 2 Dec 2026: read again at the order, so a plan changed since the words is honoured
     need(shot_id not in (session.get('selections') or {}), f'{shot_id} has a take selected: no new take is made while it stands. To make another, the operator rejects the selected take first.')   # design/222, the second critic's point 3
     card = ready_card(session, shot_id, take_price())
     need(card['missing'] != ['the rendered guide'],   # release 4: only the video is awaited: said plainly; no take is ever sent without the whole video
@@ -766,7 +773,7 @@ def shoot(conn, store, user, run, outputs, shot_id, quote, again=False, same=Fal
               'guide': {'key': render['guide_key'], 'sha256': render['sha256'], 'seconds': seconds, 'scene_sha256': g['sha256']},
               'start_image': {'reference_id': still['id'], 'sha256': still['sha256'], 'key': still['key'], 'mime_type': 'image/png', 'width': still.get('width'), 'height': still.get('height')},
               'prompt': g['take_prompt']['prompt'], 'effective_prompt': prompt, 'provider': gen['provider'], 'model': gen['model'], 'aspect_ratio': gen['aspect_ratio'], 'resolution': gen['resolution'],
-              'duration_seconds': seconds, 'recipe': g.get('recipe'),
+              'duration_seconds': seconds, 'recipe': g.get('recipe'), **({'camera_move': g.get('camera_move') or ''} if g.get('camera_move') else {}),   # 2 Dec 2026: a take with the operator's camera move is sent without the layout video
               'placement': {'start_frame': shot['start_frame'], 'end_frame': shot['end_frame'], 'film_fps': session['source']['fps'],
                             'duration_seconds': str((shot['end_frame'] - shot['start_frame']) / fps), 'exact_seconds': (shot['end_frame'] - shot['start_frame']) / fps}}
     identity = VS.own_identity(record)
