@@ -85,7 +85,7 @@ Nothing to build. Correction 1 parts C, D and E are already on this branch and o
 - H5. The minutes are a range worked out from the number of answers reopened: 4 to 8 minutes for each answer, said with "usually". The figure is the builder's, taken from the source note's own example (5 answers, 20 to 40 minutes) and VW-27 (about 27 extra asks in about 1.5 hours of answering, with waits between); it is one setting, so it can be changed when real runs show another figure.
 - At steps 6 and 7 the minutes of work made again (a still, a take) are added from what the run's own jobs took, when the run has them.
 
-**Open decision 3.** Scope of the first build: all six kinds of change at once, or first the three that cost the most on VW-27 and VW-26 (Direction, treatment line, plan section) and the picture, drawing and take in a second step. My recommendation: all six in one function, since the counting rules already exist.
+**Decision 3: answered by SK, 2 Dec 2026: "All six at once".** One function serves the Direction, the treatment line, the plan section, the picture, the drawing and the take.
 
 ---
 
