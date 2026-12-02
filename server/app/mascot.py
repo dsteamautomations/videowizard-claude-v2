@@ -148,15 +148,24 @@ def key_filter(green, tolerance):
     return f'chromakey={green}:{tolerance[0]}:{tolerance[1]},despill=type=green'
 
 
-def box_of(src, green, tolerance):
-    """The character's box in the clip, over its whole length, as [x, y, w, h] in the clip's own pixels: the green out, then what is left."""
-    r = subprocess.run([settings().FFMPEG_EXECUTABLE, '-v', 'info', '-i', str(src), '-vf', f'{key_filter(green, tolerance)},alphaextract,cropdetect=limit=0.1:round=2:reset=0',
-                        '-f', 'null', '-'], capture_output=True, timeout=1800)
-    found = re.findall(r'crop=(\d+):(\d+):(\d+):(\d+)', r.stderr.decode('utf-8', 'replace'))
-    if r.returncode or not found:
+def union_box(found):
+    """found: (x1, x2, y1, y2) of the character on each frame. The box that holds all of them, [x, y, w, h], on even pixels."""
+    if not found:
         raise OSError('the character could not be found on the green')
-    w, h, x, y = map(int, found[-1])
-    return [x, y, w, h]
+    x1, x2, y1, y2 = (f(int(v[i]) for v in found) for i, f in enumerate((min, max, min, max)))
+    x, y = x1 - x1 % 2, y1 - y1 % 2
+    return [x, y, x2 + 1 - x + (x2 + 1 - x) % 2, y2 + 1 - y + (y2 + 1 - y) % 2]
+
+
+def box_of(src, green, tolerance):
+    """The character's box in the clip, over its whole length, as [x, y, w, h] in the clip's own pixels: the green out, then every pixel that is left, on
+    every frame. (Until defect 81 of 2 Dec 2026: FFmpeg's cropdetect, which counts a row only when a tenth of it is filled, so a thin part such as a long
+    neck, and the head above it, was left out and the character was cut in every film.)"""
+    r = subprocess.run([settings().FFMPEG_EXECUTABLE, '-v', 'info', '-i', str(src), '-vf', f'{key_filter(green, tolerance)},alphaextract,bbox=min_val=32',
+                        '-f', 'null', '-'], capture_output=True, timeout=1800)
+    if r.returncode:
+        raise OSError('the character could not be found on the green')
+    return union_box(re.findall(r'x1:(\d+) x2:(\d+) y1:(\d+) y2:(\d+)', r.stderr.decode('utf-8', 'replace')))
 
 
 def spot(box, page, place, height):
