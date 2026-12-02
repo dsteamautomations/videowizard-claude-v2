@@ -225,6 +225,118 @@ def listing(session, film):
     return out
 
 
+# ---------- the review by card (SK, 2 Dec 2026): one waiting overlay at a time, the answer bringing the next ----------
+
+CLOSING = ('Ask the operator: "Would you like to propose anything additional?" On yes: take their words (what it says, and where: the words spoken there or the time), '
+           'add the rows to the list file and record the whole list again with `vw overlays list --file <file>`; a row written as before keeps its approval.')
+NO_FONT_PICTURE = 'The font picture is not available.'
+CHOICES = ('approve', 'remove', 'approve-rest', 'place', 'size', 'font')
+FIRST_PLACES = ('top left', 'top right', 'bottom left', 'bottom right')   # a chat card holds four buttons: these four, the others typed by name
+
+
+def fonts_for(row, film):
+    """The fonts an overlay can be set in (those that hold its letters); with no overlay yet, those that hold the film's scripts."""
+    if row is None:
+        return [n for n in F.font_set() if F._holds(n, film.get('scripts') or ['latin'])]
+    text = [t for t in [row.get('heading') or ''] + row['lines'] if t.strip()]
+    return [n for n in F.font_set() if not F.missing_letters(n, text)]
+
+
+def _waiting(session):
+    order = sorted((r for r in session.get('rows') or [] if r['state'] != 'removed'), key=lambda r: (r['row']['start_frame'], r['id']))   # film order
+    return order, [r for r in order if r['state'] == 'proposed']
+
+
+def card(session, film, page, busy=(), then=''):
+    """The next card: {'item', 'waiting', 'say'}. `item` None: `say` is what to tell the operator instead (nothing waits, a still is being drawn,
+    the step is not that far). Nothing is stored: the card is worked out from the record, so a chat that starts again continues by itself."""
+    from . import overlay_template as T
+    start, points = session.get('start'), open_points(session)
+    if not start or (start['answer'] != 'none' and not session.get('proposed')):
+        return {'item': None, 'waiting': 0, 'say': points[0][0].upper() + points[0][1:] + '.'}
+    if start['answer'] == 'none':
+        return {'item': None, 'waiting': 0, 'say': f'The operator answered "No overlays in this film". {then}'.strip()}
+    order, wait = _waiting(session)
+    if not wait:
+        return {'item': None, 'waiting': 0, 'say': ' '.join(x for x in ('No overlay waits for the operator.', f"Still to come from the server: {'; '.join(points)}." if points else '', then, CLOSING) if x)}
+    r = wait[0]
+    row, rid = r['row'], r['id']
+    if not r.get('still') and rid in busy:
+        return {'item': None, 'waiting': len(wait), 'drawing': rid, 'say': f'The server is still drawing {rid}: run `vw overlays next` again in a moment.'}
+    fps, cut = film['fps'], O._cut_at(film['cuts'], row['start_frame'])
+    place = row['place'] if isinstance(row['place'], str) else f"at the marked spot (x {row['place']['x']:g} %, y {row['place']['y']:g} %)"
+    opacity = row['card']['opacity']
+    timed = 'set to the seconds given' if r['given'].get('start_s') is not None else 'set from the spoken word and the reading time'
+    text = [f"{row['kind']}: " + (f"{row['heading']}: " if row.get('heading') else '') + ' / '.join(row['lines']),
+            f"Shot {cut['name'] if cut else 'outside every shot'}, {row['start_frame'] / fps:g} to {row['end_frame'] / fps:g} s. The in and out times are {timed}; the operator changes them only if they wish.",
+            f"Place: {place}. Motion: {row['motion']}. Font: {row['font']}.",
+            f"Size: {row['size']}, text height {T.height_px(row, page)} px; " + (f'box {opacity:g} % opaque.' if opacity else 'no box.')]
+    text += [f"Fact: {x}." for x in row.get('facts') or []] + ([f"Why: {row['why']}"] if row.get('why') else [])
+    if not r.get('still'):
+        text.append('Its picture could not be drawn' + (f" ({r['failed']})" if r.get('failed') else '') + ': the card is shown without it, and the operator can still decide.')
+    fonts = fonts_for(row, film)
+    change = {'question': 'What should change?', 'buttons': [{'label': x} for x in ('Place', 'Size', 'Font', 'Something else')],
+              'place': {'now': row['place'], 'buttons': list(FIRST_PLACES), 'others': [p for p in O.PLACES if p not in FIRST_PLACES]},
+              'size': {'now': row['size'], 'buttons': list(O.SIZES[:4]), 'others': list(O.SIZES[4:])},
+              'font': {'now': row['font'], 'fonts': fonts, **({'note': 'This film can use one font only: there is no other.'} if len(fonts) < 2 else {})}}
+    n = order.index(r) + 1
+    return {'waiting': len(wait), 'say': '',
+            'item': {'id': rid, 'position': f'{n} of {len(order)}', 'question': f'Overlay {rid}, {n} of {len(order)}: approve it?', 'text': text,
+                     'show': [{'key': r['still']['key'], 'name': f'overlay-{rid}.jpg'}] if r.get('still') else [],
+                     'buttons': [{'label': 'Approve', 'choice': 'approve'}, {'label': 'Change', 'choice': 'change'}, {'label': 'Remove', 'choice': 'remove'},
+                                 {'label': 'Approve all the rest', 'choice': 'approve-rest'}], 'change': change}}
+
+
+def card_answer(store, run, session, rid, choice, value, film):
+    """The operator's answer on a card. A chosen place, size or font is put into the overlay as it was written and checked as a change is; the same
+    answer a second time is said and writes nothing. Returns {'problems', 'to_draw', 'said'}."""
+    out = lambda said='', problems=(), draw=(): {'problems': list(problems), 'to_draw': list(draw), 'said': said}
+    if choice not in CHOICES:
+        return out(problems=[f"the answer {choice!r} is not one of: {', '.join(CHOICES)}. Anything else is a change in the operator's words: `vw overlays change {rid or 'O01'} --file <row file>`"])
+    if choice == 'approve-rest':
+        ids = approve_all(store, run, session) if _waiting(session)[1] else []
+        return out(f"Approved: {', '.join(ids)}." if ids else 'Nothing was waiting.')
+    r = next((x for x in session.get('rows') or [] if x['id'] == rid), None)
+    if not r:
+        wait = _waiting(session)[1]
+        return out(problems=[f"{rid} is not an overlay of this film. " + (f"The overlay that waits is {wait[0]['id']}." if wait else 'No overlay waits.')])
+    if choice in ('approve', 'remove'):
+        state = 'approved' if choice == 'approve' else 'removed'
+        if r['state'] == state:
+            return out(f'{rid} is already {state}.')
+        return out(f'{rid} is {state}.', decide(store, run, session, rid, choice, film)['problems'])
+    given = {**{k: v for k, v in r['given'].items() if not (choice == 'place' and k == 'shift')}, choice: value}   # a shift belonged to the old place
+    if value is None:
+        return out(problems=[f'{rid}: no {choice} is named'])
+    done = decide(store, run, session, rid, 'change', film, given)
+    return out('' if done['problems'] else f'{rid}: {choice} {value}. It is drawn again.', done['problems'], done['to_draw'])
+
+
+def font_picture(store, run, session, rid, film, render=None):
+    """The font picture of one overlay (its own first line on its own card), or of the start card (neutral words on the film's card): drawn once
+    and kept. {'fonts', 'picture': its key or None, 'note'?}; a picture that cannot be drawn leaves the fonts by name."""
+    from . import font_sample, overlay_fonts
+    r = next((x for x in session.get('rows') or [] if x['id'] == rid), None)
+    if rid and not r:
+        return {'problem': f'{rid} is not an overlay of this film.'}
+    row = r['row'] if r else None
+    names = fonts_for(row, film)
+    scripts = sorted(set(film.get('scripts') or ['latin']) | {'latin'})
+    if row:
+        text = next(t for t in row['lines'] if t.strip())
+        scripts = sorted(set(scripts) | set(F.scripts_of(text)))
+    else:
+        text = font_sample.NEUTRAL[next((s for s in scripts if s != 'latin' and s in font_sample.NEUTRAL), 'latin')]
+    look = row['card'] if row else O.look_of((session.get('start') or {}).get('look'), film)['card']
+    k = key(run, f'font-picture-{S2.digest([names, text, look])[:12]}.png')
+    if not store.exists(k):
+        png = overlay_fonts.picture(names, scripts, text, look, render)
+        if png:
+            store.put(k, png, 'image/png')
+    shown = store.exists(k)
+    return {'fonts': names, 'picture': k if shown else None, **({} if shown else {'note': NO_FONT_PICTURE})}
+
+
 # ---------- the stills and the clips: requests for the worker, results into the record ----------
 
 ACCENT = '#F0A46E'   # the application's own accent, when the film's colours name none
@@ -311,9 +423,22 @@ def waiting(session, page, jobs):
 
 # ---------- the film and the worker, read from the run (the part that needs the run's outputs and the database) ----------
 
-def film_part(film, events=()):
+DRAWN_NOTE = 'drawn graphic: carries its own labels'
+
+
+def drawn_ids(store, run, outputs):
+    """The names of the film's drawn shots, from the visual plan; none when the plan cannot be read (the film part then reads as before)."""
+    from . import font_sample, visuals_stage as V
+    try:
+        return {s['id'] for s in font_sample.drawn_shots(V.current_plan(store, V.session_of(store, run, outputs)))}
+    except Exception:
+        return set()
+
+
+def film_part(film, events=(), drawn=()):
     """Ticket 73 (30 Nov 2026): the film as the assistant needs it to write the list, added to the advice it receives after the start card: each shot with its
-    seconds, its kind (the package's own note) and the words spoken in it, each with the number `word` takes. `film` None: the visuals are not all recorded."""
+    seconds, its kind (the package's own note) and the words spoken in it, each with the number `word` takes. `film` None: the visuals are not all recorded.
+    `drawn` (SK, 2 Dec 2026): the names of the drawn shots; each says so in place of its note, so no overlay is proposed over its labels."""
     head = '\n\n## The film: its shots and its spoken words\n\n'
     if film is None:
         return head + 'The shots and the numbered words of the film come once every gap of the visuals is recorded: answer the start card again then, and this file is written again with them.\n'
@@ -322,6 +447,7 @@ def film_part(film, events=()):
     for i, e in enumerate(events, 1):
         m = e.get('marker') or {}
         notes.setdefault(m.get('name') or f'cut {i}', (m.get('note') or e.get('kind') or '').split('; words:')[0])   # a camera clip's note repeats its words: the line has them already
+    notes.update({name: DRAWN_NOTE for name in drawn})
     said, outside = {}, []
     for n, w in enumerate(words, 1):
         c = O._cut_at(cuts, w['start_frame'])

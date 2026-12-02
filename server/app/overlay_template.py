@@ -47,6 +47,11 @@ def _side(place):
     return 1 if (isinstance(place, dict) and place['x'] > 50) or (isinstance(place, str) and 'right' in place) else -1
 
 
+def height_px(row, page):
+    """The text height of an overlay's first line, in pixels of the film's frame: what the operator's card states."""
+    return round(min(page['width'], page['height']) * SHARE[row['kind']][0] * FACTOR[row['size']])
+
+
 def still_at(row, fps):
     """Seconds into the overlay at which everything is in: the moment of the operator's still picture."""
     dur = (row['end_frame'] - row['start_frame']) / fps

@@ -4463,7 +4463,28 @@ def _overlays_shown(m, out):
         say += ' Could not be drawn: ' + '; '.join(f'{k}: {v}' for k, v in out['failed'].items()) + '.'
     say += (' The package waits for: ' + '; '.join(out['open']) + '.') if out.get('open') else " The overlays are settled: the editor's package can be made (`vw delivery bundle`)."
     emit({**out, 'show_files': files}, 0, say + ' Show each waiting overlay with its picture and its facts; say no judgment of your own. The operator answers Approve, Change (their words, or a marked picture), '
-         'Remove, or "Approve all as shown": `vw overlays approve|remove O01`, `vw overlays change O01 --file <row.json>`, `vw overlays approve-all`, each with --quote.')
+         'Remove, or "Approve all as shown": `vw overlays approve|remove O01`, `vw overlays change O01 --file <row.json>`, `vw overlays approve-all`, each with --quote. '
+         'One at a time, as a card with buttons: `vw overlays next` (the usual way to review; this list is the overview).')
+
+
+def _overlay_card(m, out):
+    """Overlay review by card (SK, 2 Dec 2026): the one waiting overlay, its picture saved beside the chat, its buttons and the change choices."""
+    said = (out.get('said') or '').strip()
+    item = out.get('item')
+    if not item:
+        emit({**out, 'show_files': []}, 0, ' '.join(x for x in (said, out.get('say') or '') if x))
+    files = [_download(m, f['key'], f"work/chat/{f['name']}") for f in item.get('show') or []]
+    rid, ch = item['id'], item['change']
+    names = lambda part: ', '.join(str(x) for x in part['buttons']) + (f" (buttons); typed by name: {', '.join(part['others'])}" if part.get('others') else '')
+    emit({**out, 'show_files': files}, 0, ' '.join(x for x in (
+        said, f"Show the operator this one card, with its picture{'' if files else ' (none: the card says why)'} and its `text` lines as facts, no judgment of your own: \"{item['question']}\"",
+        f"Buttons: {', '.join(b['label'] for b in item['buttons'])}.",
+        f"Record the answer with the operator's words: `vw overlays answer {rid} --choice approve --quote \"<their words>\"` (or remove; `vw overlays answer --choice approve-rest --quote` for all the rest). "
+        'Each answer returns the next card: show it at once.',
+        f"On Change, ask on a second card: \"{ch['question']}\" Buttons: {', '.join(b['label'] for b in ch['buttons'])}.",
+        f"Place: {names(ch['place'])}. Size: {names(ch['size'])}. Record with `vw overlays answer {rid} --choice place --value \"<place>\" --quote \"<their words>\"` (or --choice size).",
+        f"Font: {ch['font'].get('note') or f'run `vw overlays fonts {rid}` and show its picture; record with --choice font --value <name>.'}",
+        f"Something else (the words, the moment, the card and its opacity, the motion): take the operator's words and write the overlay whole again, `vw overlays change {rid} --file <row file> --quote`.") if x))
 
 
 def cmd_overlays(a):
@@ -4471,6 +4492,20 @@ def cmd_overlays(a):
     defaults); `--answer defaults|change|none [--kinds a,b] [--look '<json>'] --quote` records the answer. `vw overlays list --file <list.json>` records the
     assistant's list; `vw overlays show` shows it with the pictures; `vw overlays approve|remove|change O01`, `vw overlays approve-all` record the operator's word."""
     m = active()
+    if a.what == 'next':
+        return _overlay_card(m, call('GET', f"/api/runs/{m['run_id']}/overlays/next", wait=120))
+    if a.what == 'answer':
+        if not (a.quote or '').strip():
+            emit({'action': 'refused', 'message': "Ask the operator, then pass their own words with --quote."}, 2)
+        if not a.choice:
+            emit({'action': 'refused', 'message': 'Name the answer with --choice approve|remove|approve-rest|place|size|font (place, size and font with --value).'}, 2)
+        body = {**({'overlay': a.overlay} if a.overlay else {}), 'choice': a.choice, **({'value': a.value} if a.value else {}), 'quote': a.quote}
+        return _overlay_card(m, write(f"/api/runs/{m['run_id']}/overlays/answer", body, wait=120))
+    if a.what == 'fonts':
+        out = call('GET', f"/api/runs/{m['run_id']}/overlays/fonts" + (f'?overlay={a.overlay}' if a.overlay else ''), wait=120)
+        files = [_download(m, out['picture'], 'work/chat/overlay-fonts.png')] if out.get('picture') else []
+        emit({**out, 'show_files': files}, 0, (f'File to show: {files[0]}. ' if files else (out.get('note') or '') + ' ') + f"The fonts this overlay can use: {', '.join(out['fonts'])}. "
+             + (f'Record the choice with `vw overlays answer {a.overlay} --choice font --value "<name>" --quote "<their words>"`.' if a.overlay else 'A font from outside the application cannot be used.'))
     if a.what == 'show':
         return _overlays_shown(m, call('GET', f"/api/runs/{m['run_id']}/overlays", wait=120))
     if a.what == 'list':
@@ -4500,7 +4535,9 @@ def cmd_overlays(a):
                 path = folder / f"overlay-card-{c['id']}.jpg"
                 path.write_bytes(_b64.b64decode(data))
                 shown.append(str(path))
-        emit({**out, 'show_files': shown}, 0, 'Show the operator this one card: the kinds, the sample pictures of the cards, the motions in words, the fonts, the defaults. '
+        if out.get('font_picture'):   # SK, 2 Dec 2026: the fonts as a picture (a server from before sends none)
+            shown.append(_download(m, out['font_picture'], 'work/chat/overlay-fonts.png'))
+        emit({**out, 'show_files': shown}, 0, 'Show the operator this one card: the kinds, the sample pictures of the cards, the motions in words, the fonts (with their picture, when one is among the files), the defaults. '
              'Everything on it is a suggestion; the operator decides. A reference picture of their own card: read it and write its settings in --look. '
              'Record their answer with `vw overlays start --answer defaults|change|none --quote "<their words>"`.')
     if not (a.quote or '').strip():
@@ -4706,7 +4743,7 @@ def build_parser():
     s.add_argument('--show', action='store_true'); s.set_defaults(fn=cmd_log)
     s = sub.add_parser('library', help='the brand-generic library (design/147): show, mark, unmark, remark'); s.add_argument('what', choices=['show', 'mark', 'unmark', 'remark'])
     s.add_argument('--generic', help='mark: the clip names to mark brand-generic, comma-separated; empty for none'); s.add_argument('--clip'); s.add_argument('--quote'); s.set_defaults(fn=cmd_library)
-    s = sub.add_parser('overlays', help='the text overlays (28 Nov 2026): the start card and its answer'); s.add_argument('what', choices=['start', 'list', 'show', 'approve', 'remove', 'change', 'approve-all']); s.add_argument('overlay', nargs='?'); s.add_argument('--file')
+    s = sub.add_parser('overlays', help='the text overlays (28 Nov 2026): the start card and its answer'); s.add_argument('what', choices=['start', 'list', 'show', 'next', 'answer', 'fonts', 'approve', 'remove', 'change', 'approve-all']); s.add_argument('overlay', nargs='?'); s.add_argument('--file'); s.add_argument('--choice'); s.add_argument('--value')
     s.add_argument('--answer', choices=['defaults', 'change', 'none']); s.add_argument('--kinds'); s.add_argument('--look'); s.add_argument('--quote'); s.set_defaults(fn=cmd_overlays)
     s = sub.add_parser('mascot', help='the mascot (1 Dec 2026): a client\'s character at chosen moments, after the text overlays'); s.add_argument('what', choices=['start', 'library', 'add', 'clip', 'list', 'show', 'new', 'approve', 'remove', 'change']); s.add_argument('item', nargs='?'); s.add_argument('--file')
     s.add_argument('--pose'); s.add_argument('--approve-pose', dest='approve_pose', action='store_true'); s.add_argument('--video')
