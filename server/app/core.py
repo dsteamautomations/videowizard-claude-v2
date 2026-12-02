@@ -408,6 +408,10 @@ def acceptance_quote(stage, quote, user):
     return quote or (f"Chosen as final in chat by {user.get('name') or user.get('id')}" if stage == 'voice' else '')
 
 
+MASCOT_AFTER = (' After them comes the mascot step: every film is asked once whether it has a mascot. When the operator asks about the mascot, say so; '
+                'run `vw mascot start` once the overlays are settled.')
+
+
 def next_for(conn, run):
     outputs = current_outputs(conn, run['id'])
     nxt = compute_next(run, stage_table(run['procedure_version']), outputs, attempts_for(conn, run['id']))
@@ -433,7 +437,14 @@ def next_for(conn, run):
             from . import overlay_stage
             from .storage import storage
             from . import mascot_stage
-            line = overlay_stage.first_line(storage(), run) or mascot_stage.first_line(storage(), run)   # the mascot (1 Dec 2026) comes after the overlays
+            line = overlay_stage.first_line(storage(), run)
+            if line:   # hotfix of 2 Dec 2026 (VW-26): the mascot is named while the overlays are still open, so an operator who asks about it is not told there is none
+                try:
+                    line += MASCOT_AFTER if mascot_stage.first_line(storage(), run) else ''
+                except Exception:   # noqa: BLE001  the overlays line stands without it
+                    pass
+            else:
+                line = mascot_stage.first_line(storage(), run)   # the mascot (1 Dec 2026) comes after the overlays
             if line:
                 nxt['do_first'] = line
         except Exception:   # noqa: BLE001  the line never blocks `next`
