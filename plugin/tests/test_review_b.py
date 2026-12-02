@@ -90,7 +90,7 @@ def test_a_second_download_is_not_refused_for_the_space_the_first_one_took(cli, 
     m, sent, tmp_path = cli
     d, manifest = edit(tmp_path)
     have = H.present_bytes(d)
-    monkeypatch.setattr(vw.handoff, 'find_resolve', lambda: {'found': True, 'version': '21.1', 'edition': 'free'})
+    monkeypatch.setattr(vw.handoff, 'find_resolve', lambda: {'found': True, 'version': '21.1', 'edition': 'not named'})
     monkeypatch.setattr(vw.handoff, 'free_bytes', lambda ws: 5)
     st = listed(tmp_path, manifest)   # hand-over stoppers, 23 Nov: the list here is the server's current one, so nothing is fetched
     st['bundle']['bytes'] = have

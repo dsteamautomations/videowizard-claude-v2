@@ -13,7 +13,7 @@ PROOF = 'the proof film (version 1) is ready to watch and listen: `vw assembly f
 STALE = "G1 was recorded again after the editor's package; run `vw delivery bundle` again, then the assembly."
 FIRST = "The editor's package comes first: run `vw delivery bundle`, then the assembly."
 STUDIO = {'found': True, 'version': '20.1', 'edition': 'studio'}
-FREE = {'found': True, 'version': '20.1', 'edition': 'free'}
+FREE = {'found': True, 'version': '20.1', 'edition': 'not named'}
 NONE = {'found': False, 'version': None, 'edition': None}
 
 

@@ -4043,13 +4043,14 @@ def cmd_delivery(a):
             try:
                 report = resolve_bridge.studio_import(resolve_bridge.adapter(), ws / 'edit', manifest, m['code'], timeline=relinked)
             except (SystemExit, Exception) as exc:   # Resolve not running, scripting off, or an import failure: the free route still works
-                emit({'open': handoff.free_route_text(m['code']), 'studio_error': str(exc)}, 0, f'Resolve did not take the import by scripting ({exc}): it is the free edition, or it is not running, or external scripting is off (Preferences > System > General > External scripting using: Local). ' + handoff.free_route_text(m['code']))
+                emit({'open': handoff.free_route_text(m['code']), 'studio_error': resolve_bridge.plain(exc)}, 0, resolve_bridge.refused(exc, m['code']))
             report = _kept_timeline(m, report)
             kept = ' The timeline file is kept on the server too.' if isinstance(report.get('drt'), dict) else ' The timeline file could not be uploaded: the delivery record will hold no Resolve timeline file; the hand-over goes on.'
             write(base + '/resolve/reserve', {'machine': machine_id(), 'authorization': 'Resolve Studio import by the plugin'})
             write(base + '/resolve/mark', {'machine': machine_id(), 'state': 'dispatched'})
             led = write(base + '/resolve/mark', {'machine': machine_id(), 'state': 'reported', 'report': {'route': 'studio', 'timeline_verified': report['drt_verified'], **report}})
-            emit({'report': report, 'ledger': led}, 0, (f"Imported into Resolve Studio: {report['readback_events']} cuts read back, 0 frames off; .drp and .drt in Timeline/.{kept} Next: `vw delivery zip`." if report['drt_verified']
+            named = '' if report.get('project', m['code']) == m['code'] else f" It is in the Resolve project `{report['project']}`: a project named {m['code']} was open, and it was left as it is."
+            emit({'report': report, 'ledger': led}, 0, (f"Imported into Resolve Studio: {report['readback_events']} cuts read back, 0 frames off; .drp and .drt in Timeline/.{named}{kept} Next: `vw delivery zip`." if report['drt_verified']
                                                         else f"Imported, but the readback differs from the plan in {len(report['differences'])} place(s): " + '; '.join(f"cut {d['cut']} {d['field']} {d['timeline']} vs {d['plan']}" for d in report['differences'][:5]) + '. Tell the builder.'))
         emit({'open': handoff.free_route_text(m['code'])}, 0, handoff.free_route_text(m['code']))
     if a.what == 'relink-check':   # design/107 §6

@@ -50,17 +50,17 @@ def edit(tmp_path, bad=None, missing=None, cuts=CUTS, film_frames=400, n_cuts=2)
 def test_the_resolve_check_reads_windows_and_mac_and_says_studio_free_or_not_found():
     r = H.find_resolve('Windows', entries=[('Blackmagic RAW Player', '4.6'), ('DaVinci Resolve Studio', '21.1.1.0')], plist=None)
     assert r == {'found': True, 'version': '21.1.1', 'edition': 'studio'}
-    assert H.find_resolve('Windows', entries=[('DaVinci Resolve', '21.1.1.0')], plist=None)['edition'] == 'free'
+    assert H.find_resolve('Windows', entries=[('DaVinci Resolve', '21.1.1.0')], plist=None)['edition'] == 'not named'
     assert H.find_resolve('Windows', entries=[], plist=None) == {'found': False, 'version': None, 'edition': None}
     assert H.find_resolve('Darwin', entries=None, plist={'CFBundleShortVersionString': '21.1', 'CFBundleName': 'DaVinci Resolve Studio'}) == {'found': True, 'version': '21.1', 'edition': 'studio'}
-    assert H.find_resolve('Darwin', entries=None, plist={'CFBundleShortVersionString': '21.1', 'CFBundleName': 'DaVinci Resolve'})['edition'] == 'free'
+    assert H.find_resolve('Darwin', entries=None, plist={'CFBundleShortVersionString': '21.1', 'CFBundleName': 'DaVinci Resolve'})['edition'] == 'not named'
     assert H.find_resolve('Darwin', entries=None, plist=None)['found'] is False
 
 
 def test_the_check_is_said_in_plain_words():
     gb = 1024 ** 3
     assert H.check_words({'found': True, 'version': '21.1', 'edition': 'studio'}, int(3.2 * gb), 140 * gb) == 'Resolve 21.1 Studio found. 3.2 GB needed, 140 GB free.'
-    assert H.check_words({'found': True, 'version': '21.1', 'edition': 'free'}, gb, 10 * gb) == 'Resolve 21.1 found. Its name does not say Studio: `vw delivery open` tries the import by itself, and gives one import step by hand if Resolve refuses. 1.0 GB needed, 10 GB free.'
+    assert H.check_words({'found': True, 'version': '21.1', 'edition': 'not named'}, gb, 10 * gb) == 'Resolve 21.1 found. `vw delivery open` imports the timeline by itself, and gives the steps by hand if Resolve refuses. 1.0 GB needed, 10 GB free.'
     assert H.check_words({'found': False, 'version': None, 'edition': None}, gb, 10 * gb) == 'Resolve not found. Install it, then press the button again.'
     assert H.check_words({'found': True, 'version': '21.1', 'edition': 'studio'}, 50 * gb, 10 * gb) == 'Resolve 21.1 Studio found. Not enough disk space: 50.0 GB needed, 10 GB free. Free some space, then press the button again.'
 
@@ -168,14 +168,14 @@ def test_download_stops_before_any_download_when_resolve_is_not_found(cli, monke
 def test_download_checks_downloads_cross_checks_and_writes_the_timeline(cli, monkeypatch, capsys):
     m, sent, tmp_path = cli
     d, manifest = edit(tmp_path)
-    monkeypatch.setattr(vw.handoff, 'find_resolve', lambda: {'found': True, 'version': '21.1', 'edition': 'free'})
+    monkeypatch.setattr(vw.handoff, 'find_resolve', lambda: {'found': True, 'version': '21.1', 'edition': 'not named'})
     st = listed(tmp_path, manifest)
     monkeypatch.setattr(vw, 'call', lambda *a, **k: st)
     monkeypatch.setattr(vw, '_download', lambda m, key, rel, expect=None: str(tmp_path / 'runs' / 'VW-9' / rel))
     got = []
     monkeypatch.setattr(vw, 'download_bundle', lambda m, man, into=None, **kw: got.append(into) or {})
     code, out, err = run(args(what='download'), capsys)
-    assert code == 0 and got == [d] and out['check']['ok'] and out['resolve']['edition'] == 'free' and '`vw delivery open' in out['open'] and 'External scripting using: Local' in out['open']   # VW-25, 1 Dec 2026: the tool tries, nobody guesses the edition
+    assert code == 0 and got == [d] and out['check']['ok'] and out['resolve']['edition'] == 'not named' and '`vw delivery open' in out['open'] and 'External scripting using: Local' in out['open']   # VW-25, 1 Dec 2026: the tool tries, nobody guesses the edition
     assert 'file:///' in (d / 'Timeline' / 'VW-9.fcpxml').read_text(encoding='utf-8')
 
 

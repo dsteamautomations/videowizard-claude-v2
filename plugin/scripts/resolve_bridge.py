@@ -74,6 +74,55 @@ class FakeAdapter:
         return self.cuts
 
 
+NOT_READY = ('Resolve is not ready to answer: it may still be starting, a dialog may be open, or it may show the Project Manager. '
+             'Open any project to the Edit page, close every dialog, then run the step again.')
+
+
+def _ask(obj, method, *args):
+    """One call to Resolve. A Resolve that is starting or shows a dialog hands out no function: said in plain words (VW-26, 2 Dec 2026:
+    the operator read "'NoneType' object is not callable")."""
+    fn = getattr(obj, method, None) if obj is not None else None
+    if not callable(fn):
+        raise SystemExit(NOT_READY)
+    return fn(*args)
+
+
+def open_project(pm, name):
+    """The Resolve project the film is imported into: (project, its name). The open project is saved first, since Resolve does not leave unsaved work
+    for another project. A project of the film's name that is open is never imported into (it may hold the editor's own work): the next free name
+    beside it is used, `VW-26 2` to `VW-26 9`. (Until 2 Dec 2026: load or create by the film's name only, and stop: an open project of that name
+    refused the whole step.)"""
+    current = _ask(pm, 'GetCurrentProject')
+    if current:
+        _ask(pm, 'SaveProject')   # a save that fails is not a reason to stop: Resolve then refuses below, by name
+    names = [name] + [f'{name} {n}' for n in range(2, 10)]
+    for n in names:
+        p = _ask(pm, 'LoadProject', n) or _ask(pm, 'CreateProject', n)
+        if p:
+            return p, n
+    raise SystemExit(f"Resolve could not open or make a project for this film: {', '.join(names)} are all taken or open. "
+                     'In Resolve, save and close the open project (Project Manager), then run the step again.')
+
+
+def plain(exc):
+    """What went wrong, in words an operator can act on; never a raw internal error."""
+    if isinstance(exc, SystemExit):
+        return str(exc)
+    if isinstance(exc, ImportError):
+        return "Resolve's scripting files were not found on this computer: is DaVinci Resolve installed here?"
+    if isinstance(exc, (TypeError, AttributeError)) and 'NoneType' in str(exc):
+        return NOT_READY
+    return f'Resolve gave an error ({exc}).'
+
+
+def refused(exc, code):
+    """The whole answer when Resolve did not take the import: the reason, what to check, and the steps by hand. Nothing here guesses the edition
+    (SK, 2 Dec 2026: the team's Resolve is the paid one; the tool kept saying "free")."""
+    import handoff
+    return (f'Resolve did not take the import by scripting. {plain(exc)} Check that Resolve is running with external scripting on '
+            f'(Preferences > System > General > External scripting using: Local). {handoff.free_route_text(code)}')
+
+
 class ResolveAdapter:
     def __init__(self):
         try:
@@ -87,15 +136,13 @@ class ResolveAdapter:
         self.resolve = dvr.scriptapp('Resolve')
         if not self.resolve:
             raise SystemExit('Resolve is not running or scripting is disabled (Preferences > System > General > External scripting: Local).')
-        self.pm = self.resolve.GetProjectManager()
+        self.pm = _ask(self.resolve, 'GetProjectManager')
 
     def check(self):
         return {'resolve': 'live', 'version': self.resolve.GetVersionString(), 'scripting': True, 'product': self.resolve.GetProductName()}
 
     def project(self, name, timeline):
-        p = self.pm.LoadProject(name) or self.pm.CreateProject(name)
-        if not p:
-            raise SystemExit(f'Could not open or create project {name}.')
+        p, self.project_name = open_project(self.pm, name)
         for k, v in (('timelineFrameRate', str(timeline['fps'])), ('timelineResolutionWidth', str(timeline['width'])), ('timelineResolutionHeight', str(timeline['height']))):
             p.SetSetting(k, v)
         self.p, self.mp = p, p.GetMediaPool()
@@ -225,7 +272,7 @@ def studio_import(adapter, edit_dir, manifest, code, timeline=None):
     cuts = adapter.readback()
     differences = handoff.compare(cuts, manifest.get('resolve_events') or [], manifest.get('narration_pieces') or [])
     return {'timeline': code, 'events': len(manifest.get('resolve_events') or []), 'readback_events': len([c for c in cuts if c['lane'] == 1]), 'differences': differences,
-            'drt_verified': not differences, 'drt': str(drt), 'drp': str(drp), 'check': adapter.check()}
+            'drt_verified': not differences, 'drt': str(drt), 'drp': str(drp), 'check': adapter.check(), 'project': getattr(adapter, 'project_name', code)}
 
 
 def adapter():

@@ -175,7 +175,7 @@ def test_open_on_studio_imports_and_reports_and_on_free_shows_the_steps(cli, mon
     assert code == 0 and out['report']['drt_verified'] and [s[0] for s in sent] == ['resolve/reserve', 'resolve/mark', 'resolve/mark'] and sent[2][1]['report']['route'] == 'studio'
     # VW-25, 1 Dec 2026: a paid Resolve whose installed name does not say Studio is imported by scripting all the same
     del sent[:]
-    monkeypatch.setattr(vw.handoff, 'find_resolve', lambda: {'found': True, 'version': '21.1', 'edition': 'free'})
+    monkeypatch.setattr(vw.handoff, 'find_resolve', lambda: {'found': True, 'version': '21.1', 'edition': 'not named'})
     code, out, err = run(args(what='open'), capsys)
     assert code == 0 and out['report']['drt_verified'] and [s[0] for s in sent] == ['resolve/reserve', 'resolve/mark', 'resolve/mark'] and sent[2][1]['report']['route'] == 'studio'
     # Resolve refuses (the free edition, not running, or external scripting off): the three hand steps, nothing written to the record
@@ -197,7 +197,7 @@ def test_a_reported_step_is_refused_with_the_way_to_do_it_again_and_close_sends_
     d, manifest = edit(tmp_path)
     st = listed(tmp_path, manifest, resolve={'state': 'reported', 'machine': 'OTHER-PC'})
     monkeypatch.setattr(vw, 'call', lambda *a, **k: st)
-    monkeypatch.setattr(vw.handoff, 'find_resolve', lambda: {'found': True, 'version': '21.1', 'edition': 'free'})
+    monkeypatch.setattr(vw.handoff, 'find_resolve', lambda: {'found': True, 'version': '21.1', 'edition': 'not named'})
     code, out, err = run(args(what='open'), capsys)
     assert code == 2 and 'resolve --close' in out['message'] and sent == []
     code, out, err = run(args(what='resolve', close=True, note='redo with the paid Resolve'), capsys)

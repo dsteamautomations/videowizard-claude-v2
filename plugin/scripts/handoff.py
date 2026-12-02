@@ -61,8 +61,8 @@ def _short(version):
 
 
 def find_resolve(system=None, entries=None, plist=None):
-    """{'found', 'version', 'edition'}: edition is 'studio' or 'free'. Windows reads the installed programs; Mac the app's Info.plist.
-    'free' means only that the name does not say Studio (VW-25, 1 Dec 2026: a paid Resolve installed under the plain name): nothing is decided
+    """{'found', 'version', 'edition'}: edition is 'studio' or 'not named'. Windows reads the installed programs; Mac the app's Info.plist.
+    'not named' means only that the installed name does not say Studio (until 2 Dec 2026 this value was 'free', and the assistant read it out as the free edition) (VW-25, 1 Dec 2026: a paid Resolve installed under the plain name): nothing is decided
     by it any more, `vw delivery open` tries the import by itself either way."""
     system = system or platform.system()
     none = {'found': False, 'version': None, 'edition': None}
@@ -72,13 +72,13 @@ def find_resolve(system=None, entries=None, plist=None):
         if not hits:
             return none
         name, version = sorted(hits, key=lambda x: 'studio' in x[0].lower(), reverse=True)[0]   # Studio wins when both are listed
-        return {'found': True, 'version': _short(version), 'edition': 'studio' if 'studio' in name.lower() else 'free'}
+        return {'found': True, 'version': _short(version), 'edition': 'studio' if 'studio' in name.lower() else 'not named'}
     if system == 'Darwin':
         plist = _mac_plist() if plist is None else plist
         if not plist:
             return none
         label = (str(plist.get('CFBundleName') or '') + ' ' + str(plist.get('CFBundleIdentifier') or '')).lower()
-        return {'found': True, 'version': _short(plist.get('CFBundleShortVersionString')), 'edition': 'studio' if 'studio' in label else 'free'}
+        return {'found': True, 'version': _short(plist.get('CFBundleShortVersionString')), 'edition': 'studio' if 'studio' in label else 'not named'}
     return none
 
 
@@ -107,8 +107,8 @@ def check_words(resolve, needed, free):
     sizes = f'{needed / GB:.1f} GB needed, {free / GB:.0f} GB free.'
     if needed > free:
         return f'{head} Not enough disk space: {sizes[:-1]}. Free some space, then press the button again.'
-    if resolve.get('edition') == 'free':
-        return f'{head} Its name does not say Studio: `vw delivery open` tries the import by itself, and gives one import step by hand if Resolve refuses. {sizes}'
+    if resolve.get('edition') != 'studio':
+        return f'{head} `vw delivery open` imports the timeline by itself, and gives the steps by hand if Resolve refuses. {sizes}'
     return f'{head} {sizes}'
 
 
@@ -226,11 +226,11 @@ def try_route_text(camera):
     """VW-25, 1 Dec 2026: what follows a download when the program's name does not say Studio. The tool tries; nobody guesses the edition."""
     cmd = '`vw delivery open --originals "<folder>"`' if camera else '`vw delivery open`'
     return (f"Next: {cmd}, with Resolve running and external scripting on (Preferences > System > General > External scripting using: Local). "
-            'The paid Resolve (Studio) then imports the timeline by itself and checks it; when Resolve refuses, the command gives the three hand steps.')
+            'Resolve then imports the timeline by itself and checks it; when Resolve refuses, the command gives the three hand steps.')
 
 
 def free_route_text(code):
-    return (f"Free Resolve: three steps. 1. Open DaVinci Resolve and make a new project. 2. File > Import > Timeline, and pick Timeline/{code}.fcpxml in runs/{code}/edit/. "
+    return (f"By hand, three steps. 1. Open DaVinci Resolve and make a new project. 2. File > Import > Timeline, and pick Timeline/{code}.fcpxml in runs/{code}/edit/. "
             f"3. Play the start, the middle and the end next to Approved-film.mp4 (also in that folder) and confirm they match. Then `vw delivery confirm --quote \"<the operator's words>\"`.")
 
 
