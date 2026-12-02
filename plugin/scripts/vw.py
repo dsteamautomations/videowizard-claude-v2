@@ -4177,6 +4177,8 @@ def cmd_film(a):
         emit({'action': 'refused', 'message': "Ask the operator, then pass their own words with --quote."}, 2)
     value = ' '.join(a.value)
     body = {'key': a.key, 'value': value, 'quote': a.quote}
+    if getattr(a, 'anyway', False):
+        body['anyway'] = True
     if a.key == 'shape':
         body.update(video=a.video, fps=a.fps)
     emit(write(f"/api/runs/{m['run_id']}/film", body))
@@ -4715,10 +4717,14 @@ def build_parser():
                           ('shape', "the film's shape, then the AI video shape, from the clip count (design/139 R1); with no value: the count and the recommendation"),
                           ('colours', 'the colours the operator prefers when the client card has none, or "no preference" (design/139 R3)'),
                           ('font', "the film's one font; with no value: the fonts that fit its motion style and hold its language, the first to recommend (design/139 R13, design/179)"),
-                          ('motion-style', "the film's motion style, recommended from its category; with no value: the styles, the first to recommend (design/179)")):
+                          ('motion-style', "the film's motion style, recommended from its category; with no value: the styles, the first to recommend (design/179)"),
+                          ('icons', "the film's one icon style, to change it after the server's card asked it: line, filled or illustrated, then the main colour, the accent and the "
+                                    "background as #RRGGBB (the style alone keeps the colours)")):
         s = sub.add_parser(key, help=helptext); s.add_argument('value', nargs='*'); s.add_argument('--quote')
         if key == 'shape':
             s.add_argument('--video', choices=['horizontal', 'vertical']); s.add_argument('--fps', type=int)
+        if key == 'icons':
+            s.add_argument('--anyway', action='store_true', help='after the server said what the change reopens and the operator said "Change it anyway"')
         if key == 'font':   # design/218
             s.add_argument('--sample', action='store_true', help='save the picture of the offered fonts to show before the question')
         s.set_defaults(fn=cmd_film, key='motion' if key == 'motion-style' else key)

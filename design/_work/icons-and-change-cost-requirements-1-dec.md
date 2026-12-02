@@ -152,6 +152,37 @@ SK, 2 Dec 2026: "Approve both". Built on `fixes-27-nov`, server 0.134.0, plugin 
 - A laptop on plugin 0.113.0 gets the hint in the chat and on the card, not on the artifact page.
 - Not run for real: no operator has seen the hint; the money and the counts are tested on data shaped as VW-27's, not on VW-27's own records.
 
+## Built, 2 Dec 2026: Part 3 (one icon style per film)
+
+SK, 2 Dec 2026: "Yes, build icons". Built on `fixes-27-nov`, server 0.135.0, plugin 0.115.0 (the minimum stays 0.113.0). design/35 row 498. Not deployed.
+
+- I1. The film record holds `icons`: the style and the three colours (`film.check`, `film.icons`). The note called it `icon_style`; the key is `icons`, beside `font` and `motion`.
+- I2. The card `icons:choose` (`chat_flow._icon_card`), first among the cards of the drawn graphics after the font: one sample picture with the same icon in the three styles (`icon_sample.py`, drawn by the server's browser, kept), a button for each style with the colours of the film's palette, and "Other colours". The palette's ground is the background, the most readable other colour the main, the next the accent.
+- I3. `motion_brief` refuses the brief of an icon shot until the style is recorded. The shared parts brief reads every brief, so it waits too.
+- I4. The served sentence is retired (`scripts/icons_wording.py`; +57 words, with `icon` in the list of kinds). The plan check warns on a painted shot whose words say icons (`icons_painted`) and on a drawn shot whose words say icons and whose kind does not (`icon_kind`).
+- I5. The brief of an icon shot carries the "Icon style" line with the must in quotes. The upload of an icon shot is refused when its rules lack that must, word for word.
+- I6. The icon sheet is the shared parts file: a film with an icon shot needs it also with one drawn graphic; every icon shot must have at least one `part-icon-...` part that names it, or the upload of the sheet is refused; an icon shot added later is refused its brief until the sheet has its icons and is approved again. The existing upload rule makes each drawing place its icons.
+- I7. A failed icon-style must holds the animated drawing at once (round 1 too): it is rendered and its card offers Keep it, Change it (with the operator's words), Drop it, and One more round.
+- I8. `visuals_stage.set_icon_style` is the one function: the card's buttons and `vw icons` both call it.
+- Changed later: `vw icons <style> [<main> <accent> <background>] --quote`. The server first says what the change reopens (the approved icon sheet, the drawings of icon shots) and records it only with `--anyway`. After the change the approved sheet is stale and the brief line changes, so the rules are read again.
+- Decision 5: the rule holds for a film whose first plan version is proposed on this release (`session.icon_rule`). A film past that is not asked, gets no warning, and its briefs do not change.
+
+**Tests** (run by the builder's assistant, 2 Dec 2026): `server/unit/test_icon_style_pure.py` 36, `plugin/tests/test_icons_cli.py` 3.
+
+**Older way.** Each drawing chose its own icon look; the served text let a graphic of icons be a painted picture; a film with one drawn graphic had no shared parts; a drawing with a failed must was held only after round 3. The sentence is retired; the rest is kept for films with no icon shot and for films from before this release.
+
+**Not covered.**
+- The artifact page does not show the icon card: like the font card it is asked in the chat. The one server function is ready for the page.
+- "Every icon the plan names": the plan names the icon shots, not each icon. The server checks that each icon shot has at least one icon on the sheet, not that every icon of its words is there.
+- A still whose icon-style must fails is redone by its helper, as every still is; the card comes with the animated drawing. A still that is off style is never shown as passed.
+- The icon words are found by the bare word "icon" or "icons" in the shot's title, purpose, message, focus and method. "A cultural icon" is warned too. It is a warning, never a refusal.
+- A film whose palette names fewer than three colours as #RRGGBB gets no default: the operator gives the three colours.
+- After a change of style, a sheet uploaded again with the very same file is not asked again and stays stale. A new style needs a new drawing.
+- A colour outside the palette is added for the icon shots only, as `vw motion colour` does.
+- A film that does not draw with the motion route is not asked and not warned.
+- A laptop on plugin 0.113.0 or 0.114.0 gets the card and every rule; it lacks `vw icons` (the change after the card) and the helper sentences, so the server's refusals say what to add.
+- Not run for real: no film has used it. The sample picture was drawn once for real on the builder PC (kept in `vw2-archive/2026-12-02/icons/`), not on the live server; the tests fake the render.
+
 ---
 
 ## Not covered by this list

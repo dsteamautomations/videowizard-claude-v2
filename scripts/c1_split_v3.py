@@ -215,6 +215,8 @@ if __name__ == '__main__':
         prompt = taken_direction(prompt, parts)
         from pan_wording import apply as pan   # VW-27 row D, 2 Dec 2026: a still that carries words only pushes in or stays
         prompt = pan(prompt, parts)
+        from icons_wording import apply as icons   # one icon style per film, 2 Dec 2026: icons are always drawn on a film that draws
+        prompt = icons(prompt, parts)
         from shortshots_wording import check as shortshots   # short shots and list items (VW-25 issues 3b and 2), 25 Nov 2026: the options and the master, not the visuals; v3.json holds its sentences
         shortshots(d)
         from d132_wording_v3 import apply_steps as d132   # design/132: the editor's package before the assembly
