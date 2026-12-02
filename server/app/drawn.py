@@ -224,18 +224,18 @@ class TextOutside(ValueError):
         super().__init__('; '.join(f"text '{b['text'][:40]}' " + (f"is in {b['kept']}: move it out; {reserved.RULE}" if b.get('kept') else 'leaves the safe area (the inner 90 % of the frame)') for b in boxes))
 
 
-def outside(boxes, W, H, safe=svg_scene.SAFE):
+def outside(boxes, W, H, safe=svg_scene.SAFE, kept=True):
     """The texts whose box leaves the inner (1 - 2·safe) of the frame, and (2 Dec 2026) those inside it that lie in a kept part of the frame
-    (the subtitles' band, a logo corner: reserved.py), each with the part under 'kept'."""
+    (the subtitles' band, a logo corner: reserved.py), each with the part under 'kept'. kept False (a film that is not a documentary or explainer): the safe area only."""
     out = []
     for b in boxes:
         if b['w'] <= 0:
             continue
-        kept = reserved.entered((b['x'], b['y'], b['w'], b['h']), W, H)
+        part = reserved.entered((b['x'], b['y'], b['w'], b['h']), W, H) if kept else []
         if b['x'] < safe * W or b['y'] < safe * H or b['x'] + b['w'] > (1 - safe) * W or b['y'] + b['h'] > (1 - safe) * H:
             out.append(b)
-        elif kept:
-            out.append({**b, 'kept': kept[0]})
+        elif part:
+            out.append({**b, 'kept': part[0]})
     return out
 
 
@@ -247,7 +247,7 @@ def _frames(request, svg_text, images, fonts, every=None):
     sts = states(request['scene'].get('actions') or [], request['cues'], fps, n, ids, svg_scene.children_of(root))
     page = _page(page_html(svg_text, W, H, fonts, images), W, H)
     try:
-        off = outside(page.evaluate(MEASURE), W, H)   # review 28 Oct: measured on the render's own page, before frame 0
+        off = outside(page.evaluate(MEASURE), W, H, kept=request.get('reserved', True))   # review 28 Oct: measured on the render's own page, before frame 0
         if off:
             raise TextOutside(off)
         for i in range(n):

@@ -767,7 +767,7 @@ def process_drawn(job):
         exact = planned / fps
         keep = set(drawn.sheet_indexes(str(fps), planned))
         rules = 'viewBox of the film\'s aspect; only plain SVG shapes, text, g, use, gradients, filters, clipPath and mask; no script, no style element, no animation, no external links; '
-        rules += 'image href only ref:<id> as given; fonts ' + ', '.join(fonts) + '; colours #RRGGBB, none or url(#id); every text at least 4 % of the frame height and at most eight words, inside the inner 90 % of the frame; ' + drawn.reserved.RULE + '.'
+        rules += 'image href only ref:<id> as given; fonts ' + ', '.join(fonts) + '; colours #RRGGBB, none or url(#id); every text at least 4 % of the frame height and at most eight words, inside the inner 90 % of the frame' + ('; ' + drawn.reserved.RULE if request.get('reserved', True) else '') + '.'
         passes, svg = [], svg0
         for p in range(1, image_check.DRAWN_PASSES + 1):
             path = folder / f'pass-{p}.mp4'

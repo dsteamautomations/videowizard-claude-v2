@@ -13,7 +13,7 @@ from app import drawn, mascot_stage, overlay_jobs, overlay_stage, overlays as O,
 REPO = Path(__file__).resolve().parents[2]
 W, H = 1920, 1080
 FILM = {'fps': 50, 'frames': 15399, 'cuts': [{'name': 'S01-1', 'start_frame': 0, 'end_frame': 15399}], 'words': [{'start_frame': 100, 'text': 'tiles'}], 'font': 'Inter', 'scripts': ['latin'],
-        'width': W, 'height': H}
+        'width': W, 'height': H, 'reserved': True}   # a documentary or explainer (the overlays step sets it from the film's category)
 
 
 def one(film=FILM, **row):
@@ -121,7 +121,7 @@ def test_the_guide_fits_an_upright_film():
     assert Image.open(io.BytesIO(R.guide(picture((90, 90, 90), (720, 1280)), 1080, 1920))).size == (1080, 1920)
 
 
-def run_still(base, tmp_path, guide=None):
+def run_still(base, tmp_path, guide=None, page={'reserved': True}):
     seen = {}
 
     def compose(b, over, out, width, height):
@@ -134,7 +134,7 @@ def run_still(base, tmp_path, guide=None):
     shot = tmp_path / 's.png'
     shot.write_bytes(b'x')
     kw = {'guide': guide} if guide else {}
-    status, result, error = overlay_jobs.still({'kind': 'callout'}, {'fps': 25, 'width': W, 'height': H}, base, tmp_path, 'k.jpg', Store(),
+    status, result, error = overlay_jobs.still({'kind': 'callout'}, {'fps': 25, 'width': W, 'height': H, **page}, base, tmp_path, 'k.jpg', Store(),
                                                snapshot=lambda *a: [shot], compose=compose, **kw)
     return status, seen
 
@@ -174,10 +174,77 @@ def test_the_rule_is_in_the_motion_skill_the_rule_writer_and_the_drawing_step():
         assert R.RULE in (REPO / rel).read_text(encoding='utf-8'), rel
     import inspect
     from app import visual_workers
-    assert "' + drawn.reserved.RULE + '" in inspect.getsource(visual_workers)   # the drawn scene's own rules, read by the model that fixes a scene; the render refuses by name
+    assert "('; ' + drawn.reserved.RULE if request.get('reserved', True) else '')" in inspect.getsource(visual_workers)   # the drawn scene's own rules, read by the model that fixes a scene; the render refuses by name
 
 
 def test_the_editor_is_told_which_parts_are_free():
     from app.stage3 import delivery as D, early as E
     for text in (D.open_edit_text({'code': 'VW-30', 'client': 'C'}), E.open_edit_text('VW-30')):
         assert 'bottom 21 %' in text and 'top corners' in text and 'subtitles' in text and 'logos' in text
+
+
+# ---------- documentaries and explainers only, for now (SK, 2 Dec 2026: "Documentary and explainer for now") ----------
+
+OTHER = {k: v for k, v in FILM.items() if k != 'reserved'}
+
+
+@pytest.mark.parametrize('category, yes', [('documentary-explainer', True), ('advertisement-product', False), ('training-education', False), ('social-ugc', False),
+                                           ('narrative-story', False), (None, False), ('', False)])
+def test_the_kept_parts_hold_for_a_documentary_or_explainer_only(category, yes):
+    assert R.applies(category) is yes
+
+
+@pytest.mark.parametrize('row', [{'place': 'top left'}, {'place': 'top right'}, {'place': {'x': 50, 'y': 92}}, {'kind': 'title', 'place': 'top left'}])
+def test_an_overlay_of_a_film_of_another_category_may_be_placed_anywhere_as_before(row):
+    problems, rows = one(film=OTHER, **row)
+    assert problems == [] and len(rows) == 1
+    assert one(**row)[0] != []                                     # the same row in a documentary is refused
+
+
+def test_the_overlays_step_reads_the_films_category_for_the_film_and_the_page():
+    import inspect
+    src = inspect.getsource(overlay_stage.context)
+    assert "kept = R.applies(F.category(run))" in src and src.count("'reserved': kept") == 2
+
+
+def test_the_card_offers_the_top_corners_to_a_film_of_another_category():
+    import inspect
+    assert "FIRST_PLACES + (('top left', 'top right') if film.get('reserved') else ())" in inspect.getsource(overlay_stage.card)
+
+
+def test_a_film_of_another_category_gets_no_grid_and_no_line_about_it(tmp_path, monkeypatch):
+    import inspect
+    monkeypatch.setattr(overlay_jobs, 'project', lambda *a: tmp_path)
+    monkeypatch.setattr(overlay_jobs.T, 'still_at', lambda row, fps: 1.0)
+    base = picture((250, 245, 235))
+    status, seen = run_still(base, tmp_path, page={})
+    assert status == 'ready' and seen['base'] == base              # the frame as it is
+    assert "'picture_note': R.GUIDE_LINE if page.get('reserved') else ''" in inspect.getsource(overlay_stage.report)
+
+
+def test_the_mascot_of_a_film_of_another_category_may_stand_in_a_top_corner():
+    import inspect
+    assert "if place in LOGO_PLACES and film.get('reserved'):" in inspect.getsource(mascot_stage)
+
+
+def test_a_drawing_of_a_film_of_another_category_keeps_only_the_safe_area():
+    import inspect
+    from app import visual_workers, visuals_stage
+    boxes = [{'text': 'Too dry', 'x': 430, 'y': 880, 'w': 160, 'h': 50}, {'text': 'Stage 1', 'x': 120, 'y': 80, 'w': 200, 'h': 50}, {'text': 'Edge', 'x': 10, 'y': 500, 'w': 100, 'h': 50}]
+    assert [b['text'] for b in drawn.outside(boxes, W, H, kept=False)] == ['Edge']
+    assert "kept=request.get('reserved', True)" in inspect.getsource(drawn._frames)          # a request without the fact is a documentary's: judged as on 2 Dec
+    assert "**({} if reserved.applies(film.category(run)) else {'reserved': False})" in inspect.getsource(visuals_stage)   # a documentary's request is unchanged, so its key is
+
+
+def test_the_editor_of_a_film_of_another_category_is_not_told_of_kept_parts():
+    import inspect
+    from app.stage3 import delivery as D, early as E
+    for text in (D.open_edit_text({'code': 'VW-30', 'client': 'C'}, kept=False), E.open_edit_text('VW-30', kept=False)):
+        assert 'bottom 21 %' not in text
+    assert inspect.getsource(D).count('kept=reserved.applies(film_category(run))') == 2      # the two packages read the film's category
+
+
+def test_the_helpers_rule_names_the_category():
+    for rel in ('plugin/skills/motion/SKILL.md', 'plugin/agents/vw-motion-rules.md'):
+        line = next(l for l in (REPO / rel).read_text(encoding='utf-8').splitlines() if R.RULE in l)
+        assert 'documentary or explainer' in line, rel

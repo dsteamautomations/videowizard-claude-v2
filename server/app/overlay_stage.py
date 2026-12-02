@@ -277,7 +277,7 @@ def card(session, film, page, busy=(), then=''):
         text.append('Its picture could not be drawn' + (f" ({r['failed']})" if r.get('failed') else '') + ': the card is shown without it, and the operator can still decide.')
     fonts = fonts_for(row, film)
     change = {'question': 'What should change?', 'buttons': [{'label': x} for x in ('Place', 'Size', 'Font', 'Something else')],
-              'place': {'now': row['place'], 'buttons': list(FIRST_PLACES), 'others': [p for p in O.PLACES if p not in FIRST_PLACES + ('top left', 'top right')]},
+              'place': {'now': row['place'], 'buttons': list(FIRST_PLACES), 'others': [p for p in O.PLACES if p not in FIRST_PLACES + (('top left', 'top right') if film.get('reserved') else ())]},
               'size': {'now': row['size'], 'buttons': list(O.SIZES[:4]), 'others': list(O.SIZES[4:])},
               'font': {'now': row['font'], 'fonts': fonts, **({'note': 'This film can use one font only: there is no other.'} if len(fonts) < 2 else {})}}
     n = order.index(r) + 1
@@ -478,8 +478,9 @@ def context(store, run, outputs):
     keys = {D.layout('ai', f['name']): f['key'] for f in ai_files}
     keys.update({D.layout('original', c['name']): S2.clip_key(run, c) for c in clips.values()})
     tl = pk['timeline']
-    film = {**film_of(events, (pk.get('narration') or {}).get('words') or [], tl['fps'], plan['duration_frames'], F.font(run), F.font_scripts(run)), 'width': tl['width'], 'height': tl['height']}
-    return film, {'fps': tl['fps'], 'width': tl['width'], 'height': tl['height'], 'accent': accent_of(F.colours(run)), 'scripts': film['scripts']}, events, keys
+    kept = R.applies(F.category(run))   # the subtitles' band, the logo corners and the grid: documentaries and explainers only, for now
+    film = {**film_of(events, (pk.get('narration') or {}).get('words') or [], tl['fps'], plan['duration_frames'], F.font(run), F.font_scripts(run)), 'width': tl['width'], 'height': tl['height'], 'reserved': kept}
+    return film, {'fps': tl['fps'], 'width': tl['width'], 'height': tl['height'], 'reserved': kept, 'accent': accent_of(F.colours(run)), 'scripts': film['scripts']}, events, keys
 
 
 def jobs_of(conn, run):
@@ -508,7 +509,7 @@ def report(conn, store, run, session, film, page):
     if collect(session, page, jobs):
         save_session(store, run, session)
     return {'start': session.get('start'), 'overlays': listing(session, film), 'failed': {r['id']: r['failed'] for r in session.get('rows') or [] if r.get('failed')},
-            'busy': waiting(session, page, jobs), 'open': open_points(session), 'picture_note': R.GUIDE_LINE}
+            'busy': waiting(session, page, jobs), 'open': open_points(session), 'picture_note': R.GUIDE_LINE if page.get('reserved') else ''}
 
 
 def after(conn, store, run, session, film, page, events, keys, draw=()):

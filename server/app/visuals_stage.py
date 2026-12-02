@@ -21,7 +21,7 @@ from pathlib import Path
 
 from psycopg.types.json import Jsonb
 
-from . import apify, core, film, generations, image_check, jobs, keys, library, runlog, still_push, video_generators
+from . import apify, core, film, generations, image_check, jobs, keys, library, reserved, runlog, still_push, video_generators
 from . import footage as FM   # design/88
 from .config import settings
 from .errors import Problem, UNEXPECTED
@@ -6785,7 +6785,7 @@ def render_drawn(conn, store, user, run, outputs, body):
     frames = shot['end_frame'] - shot['start_frame']
     exact = Fraction(frames) / Fraction(str(fps))
     request = {'kind': 'drawn', 'shot_id': shot['id'], 'scene': {'sha256': sv['sha256'], 'actions': sv.get('actions') or []}, 'svg_key': row['key'], 'width': W, 'height': H, 'fps': str(fps),
-               'frames': frames, 'cues': cues, 'images': images, 'plan_digest': digest(plan), 'shot_print': shot_print(plan, shot['id']), 'style_key': style['key'] if style else None,
+               'frames': frames, 'cues': cues, 'images': images, 'plan_digest': digest(plan), 'shot_print': shot_print(plan, shot['id']), 'style_key': style['key'] if style else None, **({} if reserved.applies(film.category(run)) else {'reserved': False}),
                'palette': str(((plan.get('foundation') or {}).get('graphic_style') or {}).get('palette') or ''),
                **({'font_key': session['font']['key'], 'font_name': Path(session['font']['name']).stem} if session.get('font') else {}),
                **({'film_font': next(iter(film_font_files(run))), 'font_name': film.font(run)} if film_font_files(run) else {}),   # design/139 R13

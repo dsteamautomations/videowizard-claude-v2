@@ -206,7 +206,7 @@ def _row(r, i, look, film):
     out = {'kind': r['kind'], 'lines': lines, **own, 'place': place, 'start_frame': start, 'end_frame': end, 'facts': facts,
            **{k: r[k] for k in ('heading', 'shift', 'stress', 'icon', 'why') if r.get(k) is not None},
            **({'item_frames': item_frames} if item_frames is not None else {})}
-    if film.get('width') and film.get('height'):   # 2 Dec 2026: the subtitles' band and the logo corners stay free (reserved.py); a film whose size is not given is not judged
+    if film.get('reserved') and film.get('width') and film.get('height'):   # 2 Dec 2026, a documentary or explainer: the subtitles' band and the logo corners stay free (reserved.py); a film whose size is not given is not judged
         from . import overlay_titles, reserved
         kept = reserved.entered(overlay_titles.layout(out, {'width': film['width'], 'height': film['height'], 'scripts': film.get('scripts'), 'font': film.get('font')})[1], film['width'], film['height'])
         if kept:

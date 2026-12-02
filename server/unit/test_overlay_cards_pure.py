@@ -12,7 +12,7 @@ RUN = {'id': 'r1', 'code': 'VW-26', 'client_id': None}
 CUTS = [{'name': 'BEAT_01-B1-S1', 'start_frame': 0, 'end_frame': 400}, {'name': 'BEAT_02-B1-S1', 'start_frame': 400, 'end_frame': 1200},
         {'name': 'BEAT_06-B1-SH3', 'start_frame': 1200, 'end_frame': 2000}]
 WORDS = [{'start_frame': 30 + 40 * i, 'text': w} for i, w in enumerate('Rammed earth wall technology is stronger more durable and more attractive than a mud wall'.split())]
-FILM = {'fps': 50, 'frames': 2000, 'cuts': CUTS, 'words': WORDS, 'font': 'Inter', 'scripts': ['latin']}
+FILM = {'fps': 50, 'frames': 2000, 'cuts': CUTS, 'words': WORDS, 'font': 'Inter', 'scripts': ['latin'], 'reserved': True}   # a documentary or explainer
 PAGE = {'fps': 50, 'width': 1920, 'height': 1080, 'accent': '#F26A1B', 'scripts': ['latin']}
 # shaped as VW-26's list: a title by seconds, a title by its word, a list on its item words
 LIST = [{'kind': 'title', 'lines': ['The drop test'], 'shot': 'BEAT_06-B1-SH3', 'start_s': 26.0, 'end_s': 29.0, 'size': 'large', 'why': 'Marks the start of the test.'},

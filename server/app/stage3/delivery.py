@@ -8,7 +8,8 @@ import re
 from datetime import datetime, timezone
 from fractions import Fraction
 
-from .. import core, jobs
+from .. import core, jobs, reserved
+from ..film import category as film_category   # `film` is a local name in this file
 from ..errors import Problem
 from ..stage2 import stage as S2
 from . import CONTRACT_BUNDLE, timeline as TL
@@ -286,7 +287,7 @@ def bundle(conn, store, user, run, outputs):
     csv_text = media_pool_csv(pk).encode('utf-8')
     events = resolve_events(assembly, pk, master, clips)
     from .early import layers_note
-    open_edit = (open_edit_text(target, card, brief_summary.get('directory_differences') or [], ai=has_ai(shots), camera=any(e.get('clip_id') for e in events))
+    open_edit = (open_edit_text(target, card, brief_summary.get('directory_differences') or [], ai=has_ai(shots), camera=any(e.get('clip_id') for e in events), kept=reserved.applies(film_category(run)))
                  + (f"\nThis is the {lang['link']['name']} version of {run['code']}. The picture, the cuts and the on-screen text are that film's; the narration "
                     f"(`{layout('narration', 'narration.wav')}`, as long as the film, laid from the first frame) and the subtitles are {lang['link']['name']}. "
                     f"A file that {run['code']}'s package already holds is the same file.\n" if lang else '')
@@ -378,7 +379,7 @@ def bundle_early(conn, store, user, run, outputs, session):
                  f"{run['code']}.edl": (TL.edl(run['code'], pk['timeline'], events).encode('utf-8'), 'text/plain'),
                  f"{run['code']}.srt": (captions.encode('utf-8'), 'text/plain'), 'Cut-list.csv': (E.cut_list_csv(events, fps).encode('utf-8'), 'text/csv'),
                  'Relink-list.csv': (TL.relink_csv(clips.values(), set(used), cuts_per_clip).encode('utf-8'), 'text/csv'),
-                 'OPEN-EDIT.md': ((E.open_edit_text(run['code'], camera=bool(used), overlays=overlay_rows) + titles_note + TL.timecode_note(clips.values(), set(used))).encode('utf-8'), 'text/markdown'),
+                 'OPEN-EDIT.md': ((E.open_edit_text(run['code'], camera=bool(used), overlays=overlay_rows, kept=reserved.applies(film_category(run))) + titles_note + TL.timecode_note(clips.values(), set(used))).encode('utf-8'), 'text/markdown'),
                  **({'Overlays.csv': (overlay_stage.overlays_csv(overlay_rows, fps).encode('utf-8'), 'text/csv')} if overlay_rows else {}), **title_files}
     for name, (data, mime) in generated.items():
         k = key(run, 'delivery/' + name)
@@ -442,7 +443,7 @@ def brand_lines(card, fetched):
     return items
 
 
-def open_edit_text(run, card=None, differences=None, ai=False, camera=True):   # camera False (SK, 23 Nov 2026): no camera file in the cut, so nothing to relink
+def open_edit_text(run, card=None, differences=None, ai=False, camera=True, kept=True):   # camera False (SK, 23 Nov 2026): no camera file in the cut, so nothing to relink
     """OPEN-EDIT.md (design/107: a timeline file any Resolve imports, then relink to the originals; design/105: the Editor's table and the AI-shot list;
     design/50: the brand section and the recorded differences). On the operator's computer, Windows or Mac."""
     code = run['code']
@@ -473,7 +474,7 @@ def open_edit_text(run, card=None, differences=None, ai=False, camera=True):   #
             f"- {d.get('field')}: the directory says \"{d.get('directory_says')}\"; this film uses \"{d.get('chosen')}\" (decided by the {d.get('decided_by')}"
             + (f": \"{d['operator_words']}\"" if d.get('operator_words') else '') + ')\n' for d in differences)
     from .early import FREE_PARTS   # 2 Dec 2026 (reserved.py)
-    return text + FREE_PARTS
+    return text + (FREE_PARTS if kept else '')
 
 
 def fetch_brand_files(conn, store, run, card):

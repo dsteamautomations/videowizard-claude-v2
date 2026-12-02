@@ -83,7 +83,8 @@ def still(row, page, base, folder, key, store, gsap=None, font_bytes=_font_bytes
         if not shots:
             raise RuntimeError('snapshot gave no picture')
         try:   # 2 Dec 2026: the guide (a grid at every 10 %, the kept parts shaded) under the overlay, on this picture only; the clip never has it
-            base = (guide or reserved.guide)(base, page['width'], page['height'], drawn.FONTS / 'NotoSans-Variable.ttf')
+            if page.get('reserved'):   # a documentary or explainer
+                base = (guide or reserved.guide)(base, page['width'], page['height'], drawn.FONTS / 'NotoSans-Variable.ttf')
         except Exception:   # noqa: BLE001  a guide that cannot be drawn never stops the picture
             pass
         (folder / 'base').write_bytes(base)

@@ -116,7 +116,7 @@ def _row(r, i, film, lib):
     place = r.get('place') if r.get('place') is not None else PLACE
     if place not in O.PLACES:
         return None, f"{where}: the place {place!r} is not one of: {', '.join(O.PLACES)}"
-    if place in LOGO_PLACES:
+    if place in LOGO_PLACES and film.get('reserved'):   # a documentary or explainer
         return None, where + LOGO_REFUSED.format(place=place)
     height = r.get('height') if r.get('height') is not None else HEIGHT
     if not isinstance(height, (int, float)) or not 0.1 <= height <= 0.6:

@@ -1,5 +1,5 @@
 """The parts of the frame kept free for what the editor adds later (SK, 2 Dec 2026, from the team's review of VW-26: the editor's subtitles lay
-on a drawing's labels, and the client's two logos sit in the top corners). One definition for every film, in both shapes:
+on a drawing's labels, and the client's two logos sit in the top corners). One definition, in both shapes, for a documentary or explainer (SK, 2 Dec 2026: "Documentary and explainer for now"; `applies`):
   the caption band   the bottom 21 % of the frame (the line the text overlays already stopped at): no text
   the logo corners   the top third of the frame, its left quarter and its right quarter: no text, no overlay, no mascot.
                      A title may sit in the middle half of the top third.
@@ -9,9 +9,14 @@ picture only (a JPG of its own); the overlay's clip is another file, so the guid
 import io
 
 CAPTION, LOGO_W, LOGO_H = 0.21, 0.25, 1 / 3
+CATEGORY = 'documentary-explainer'   # filed under this category; a film of another category is placed as before 2 Dec 2026
 RULE = ('no text in the bottom 21 % of the frame (the editor\'s subtitles go there) and none in the top corners (the top third of the frame, '
         'its left quarter and its right quarter: the client\'s logos go there); a title may sit in the middle half of the top third')
 GUIDE_LINE = 'The grid and the shaded areas on the picture are a guide (lines at every 10 %; shaded: the subtitles\' band and the logo corners). They are not in the film.'
+
+
+def applies(category):
+    return category == CATEGORY
 
 
 def areas(W, H):
