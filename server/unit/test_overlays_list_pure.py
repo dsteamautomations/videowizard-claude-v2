@@ -55,7 +55,7 @@ def test_a_card_of_the_operators_own_is_the_default_card_with_their_settings():
 
 
 def test_each_kind_has_its_usual_place_and_every_named_place_and_a_shift_and_a_spot_are_taken():
-    assert one(kind='title')['place'] == 'top left' and one(kind='list')['place'] == 'left'
+    assert one(kind='title')['place'] == 'top' and one(kind='list')['place'] == 'left'
     for p in O.PLACES:
         assert one(place=p)['place'] == p
     assert one(place='centre', shift={'x': -5, 'y': 12.5})['shift'] == {'x': -5, 'y': 12.5}

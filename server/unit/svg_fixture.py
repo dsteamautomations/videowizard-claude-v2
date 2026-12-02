@@ -15,7 +15,7 @@ SVG = '''<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/
   </g>
   <image id="flame" href="ref:comp-1" x="1000" y="500" width="300" height="300"/>
   <path id="arrow" d="M 760 650 L 960 650 L 940 630 M 960 650 L 940 670" fill="none" stroke="#E8902A" stroke-width="8"/>
-  <text id="pitch" x="300" y="820" font-family="Noto Sans" font-size="40" fill="#2F2F2F">course pitch 75 mm</text>
+  <text id="pitch" x="300" y="540" font-family="Noto Sans" font-size="40" fill="#2F2F2F">course pitch 75 mm</text>
 </svg>'''
 
 ACTIONS = [{'kind': 'appear', 'ids': ['title'], 'at_s': 0},

@@ -472,7 +472,8 @@ def open_edit_text(run, card=None, differences=None, ai=False, camera=True):   #
         text += '\n## Where this film departs from the directory\n\n' + ''.join(
             f"- {d.get('field')}: the directory says \"{d.get('directory_says')}\"; this film uses \"{d.get('chosen')}\" (decided by the {d.get('decided_by')}"
             + (f": \"{d['operator_words']}\"" if d.get('operator_words') else '') + ')\n' for d in differences)
-    return text
+    from .early import FREE_PARTS   # 2 Dec 2026 (reserved.py)
+    return text + FREE_PARTS
 
 
 def fetch_brand_files(conn, store, run, card):

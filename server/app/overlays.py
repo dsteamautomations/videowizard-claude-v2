@@ -15,7 +15,7 @@ SIZES = ('small', 'medium', 'large', 'extra large', 'huge')   # ticket 74 (30 No
 WEIGHTS = ('regular', 'bold')
 CORNERS = ('square', 'rounded', 'pill')
 PLACES = ('top left', 'top', 'top right', 'left', 'centre', 'right', 'bottom left', 'bottom', 'bottom right')
-USUAL_PLACE = {'callout': 'bottom left', 'number': 'bottom left', 'list': 'left', 'title': 'top left', 'name': 'bottom left'}
+USUAL_PLACE = {'callout': 'bottom left', 'number': 'bottom left', 'list': 'left', 'title': 'top', 'name': 'bottom left'}   # title: 'top left' until 2 Dec 2026; the top corners are kept for the logos (reserved.py)
 # A card is its settings. `accent` None means the film's own accent colour; `border` None means no border.
 CARDS = {'dark': {'ground': '#141414', 'opacity': 55, 'text': '#ffffff', 'accent': None, 'corner': 'rounded', 'border': None},
          'cream': {'ground': '#f6efe2', 'opacity': 94, 'text': '#2a2622', 'accent': None, 'corner': 'rounded', 'border': None},
@@ -160,6 +160,10 @@ def _moment(r, film, where, n_words):
     return start, end, facts + _crossed(cuts, start, end), None, None
 
 
+KEEP_CLEAR = ('Write "place": "top" (the middle of the top third), "left", "centre", "right", "bottom left", "bottom" or "bottom right", '
+              'a smaller "size", or a spot or a shift that keeps clear of them')
+
+
 def _row(r, i, look, film):
     where = f'row {i}: '
     if not isinstance(r, dict):
@@ -202,6 +206,11 @@ def _row(r, i, look, film):
     out = {'kind': r['kind'], 'lines': lines, **own, 'place': place, 'start_frame': start, 'end_frame': end, 'facts': facts,
            **{k: r[k] for k in ('heading', 'shift', 'stress', 'icon', 'why') if r.get(k) is not None},
            **({'item_frames': item_frames} if item_frames is not None else {})}
+    if film.get('width') and film.get('height'):   # 2 Dec 2026: the subtitles' band and the logo corners stay free (reserved.py); a film whose size is not given is not judged
+        from . import overlay_titles, reserved
+        kept = reserved.entered(overlay_titles.layout(out, {'width': film['width'], 'height': film['height'], 'scripts': film.get('scripts'), 'font': film.get('font')})[1], film['width'], film['height'])
+        if kept:
+            return None, [f"{where}the overlay reaches into {' and '.join(kept)}. Nothing is placed there. " + KEEP_CLEAR]
     return out, []
 
 

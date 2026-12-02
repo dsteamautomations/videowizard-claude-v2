@@ -13,7 +13,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from . import svg_scene
+from . import reserved, svg_scene
 from .config import settings
 
 FONTS = Path(__file__).resolve().parents[1] / 'fonts'   # server/fonts: NotoSans-Variable.ttf (Google Fonts' one file for every weight, OFL)
@@ -221,12 +221,22 @@ class TextOutside(ValueError):
 
     def __init__(self, boxes):
         self.boxes = boxes
-        super().__init__('; '.join(f"text '{b['text'][:40]}' leaves the safe area (the inner 90 % of the frame)" for b in boxes))
+        super().__init__('; '.join(f"text '{b['text'][:40]}' " + (f"is in {b['kept']}: move it out; {reserved.RULE}" if b.get('kept') else 'leaves the safe area (the inner 90 % of the frame)') for b in boxes))
 
 
 def outside(boxes, W, H, safe=svg_scene.SAFE):
-    """The texts whose box leaves the inner (1 - 2·safe) of the frame."""
-    return [b for b in boxes if b['w'] > 0 and (b['x'] < safe * W or b['y'] < safe * H or b['x'] + b['w'] > (1 - safe) * W or b['y'] + b['h'] > (1 - safe) * H)]
+    """The texts whose box leaves the inner (1 - 2·safe) of the frame, and (2 Dec 2026) those inside it that lie in a kept part of the frame
+    (the subtitles' band, a logo corner: reserved.py), each with the part under 'kept'."""
+    out = []
+    for b in boxes:
+        if b['w'] <= 0:
+            continue
+        kept = reserved.entered((b['x'], b['y'], b['w'], b['h']), W, H)
+        if b['x'] < safe * W or b['y'] < safe * H or b['x'] + b['w'] > (1 - safe) * W or b['y'] + b['h'] > (1 - safe) * H:
+            out.append(b)
+        elif kept:
+            out.append({**b, 'kept': kept[0]})
+    return out
 
 
 def _frames(request, svg_text, images, fonts, every=None):

@@ -12,6 +12,8 @@ from .stage2 import stage as S2
 ANSWERS = (('yes', 'Yes, with the mascot'), ('none', 'No mascot in this film'))
 WAYS = ('pictures', 'edit')   # decision 6.7: start picture and end-pose picture; or an edit of a library clip when only a thing changes
 PLACE, HEIGHT, GAP_S = 'bottom left', 0.25, 2.0
+LOGO_PLACES = ('top left', 'top right')   # 2 Dec 2026 (reserved.py): the top corners are kept for the client's logos; the mascot may stand in the subtitles' band
+LOGO_REFUSED = ': the place {place!r} is a top corner of the frame, kept for a logo. Write "top" (the middle), "left", "centre", "right" or a "bottom" place'
 ROW_KEYS = ('word', 'start_s', 'seconds', 'clip', 'new', 'place', 'height', 'why')
 
 
@@ -114,6 +116,8 @@ def _row(r, i, film, lib):
     place = r.get('place') if r.get('place') is not None else PLACE
     if place not in O.PLACES:
         return None, f"{where}: the place {place!r} is not one of: {', '.join(O.PLACES)}"
+    if place in LOGO_PLACES:
+        return None, where + LOGO_REFUSED.format(place=place)
     height = r.get('height') if r.get('height') is not None else HEIGHT
     if not isinstance(height, (int, float)) or not 0.1 <= height <= 0.6:
         return None, f'{where}: height is the character\'s height as a part of the frame, 0.1 to 0.6 (usually {HEIGHT})'

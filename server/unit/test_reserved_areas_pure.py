@@ -1,0 +1,183 @@
+"""The kept parts of the frame and the approval grid (SK, 2 Dec 2026, from the team's review of VW-26). The caption band (bottom 21 %) and the
+logo corners (top third, left and right quarter) stay free of text, overlays and the mascot; an overlay's approval picture carries a grid that
+is never in the film."""
+import io
+import json
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from app import drawn, mascot_stage, overlay_jobs, overlay_stage, overlays as O, reserved as R
+
+REPO = Path(__file__).resolve().parents[2]
+W, H = 1920, 1080
+FILM = {'fps': 50, 'frames': 15399, 'cuts': [{'name': 'S01-1', 'start_frame': 0, 'end_frame': 15399}], 'words': [{'start_frame': 100, 'text': 'tiles'}], 'font': 'Inter', 'scripts': ['latin'],
+        'width': W, 'height': H}
+
+
+def one(film=FILM, **row):
+    out = O.check({'overlays': [{'kind': 'callout', 'lines': ['Tiles Fill Weak Zone'], 'start_s': 2, 'end_s': 5, **row}]}, film)
+    return out['problems'], out['rows']
+
+
+# ---------- the kept parts ----------
+
+@pytest.mark.parametrize('box, names', [
+    ((500, 400, 600, 200), []),                                    # the middle of the frame
+    ((500, 800, 600, 53), []),                                     # ends on the band's own line (853): just above it
+    ((500, 800, 600, 80), ['caption']),                            # reaches into the band
+    ((40, 40, 300, 100), ['top left']), ((1500, 40, 300, 100), ['top right']),
+    ((560, 60, 800, 200), []),                                     # a title in the middle half of the top third
+    ((400, 60, 1100, 200), ['top left', 'top right']),             # a title too wide: it reaches both corners
+    ((40, 380, 300, 100), []),                                     # under the left corner
+])
+def test_a_box_enters_a_kept_part_or_not(box, names):
+    got = R.entered(box, W, H)
+    assert len(got) == len(names) and all(n in g for n, g in zip(names, got)), got
+
+
+def test_the_same_shares_hold_on_an_upright_film():
+    assert R.entered((0, 0, 200, 600), 1080, 1920) and not R.entered((300, 100, 480, 400), 1080, 1920) and R.entered((300, 1500, 480, 100), 1080, 1920)
+    assert not R.entered((300, 1500, 480, 100), 1080, 1920, caption=False)
+
+
+# ---------- text overlays ----------
+
+@pytest.mark.parametrize('place', ['top', 'left', 'centre', 'right', 'bottom left', 'bottom', 'bottom right'])
+def test_the_usual_places_stay_clear(place):
+    problems, rows = one(place=place)
+    assert problems == [] and rows[0]['place'] == place
+
+
+@pytest.mark.parametrize('row, said', [
+    ({'place': 'top left'}, 'top left corner'), ({'place': 'top right'}, 'top right corner'),
+    ({'place': {'x': 12, 'y': 10}}, 'top left corner'), ({'place': {'x': 50, 'y': 90}}, 'caption band'),
+    ({'place': 'bottom', 'shift': {'y': 10}}, 'caption band'), ({'place': 'top', 'shift': {'x': -30}}, 'top left corner'),
+    ({'place': 'top', 'size': 'huge', 'lines': ['A Very Long Main Title That Runs Wide']}, 'corner'),
+])
+def test_an_overlay_that_reaches_a_kept_part_is_refused_with_what_to_write(row, said):
+    problems, rows = one(**row)
+    assert rows == [] and len(problems) == 1 and said in problems[0] and 'row 1' in problems[0], problems
+    assert '"top"' in problems[0] or 'bottom' in problems[0]   # what to write instead
+
+
+def test_a_title_in_the_middle_of_the_top_third_is_allowed():
+    assert O.USUAL_PLACE['title'] == 'top' and one(kind='title')[1][0]['place'] == 'top'   # a title's usual place (was: top left)
+    assert one(kind='title', place='top')[0] == [] and one(kind='title', place={'x': 50, 'y': 15}, lines=['Filler Slab'])[0] == []
+
+
+def test_a_film_whose_size_is_not_known_is_not_judged():
+    assert one(film={k: v for k, v in FILM.items() if k not in ('width', 'height')}, place='top left')[0] == []
+
+
+def test_the_overlays_step_knows_the_films_size():
+    import inspect
+    assert "'width': tl['width'], 'height': tl['height']" in inspect.getsource(overlay_stage.context).split('film = ', 1)[1].split('\n', 1)[0]
+
+
+# ---------- the mascot ----------
+
+def test_the_mascot_may_stand_in_the_caption_band_but_not_in_a_logo_corner():
+    import inspect
+    src = inspect.getsource(mascot_stage)
+    assert mascot_stage.LOGO_PLACES == ('top left', 'top right') and 'if place in LOGO_PLACES' in src
+    assert 'logo' in mascot_stage.LOGO_REFUSED and '{place!r}' in mascot_stage.LOGO_REFUSED and 'top' in mascot_stage.LOGO_REFUSED
+
+
+# ---------- a drawing's text (the drawn route) ----------
+
+def test_a_drawings_text_in_a_kept_part_is_named_with_the_part():
+    boxes = [{'text': 'Too dry', 'x': 430, 'y': 880, 'w': 160, 'h': 50}, {'text': 'Ready', 'x': 900, 'y': 500, 'w': 140, 'h': 50},
+             {'text': 'Stage 1', 'x': 120, 'y': 80, 'w': 200, 'h': 50}, {'text': 'Edge', 'x': 10, 'y': 500, 'w': 100, 'h': 50}, {'text': '', 'x': 0, 'y': 0, 'w': 0, 'h': 0}]
+    off = drawn.outside(boxes, W, H)
+    assert [b['text'] for b in off] == ['Too dry', 'Stage 1', 'Edge']
+    said = str(drawn.TextOutside(off))
+    assert "text 'Too dry' is in the caption band" in said and "text 'Stage 1' is in the top left corner" in said and "text 'Edge' leaves the safe area (the inner 90 % of the frame)" in said
+
+
+# ---------- the grid on the approval picture ----------
+
+def picture(colour, size=(W, H)):
+    out = io.BytesIO()
+    Image.new('RGB', size, colour).save(out, 'PNG')
+    return out.getvalue()
+
+
+@pytest.mark.parametrize('colour', [(250, 245, 235), (10, 10, 10)])
+def test_the_guide_draws_lines_at_every_tenth_and_shades_the_kept_parts(colour):
+    img = Image.open(io.BytesIO(R.guide(picture(colour, (1280, 720)), W, H)))
+    assert img.size == (W, H)
+    far = lambda xy: sum(abs(a - b) for a, b in zip(img.getpixel(xy), colour))
+    for n in range(1, 10):
+        assert far((W * n // 10, 437)) > 60 or far((W * n // 10 + 3, 439)) > 60, n     # an upright line at each tenth, read on a light and on a dark picture
+        assert far((333, H * n // 10)) > 60 or far((335, H * n // 10 + 3)) > 60, n
+    assert far((333, 437)) == 0                                                         # between the lines the picture is untouched
+    assert far((100, 150)) > 20 and far((1800, 150)) > 20 and far((1000, 1000)) > 20    # the two logo corners and the caption band are tinted
+    assert far((1000, 150)) == 0                                                        # the middle of the top third is not
+
+
+def test_the_guide_fits_an_upright_film():
+    assert Image.open(io.BytesIO(R.guide(picture((90, 90, 90), (720, 1280)), 1080, 1920))).size == (1080, 1920)
+
+
+def run_still(base, tmp_path, guide=None):
+    seen = {}
+
+    def compose(b, over, out, width, height):
+        seen['base'] = Path(b).read_bytes()
+        Path(out).write_bytes(b'jpg')
+
+    class Store:
+        def put(self, key, data, mime):
+            seen['put'] = (key, data, mime)
+    shot = tmp_path / 's.png'
+    shot.write_bytes(b'x')
+    kw = {'guide': guide} if guide else {}
+    status, result, error = overlay_jobs.still({'kind': 'callout'}, {'fps': 25, 'width': W, 'height': H}, base, tmp_path, 'k.jpg', Store(),
+                                               snapshot=lambda *a: [shot], compose=compose, **kw)
+    return status, seen
+
+
+def test_the_approval_picture_is_made_on_the_frame_with_the_guide(tmp_path, monkeypatch):
+    monkeypatch.setattr(overlay_jobs, 'project', lambda *a: tmp_path)
+    monkeypatch.setattr(overlay_jobs.T, 'still_at', lambda row, fps: 1.0)
+    base = picture((250, 245, 235))
+    status, seen = run_still(base, tmp_path)
+    assert status == 'ready' and seen['base'] != base and Image.open(io.BytesIO(seen['base'])).size == (W, H)   # the overlay is laid over the guide: the guide never hides the words
+
+
+def test_a_guide_that_cannot_be_drawn_never_stops_the_picture(tmp_path, monkeypatch):
+    monkeypatch.setattr(overlay_jobs, 'project', lambda *a: tmp_path)
+    monkeypatch.setattr(overlay_jobs.T, 'still_at', lambda row, fps: 1.0)
+    status, seen = run_still(b'not a picture', tmp_path)
+    assert status == 'ready' and seen['base'] == b'not a picture'
+    status, seen = run_still(picture((0, 0, 0)), tmp_path, guide=lambda *a: 1 / 0)
+    assert status == 'ready'
+
+
+def test_the_clip_is_made_without_the_guide_and_the_film_takes_only_the_clip():
+    import inspect
+    assert 'guide' not in inspect.getsource(overlay_jobs.clip) and 'guide' not in inspect.getsource(overlay_jobs.lay_args) and 'guide' not in inspect.getsource(overlay_jobs.compose)
+    assert "'still'" not in inspect.getsource(overlay_stage.package_rows) and "'still'" not in inspect.getsource(overlay_stage.film_rows)   # the package and the proof film read the clip
+
+
+def test_the_operator_is_told_the_grid_is_a_guide():
+    import inspect
+    assert "'picture_note': R.GUIDE_LINE" in inspect.getsource(overlay_stage.report) and 'not in the film' in R.GUIDE_LINE
+
+
+# ---------- the words the helpers and the editor read ----------
+
+def test_the_rule_is_in_the_motion_skill_the_rule_writer_and_the_drawing_step():
+    for rel in ('plugin/skills/motion/SKILL.md', 'plugin/agents/vw-motion-rules.md'):
+        assert R.RULE in (REPO / rel).read_text(encoding='utf-8'), rel
+    import inspect
+    from app import visual_workers
+    assert "' + drawn.reserved.RULE + '" in inspect.getsource(visual_workers)   # the drawn scene's own rules, read by the model that fixes a scene; the render refuses by name
+
+
+def test_the_editor_is_told_which_parts_are_free():
+    from app.stage3 import delivery as D, early as E
+    for text in (D.open_edit_text({'code': 'VW-30', 'client': 'C'}), E.open_edit_text('VW-30')):
+        assert 'bottom 21 %' in text and 'top corners' in text and 'subtitles' in text and 'logos' in text

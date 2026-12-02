@@ -6,6 +6,7 @@ from fractions import Fraction
 
 from . import film as F
 from . import overlays as O
+from . import reserved as R
 from .errors import Problem
 from .stage2 import stage as S2
 
@@ -351,7 +352,7 @@ def context(store, run, outputs):
     keys = {D.layout('ai', f['name']): f['key'] for f in ai_files}
     keys.update({D.layout('original', c['name']): S2.clip_key(run, c) for c in clips.values()})
     tl = pk['timeline']
-    film = film_of(events, (pk.get('narration') or {}).get('words') or [], tl['fps'], plan['duration_frames'], F.font(run), F.font_scripts(run))
+    film = {**film_of(events, (pk.get('narration') or {}).get('words') or [], tl['fps'], plan['duration_frames'], F.font(run), F.font_scripts(run)), 'width': tl['width'], 'height': tl['height']}
     return film, {'fps': tl['fps'], 'width': tl['width'], 'height': tl['height'], 'accent': accent_of(F.colours(run)), 'scripts': film['scripts']}, events, keys
 
 
@@ -381,7 +382,7 @@ def report(conn, store, run, session, film, page):
     if collect(session, page, jobs):
         save_session(store, run, session)
     return {'start': session.get('start'), 'overlays': listing(session, film), 'failed': {r['id']: r['failed'] for r in session.get('rows') or [] if r.get('failed')},
-            'busy': waiting(session, page, jobs), 'open': open_points(session)}
+            'busy': waiting(session, page, jobs), 'open': open_points(session), 'picture_note': R.GUIDE_LINE}
 
 
 def after(conn, store, run, session, film, page, events, keys, draw=()):

@@ -65,7 +65,7 @@ def test_the_page_carries_the_scene_at_the_films_size_with_the_font_and_the_pict
 
 
 def test_outside_names_the_texts_whose_box_leaves_the_safe_area():
-    boxes = [{'id': 'ok', 'text': 'fine', 'x': 200, 'y': 100, 'w': 300, 'h': 50}, {'id': 'off', 'text': 'runs off', 'x': 1700, 'y': 100, 'w': 400, 'h': 50},
+    boxes = [{'id': 'ok', 'text': 'fine', 'x': 600, 'y': 100, 'w': 300, 'h': 50}, {'id': 'off', 'text': 'runs off', 'x': 1700, 'y': 100, 'w': 400, 'h': 50},
              {'id': 'low', 'text': 'too low', 'x': 200, 'y': 1040, 'w': 300, 'h': 50}, {'id': 'empty', 'text': '', 'x': 0, 'y': 0, 'w': 0, 'h': 0}]
     assert [b['id'] for b in D.outside(boxes, 1920, 1080)] == ['off', 'low']
 

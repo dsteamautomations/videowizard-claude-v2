@@ -183,8 +183,11 @@ def layers_note(rows):
     return (OVERLAYS_NOTE.format(n=texts, s='' if texts == 1 else 's') if texts else '') + (MASCOT_NOTE.format(n=mascots, s='' if mascots == 1 else 's') if mascots else '')
 
 
+FREE_PARTS = "\nThe bottom 21 % of the frame and the two top corners (the top third, its left and right quarter) are kept free of the tool's own text: the subtitles and the logos go there.\n"   # 2 Dec 2026 (reserved.py)
+
+
 def open_edit_text(code, camera=True, overlays=()):
-    text = _open_edit_text(code) + layers_note(overlays)
+    text = _open_edit_text(code) + FREE_PARTS + layers_note(overlays)
     for a, b in () if camera else NO_CAMERA:
         assert a in text, a[:60]
         text = text.replace(a, b)

@@ -44,8 +44,8 @@ def measure(file, px, weight, text, spacing_em=0.0):
         return (0.55 + spacing_em) * px * len(text)   # ponytail: a rough width; only the title's left-right place depends on it
 
 
-def lines_of(row, page):
-    """Each line of one overlay as a title: text, px, bold, colour, family, and the middle of its words (x, y) in the film's pixels from the top left.
+def layout(row, page):
+    """(the lines, the overlay's box (x, y, w, h) in the film's pixels). Each line of one overlay as a title: text, px, bold, colour, family, and the middle of its words (x, y) in the film's pixels from the top left.
     The same sums as the drawing template (overlay_template): sizes by the frame's short side, the card's padding, the place and the shift."""
     W, H = page['width'], page['height']
     short, unit = min(W, H), min(W, H) / 1080
@@ -96,7 +96,11 @@ def lines_of(row, page):
         words = l['width'] - l.get('indent', 0)
         out.append({'text': l['text'], 'px': l['px'], 'bold': l['weight'] >= 600, 'colour': l['colour'], 'family': family(l['text']), 'x': x + words / 2, 'y': y + h / 2})
         y += h
-    return out
+    return out, (left, top, card_w, card_h)
+
+
+def lines_of(row, page):
+    return layout(row, page)[0]
 
 
 def approved(session):
