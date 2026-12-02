@@ -234,6 +234,7 @@ def test_budget_reports_spend_cap_and_what_the_plan_still_needs(monkeypatch):
 
 
 def test_generate_image_and_submit_take_check_the_cap_first(monkeypatch):
+    monkeypatch.setattr(VS.still_push, 'tier', lambda *a: None)   # 2 Dec 2026: a still that pushes in strongly is ordered at 4K, at its own price: test_still_push_pure
     monkeypatch.setattr(VS, 'prices', lambda: {'image_inr': 20.0, 'video_inr_per_s': 8.0})
     doc = plan_doc([shot('IM1', 0, 500, 'image')], [shot('VS1', 900, 1150, 'video')])
     sess = session(versions=[{'version': 1, 'file': {'key': 'run-1/visuals/plan-v1.json'}, 'plan_digest': 'd1', 'warnings': []}], current='d1', cap_inr=30.0, accepted=accepted(doc))
@@ -704,6 +705,7 @@ def test_more_than_16_inputs_after_inheritance_are_refused_with_the_count(monkey
 
 
 def test_the_image_size_follows_the_frame_and_an_edit_takes_its_parents_size(monkeypatch):
+    monkeypatch.setattr(VS.still_push, 'tier', lambda *a: None)   # 2 Dec 2026: a still that pushes in strongly is ordered at 4K, at its own price: test_still_push_pure
     monkeypatch.setattr(VS, 'prices', lambda: {'image_inr': 20.0, 'video_inr_per_s': 8.0})
     doc = plan_doc([shot('IM1', 0, 500, 'image')], [shot('VS1', 900, 1150, 'video')])
     refs = {'K1': {**ref('K1', 'approved'), 'width': 1088, 'height': 1936}, 'F1': {**ref('F1', 'approved'), 'kind': 'frame', 'width': 1920, 'height': 1080}, 'S1': {**ref('S1', 'approved'), 'kind': 'sheet', 'width': 1536, 'height': 864}}
