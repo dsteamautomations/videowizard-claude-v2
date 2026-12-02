@@ -125,9 +125,9 @@ Nothing to build. Correction 1 parts C, D and E are already on this branch and o
 
 **Decision 4: answered by SK, 2 Dec 2026: "Plan names it"** (option a). Asked as: How a shot is known to show icons: (a) the plan names it (`graphic_kind: icon`, written by the assistant, with a warning when the words say icons and the kind does not), or (b) the server guesses from the words alone. My recommendation: (a).
 
-**Open decision 5.** Films already past their plan at the deploy: (a) not asked and not changed (my recommendation, by your rule that old runs are not repaired), or (b) asked at the next icon drawing.
+**Decision 5: answered by SK, 2 Dec 2026: "Not asked"** (option a). Asked as: Films already past their plan at the deploy: (a) not asked and not changed (my recommendation, by your rule that old runs are not repaired), or (b) asked at the next icon drawing.
 
-**Open decision 6.** "Illustrated" samples and icons are drawn as vector drawings with shading, not painted by the picture model. My recommendation: yes, so one film never mixes drawn and painted icons.
+**Decision 6: answered by SK, 2 Dec 2026: (a), drawn as vectors.** SK then said: "if they are done, I think we should be trying to build". Asked as: "Illustrated" samples and icons are drawn as vector drawings with shading, not painted by the picture model. My recommendation: yes, so one film never mixes drawn and painted icons.
 
 ---
 
