@@ -2574,7 +2574,7 @@ def mascot_start_answer(run_id: UUID, body: MascotStart, user=User, conn=DB):
                 film_, _page, events, _keys, _overlays, _lib = mascot_stage.context(store, run, outputs)
             except Problem:
                 film_, events = None, ()
-            out['guide'] = guide + overlay_stage.film_part(film_, events)
+            out['guide'] = guide + overlay_stage.film_part(film_, events, overlay_stage.drawn_ids(store, run, outputs))
         return out
     return _s2(conn, user, run_id, ('visuals', 'assembly'), body, fn)
 
@@ -2669,7 +2669,9 @@ def overlays_start_card(run_id: UUID, user=User, conn=DB):
     for c in card['cards']:
         p = Path(__file__).resolve().parents[1] / c['sample']
         c['base64'] = base64.b64encode(p.read_bytes()).decode() if p.exists() else None
-    return Response({**card, 'recorded': overlay_stage.session_of(storage(), run).get('start')})
+    session = overlay_stage.session_of(storage(), run)
+    fonts = overlay_stage.font_picture(storage(), run, session, None, _overlay_film(run, core.current_outputs(conn, run['id'])))   # SK, 2 Dec 2026: the fonts as a picture
+    return Response({**card, 'font_picture': fonts['picture'], **({'font_picture_note': fonts['note']} if fonts.get('note') else {}), 'recorded': session.get('start')})
 
 
 @app.post('/api/runs/{run_id}/overlays/start')
@@ -2687,7 +2689,7 @@ def overlays_start_answer(run_id: UUID, body: OverlayStart, user=User, conn=DB):
                 film_, _page, events, _keys = overlay_stage.context(storage(), run, outputs)
             except Problem:
                 film_, events = None, ()   # the visuals are not all recorded yet
-            guide += overlay_stage.film_part(film_, events)
+            guide += overlay_stage.film_part(film_, events, overlay_stage.drawn_ids(storage(), run, outputs))
         return {'start': session['start'], 'open': overlay_stage.open_points(session), **({'guide': guide} if guide else {})}
     return _s2(conn, user, run_id, ('visuals', 'assembly'), body, fn)
 
@@ -2743,6 +2745,61 @@ def overlays_decide(run_id: UUID, body: OverlayDecision, user=User, conn=DB):
             raise Problem(422, 'OVERLAY_DECISION', out['problems'][0])
         return overlay_stage.after(conn, store, run, session, film_, page, events, keys, out['to_draw'])
     return _s2(conn, user, run_id, ('visuals', 'assembly'), body, fn)
+
+
+class OverlayAnswer(Write):
+    overlay: str | None = None        # O01; none with "approve-rest"
+    choice: str                       # approve, remove, approve-rest, place, size, font
+    value: str | None = Field(default=None, max_length=100)   # the chosen place, size or font
+    quote: str = Field(min_length=1, max_length=2000)
+
+
+def _overlay_card(conn, store, run, session, film_, page, rep):
+    """Overlay review by card (SK, 2 Dec 2026): the next card after the step's report, with what comes after the overlays when none waits."""
+    from . import mascot_stage, overlay_stage
+    then = mascot_stage.first_line(store, run) or "Then the editor's package (`vw delivery bundle`)."
+    return {**overlay_stage.card(session, film_, page, rep['busy'], then), 'open': rep['open']}
+
+
+@app.get('/api/runs/{run_id}/overlays/next')
+def overlays_next(run_id: UUID, user=User, conn=DB):
+    """The one waiting overlay the operator decides now, in film order; the chat's `vw overlays next` and a later page read this same card."""
+    from . import overlay_stage
+    run = core.load_run(conn, user, run_id)
+    store = storage()
+    session = overlay_stage.session_of(store, run)
+    if not session.get('proposed'):
+        return Response(overlay_stage.card(session, None, None))   # the start card or the list comes first: no film is read
+    film_, page, _events, _keys = overlay_stage.context(store, run, core.current_outputs(conn, run['id']))
+    return Response(_overlay_card(conn, store, run, session, film_, page, overlay_stage.report(conn, store, run, session, film_, page)))
+
+
+@app.post('/api/runs/{run_id}/overlays/answer')
+def overlays_answer(run_id: UUID, body: OverlayAnswer, user=User, conn=DB):
+    """The operator's answer on a card, and the next card with it."""
+    from . import overlay_stage
+
+    def fn(run, outputs):
+        store = storage()
+        film_, page, events, keys = overlay_stage.context(store, run, outputs)
+        session = overlay_stage.session_of(store, run)
+        out = overlay_stage.card_answer(store, run, session, body.overlay, body.choice, body.value, film_)
+        if out['problems']:
+            raise Problem(422, 'OVERLAY_ANSWER', out['problems'][0])
+        rep = overlay_stage.after(conn, store, run, session, film_, page, events, keys, out['to_draw'])
+        return {'said': out['said'], **_overlay_card(conn, store, run, session, film_, page, rep)}
+    return _s2(conn, user, run_id, ('visuals', 'assembly'), body, fn)
+
+
+@app.get('/api/runs/{run_id}/overlays/fonts')
+def overlays_fonts(run_id: UUID, overlay: str | None = None, user=User, conn=DB):
+    """The font picture: of one overlay (its own words on its own card), or of the film before any overlay exists."""
+    from . import overlay_stage
+    run = core.load_run(conn, user, run_id)
+    out = overlay_stage.font_picture(storage(), run, overlay_stage.session_of(storage(), run), overlay, _overlay_film(run, core.current_outputs(conn, run['id'])))
+    if out.get('problem'):
+        raise Problem(422, 'OVERLAY_FONTS', out['problem'])
+    return Response(out)
 
 
 class LanguageStart(Write):
