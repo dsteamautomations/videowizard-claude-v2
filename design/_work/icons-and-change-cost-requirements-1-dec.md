@@ -33,7 +33,7 @@ Suggested order: Part 1 (small, removes the asks the operator never caused), the
 
 **Failure modes.** None new: the guard only removes a field before the existing checks run.
 
-**Open decision 1.** Build both R1 and R2 (my recommendation: the server guard holds even when the assistant forgets), or the instruction only.
+**Decision 1: answered by SK, 1 Dec 2026: "Both".** Built and live (server 0.133.0, design/35 row 494).
 
 ### 1.2 Row C: camera moves found late
 
@@ -81,7 +81,9 @@ Nothing to build. Correction 1 parts C, D and E are already on this branch and o
 - The hint cannot be worked out (an error): the change goes ahead as today and the error is logged; the operator is never held.
 - The card's id holds a fingerprint: the confirm step must not change it, or the answer is refused as "another item".
 
-**Open decision 2.** The source note's hint also names minutes ("usually 20 to 40 minutes"). Nothing measures minutes. My recommendation: say answers and money only.
+**Decision 2: answered by SK, 2 Dec 2026: "Minutes too".** The hint names minutes beside the answers and the money.
+- H5. The minutes are a range worked out from the number of answers reopened: 4 to 8 minutes for each answer, said with "usually". The figure is the builder's, taken from the source note's own example (5 answers, 20 to 40 minutes) and VW-27 (about 27 extra asks in about 1.5 hours of answering, with waits between); it is one setting, so it can be changed when real runs show another figure.
+- At steps 6 and 7 the minutes of work made again (a still, a take) are added from what the run's own jobs took, when the run has them.
 
 **Open decision 3.** Scope of the first build: all six kinds of change at once, or first the three that cost the most on VW-27 and VW-26 (Direction, treatment line, plan section) and the picture, drawing and take in a second step. My recommendation: all six in one function, since the counting rules already exist.
 
