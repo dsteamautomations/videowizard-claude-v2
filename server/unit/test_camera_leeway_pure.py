@@ -105,3 +105,9 @@ def test_the_instruction_says_proposals_and_the_operators_choice():
     assert again == v['parts']                                                                              # applying twice changes nothing
     assert 'proposed as AI video' in W.TREATMENT[1] and 'documentary or explainer' in W.TREATMENT[1] and 'never a circling camera' in W.TREATMENT[1]
     assert '`camera_move_quote`' in W.PLAN[1] and 'a circling camera is refused' in W.PLAN[1]
+
+
+def test_the_plan_helper_reads_the_same_sentence():
+    sys.path.insert(0, str(REPO / 'scripts'))
+    import leeway_wording as W
+    assert W.PLAN[1] in (REPO / 'plugin' / 'agents' / 'vw-plan-gaps.md').read_text(encoding='utf-8')
