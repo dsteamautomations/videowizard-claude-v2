@@ -13,6 +13,7 @@ from .video_generators import DEFAULT as DEFAULT_GENERATOR
 ROOT = Path(__file__).resolve().parents[1] / 'library'
 ALWAYS = ('library/RULEBOOK.md', 'library/forms/answer-form.videowizard.md', 'library/agency/deterministic-checks.md')   # design/71 F1: the VideoWizard cut of the form
 SIZES = {'16:9': '1536x864', '9:16': '1088x1936'}   # design/71 P3: GPT Image sizes per frame (the sheet's working values; 1080x1920 fails the multiple-of-16 rule)
+SIZES_4K = {'16:9': '3840x2160', '9:16': '2160x3840'}   # 2 Dec 2026 (still_push.py): a still that pushes in strongly; tried with one paid picture that day
 MODEL_WORDS = ('gpt-image', 'sunburst', 'flare', 'omni', 'kling', 'seedance')   # design/71 F2 (the library's lint rule 8)
 COMPLIANCE = 'library/agency/compliance-checklist.md'
 GPT = 'library/models/gpt-image/FACT-SHEET.md'

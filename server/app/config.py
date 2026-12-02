@@ -47,6 +47,7 @@ class Settings(BaseSettings):
     VISUALS_PRICE_IMAGE_INR: float = 4.0           # a picture whose job has no tokens; with tokens the ledger uses OpenAI's rates (design/82 U2; measured ₹3 to ₹5 on 22 Oct)
     VISUALS_PRICE_VIDEO_INR_PER_S: float = 8.9     # one second of a generated take: Omni 1.1 Flash, 5,792 tokens a second at $17.50/M
     VISUALS_PRICE_VIDEO_360P_INR_PER_S: float = 2.97   # design/223 (SK, 22 Nov 2026: "the price by size"): one second of a 360p take, a third of the 720p second (about a third of its video tokens); corrected from the provider's own token count of the first real 360p take
+    VISUALS_PRICE_IMAGE_4K_INR: float = 9.0        # 2 Dec 2026: a GPT Image picture at 3840x2160, for the estimate and the cost limit (one paid trial: 3,336 output tokens, about 0.10 USD); a finished job is counted from its tokens
     VISUALS_USD_INR: float = 88.0
     VISUALS_STILL_SHARE: float = 0.10              # design/202: warn when still pictures pass this share of the film (VW-21's 13.5 % would have warned); SK's figure
     VISUALS_CAP_INR_PER_MIN: float = 750.0         # design/207 (SK, 16 Nov 2026): a new film's cost limit follows its length, this much a minute of film

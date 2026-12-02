@@ -1131,7 +1131,7 @@ def image_price_inr(run, tier=None, provider=None):
         s = settings()
         usd = s.GEMINI_IMAGE_USD_4K if str(tier or s.GEMINI_IMAGE_SIZE).upper() == '4K' else s.GEMINI_IMAGE_USD
         return usd * pr.get('usd_inr', s.VISUALS_USD_INR)
-    return pr['image_inr']
+    return float(settings().VISUALS_PRICE_IMAGE_4K_INR) if str(tier or '').upper() == '4K' else pr['image_inr']   # 2 Dec 2026: a 4K GPT Image picture
 
 
 def image_cost_inr(cost, pr):
@@ -5643,7 +5643,7 @@ def _queue_image(conn, store, session, run, outputs, element, body, parents, ans
         size = {'aspect': frame if frame in ('16:9', '9:16') else '16:9', 'tier': body.get('tier') or settings().GEMINI_IMAGE_SIZE}
         model = settings().GEMINI_IMAGE_MODEL
     else:
-        size = body.get('size') or (library.edit_size(first.get('width'), first.get('height'), frame) if first else library.default_size(frame))
+        size = body.get('size') or (library.SIZES_4K.get(frame) if body.get('tier') == still_push.TIER and not first else None) or (library.edit_size(first.get('width'), first.get('height'), frame) if first else library.default_size(frame))
         model = body.get('model') or IMAGE_MODELS[op]
     board, board_line = look_parent(session, provider, body, element, len(parents))   # SK, 23 Nov 2026: no camera footage, Nano Banana: the look picture goes with the words
     request = {'kind': 'image', 'op': op, 'provider': provider, 'model': model, 'prompt': body['prompt'] + board_line, 'size': size,

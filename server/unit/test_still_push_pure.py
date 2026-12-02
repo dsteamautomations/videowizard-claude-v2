@@ -140,3 +140,20 @@ def test_the_treatment_says_it_for_a_documentary_only():
     sys.path.insert(0, str(REPO / 'scripts'))
     import push_wording as W
     assert W.NEW in text and W.OLD not in text and 'documentary or explainer' in W.NEW and '`push_to`' in W.NEW and 'no people and no words' in W.NEW
+
+
+# ---------- 4K on a GPT Image film (SK, 2 Dec 2026: "YES"; a paid trial the same day: 3840x2160 came back, about 0.10 USD) ----------
+
+def test_a_gpt_image_film_orders_the_strong_push_still_at_4k_in_its_own_shape():
+    from app import library
+    assert library.SIZES_4K == {'16:9': '3840x2160', '9:16': '2160x3840'}
+    src = inspect.getsource(V._queue_image)
+    assert "(library.SIZES_4K.get(frame) if body.get('tier') == P.TIER and not first else None)" in src.replace('still_push.TIER', 'P.TIER')   # a new picture only: an edit keeps its parent's size
+
+
+def test_the_cost_limit_counts_the_4k_price_on_both_image_models():
+    from app.config import settings
+    s = settings()
+    assert V.image_price_inr({}, tier='4K', provider='openai') == s.VISUALS_PRICE_IMAGE_4K_INR == 9.0
+    assert V.image_price_inr({}, provider='openai') == V.prices()['image_inr']                # every other GPT picture: the price as before
+    assert V.image_price_inr({}, tier='4K', provider='gemini') == pytest.approx(s.GEMINI_IMAGE_USD_4K * V.prices()['usd_inr'])
