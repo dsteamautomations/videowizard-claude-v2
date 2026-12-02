@@ -102,6 +102,11 @@ class Beat(Model):
     done: str = Field(default='', max_length=3000)   # design/110 F1: the action in the past tense ('set the third cup on the tray beside the second'); the server never invents verb forms
 
 
+class PushTo(Model):   # 2 Dec 2026 (still_push.py): where a still's strong push-in ends, in per cent of the picture from its top left
+    x: float = Field(ge=0, le=100)
+    y: float = Field(ge=0, le=100)
+
+
 class Subject(Model):
     element_id: str = Field(min_length=1, max_length=80)
     role: Literal['primary', 'secondary', 'background']
@@ -304,6 +309,7 @@ class Shot(Model):
     states: list[GraphicState] = Field(default_factory=list, max_length=12)   # design/65: an animation shot is two to four states (validate_plan says so in words)
     motion: Literal['push_in', 'push_out', 'pan_left', 'pan_right', 'none'] = 'push_in'   # design/89 B2: a still or a graphic moves 5 % across its shot
     motion_reason: str = Field(default='', max_length=1000)   # why a still stays frozen (`none`)
+    push_to: PushTo | None = None   # 2 Dec 2026 (still_push.py): the place of the main subject, where a strong push-in ends; none: the centre
     carries_text: bool = False   # design/112 K2, K4: the still shows words (a label, a title, a caption): push_in only, placed whole, never cropped or panned
     scene_svg: SvgScene | None = None   # design/117 P2 (design/113 E1 was the primitive scene)
     scene_motion: MotionScene | None = None   # design/130: the HyperFrames project of a drawn shot on a motion film

@@ -139,9 +139,16 @@ A1_TOLERANCE_LU = 1.5
 MOTION_SHARE = 0.05   # design/89 B2 (SK, 23 Oct): a still or a graphic moves 5 % across its shot
 
 
-def motion_vf(motion, n, W, H, fps, per_frame):
-    """zoompan for one move over n frames: push in or out by MOTION_SHARE, or a pan across the margin a 5 % zoom leaves."""
+def motion_vf(motion, n, W, H, fps, per_frame, push=None, push_to=None):
+    """zoompan for one move over n frames: push in or out by MOTION_SHARE, or a pan across the margin a 5 % zoom leaves.
+    push (2 Dec 2026, still_push.py): a push in by that share instead (0.65: 1.65 times closer at the end), at an even speed over all n frames, towards one fixed
+    point chosen so the last frame has push_to in its middle ([x, y] in per cent; kept where the last frame can still hold it): the subject never leaves the frame on the way."""
     m = max(int(n) - 1, 1)
+    if push and motion == 'push_in':
+        half = 0.5 / (1 + push)   # half the last frame's share of the picture: its middle lies between half and 1 - half
+        qx, qy = ((min(max(float(v) / 100, half), 1 - half) - half) / (1 - 2 * half) for v in (push_to or (50, 50)))   # the point the push goes towards
+        return (f"zoompan=z='1+{push}*on/{m}':x='{qx:.5f}*(iw-iw/zoom)':y='{qy:.5f}*(ih-ih/zoom)'"
+                f":d={1 if per_frame else int(n)}:s={W}x{H}:fps={fps}")
     z = 1 + MOTION_SHARE
     zoom = {'push_in': f'1+{MOTION_SHARE}*on/{m}', 'push_out': f'{z}-{MOTION_SHARE}*on/{m}'}.get(motion, f'{z}')
     x = {'pan_left': f'(iw-iw/zoom)*(1-on/{m})', 'pan_right': f'(iw-iw/zoom)*on/{m}'}.get(motion, 'iw/2-(iw/zoom/2)')
@@ -217,7 +224,7 @@ class Renderer:
             run([ffmpeg(), '-y', '-v', 'error', '-loop', '1', '-framerate', str(self.fps), '-i', str(png), '-frames:v', str(frames), *self.video_args(), str(out)])
         return out
 
-    def still(self, png_path, sha, n_tl, motion='none', graphic=True, name=None, text=False):
+    def still(self, png_path, sha, n_tl, motion='none', graphic=True, name=None, text=False, push=None, push_to=None):
         """A still asset held for n_tl frames; with a motion it moves 5 % (design/89 B2), drawn from a 4× canvas so it does not judder. A graphic is contained so its
         labels stay in frame; a picture fills the frame by cropping within the cap (design/91 N15); a still that carries text is contained like a graphic and never panned (design/112 K4)."""
         from PIL import Image
@@ -227,13 +234,14 @@ class Renderer:
             fill = not graphic and not text and fit(im.width, im.height, self.W, self.H)[0]
         if not graphic and not fill and name:
             self.padded.append(name)
-        key = digest({'still': sha, 'n': n_tl, 'tl': self.tl, **({'motion': motion} if motion != 'none' else {}), **({'fit': 'fill'} if fill else {})})
+        push = push if motion == 'push_in' and fill else None   # a strong push only on a picture that fills the frame
+        key = digest({'still': sha, 'n': n_tl, 'tl': self.tl, **({'motion': motion} if motion != 'none' else {}), **({'fit': 'fill'} if fill else {}), **({'push': [push, push_to]} if push else {})})
         out = self.cache / f'still-{key[:16]}.mp4'
         if not out.exists() and motion != 'none':
             W4, H4 = 4 * self.W, 4 * self.H
             canvas = f'scale={W4}:{H4}:force_original_aspect_ratio=increase,crop={W4}:{H4}' if fill else f'scale={W4}:{H4}:force_original_aspect_ratio=decrease,pad={W4}:{H4}:(ow-iw)/2:(oh-ih)/2'
             run([ffmpeg(), '-y', '-v', 'error', '-i', str(png_path), '-vf', canvas + ',setsar=1,'
-                 + motion_vf(motion, n_tl, self.W, self.H, self.fps, False) + ',format=yuv420p', '-frames:v', str(n_tl), *self.video_args(), str(out)])
+                 + motion_vf(motion, n_tl, self.W, self.H, self.fps, False, push, push_to) + ',format=yuv420p', '-frames:v', str(n_tl), *self.video_args(), str(out)])
         if not out.exists():
             run([ffmpeg(), '-y', '-v', 'error', '-loop', '1', '-framerate', str(self.fps), '-i', str(png_path), '-frames:v', str(n_tl),
                  '-vf', (f'scale={self.W}:{self.H}:force_original_aspect_ratio=increase,crop={self.W}:{self.H}' if fill else
@@ -456,7 +464,7 @@ def render_film(kind, plan, sources, narration, work, timeline, narration_plan=N
         """One piece of n frames; with tail, past its planned end (a still or a graphic holds longer; a take or footage runs on, holding its last frame if it ends)."""
         name = item.get('name') or item.get('sub_clip_id')
         if item['kind'] == 'still':
-            return r.still(sources[item['file']['sha256']], item['file']['sha256'], n, item.get('motion') or 'none', bool(item.get('graphic')), None if tail else name, bool(item.get('text')))   # design/112 K4
+            return r.still(sources[item['file']['sha256']], item['file']['sha256'], n, item.get('motion') or 'none', bool(item.get('graphic')), None if tail else name, bool(item.get('text')), push=item.get('push'), push_to=item.get('push_to'))   # design/112 K4
         if item['kind'] == 'sequence':
             states = [(sources[st['file']['sha256']], st['file']['sha256'], st['hold_frames']) for st in item['states']]
             if n > int(item['timeline_frames']):

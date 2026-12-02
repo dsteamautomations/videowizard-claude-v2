@@ -286,7 +286,7 @@ def prepare(conn, store, user, run, outputs):
                     'dissolve_frames': shot['media'].get('dissolve_frames') or 0, 'motion': shot['media'].get('motion') or 'none'}
         elif ref['name'].endswith('.png'):
             sm = shot.get('media') or {}
-            meta = {'kind': 'still', 'duration_s': None, 'fps': None, 'issues': [], 'motion': sm.get('motion') or 'none', 'graphic': bool(sm.get('graphic'))}   # design/89 B2: recorded before it, frozen
+            meta = {'kind': 'still', 'duration_s': None, 'fps': None, 'issues': [], 'motion': sm.get('motion') or 'none', 'graphic': bool(sm.get('graphic')), **{k: sm[k] for k in ('push', 'push_to') if sm.get(k)}}   # design/89 B2: recorded before it, frozen; 2 Dec 2026: a strong push
         elif shot.get('media') and shot['media'].get('kind') == 'movie' and shot['media'].get('duration_s'):   # design/46 11.2: measured when the take was retained
             meta = {**shot['media'], 'issues': shot['media'].get('issues') or []}
         else:
@@ -474,7 +474,8 @@ def render(conn, store, user, run):
             fps = m.get('fps') or str(pk['timeline']['fps'])
             if m['kind'] == 'still':
                 items.append({'kind': 'still', 'file': ev['file'], 'timeline_frames': ev['timeline_frames'], 'normalised_key': key(run, f"normalised/{ev['shot_id']}.mp4"),
-                              'motion': m.get('motion') or 'none', 'graphic': bool(m.get('graphic')), 'name': ev['shot_id'], 'dissolve_into_next': ev.get('dissolve_into_next') or 0})   # design/89 B2, H6; design/91 N16
+                              'motion': m.get('motion') or 'none', 'graphic': bool(m.get('graphic')), 'name': ev['shot_id'], 'dissolve_into_next': ev.get('dissolve_into_next') or 0,
+                              **{k: m[k] for k in ('push', 'push_to') if m.get(k)}})   # design/89 B2, H6; design/91 N16; 2 Dec 2026: a strong push
             elif m['kind'] == 'clip':   # design/89 B3
                 items.append({**clip_item(ev, m, pk['timeline']['fps'], key(run, f"normalised/{ev['shot_id']}.mp4")), 'dissolve_into_next': ev.get('dissolve_into_next') or 0})
             elif m['kind'] == 'sequence':   # design/65 B8

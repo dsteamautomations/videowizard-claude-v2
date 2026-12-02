@@ -20,7 +20,8 @@ def test_the_treatment_of_both_kinds_of_film_says_it_once():
     for footage in ('own', 'none'):
         t = treatment(footage)
         assert t.count(CLAUSE) == 1, footage
-        assert 'A still moves slowly; ' + CLAUSE + '; one the viewer must read' in t   # the held-steady call stays
+        assert 'A still moves slowly; ' in t and CLAUSE + '; one the viewer must read' in t   # 2 Dec 2026: the strong push-in's clause stands between them (push_wording)
+          # the held-steady call stays
 
 
 def test_a_still_with_no_words_keeps_all_four_moves_in_the_refusal_of_a_camera_move():

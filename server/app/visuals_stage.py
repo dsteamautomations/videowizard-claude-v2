@@ -21,7 +21,7 @@ from pathlib import Path
 
 from psycopg.types.json import Jsonb
 
-from . import apify, core, film, generations, image_check, jobs, keys, library, video_generators
+from . import apify, core, film, generations, image_check, jobs, keys, library, still_push, video_generators
 from . import footage as FM   # design/88
 from .config import settings
 from .errors import Problem, UNEXPECTED
@@ -5218,8 +5218,11 @@ def generate_image(conn, store, user, run, outputs, body, round_set=False):
     from . import pictures as _pictures   # release 1 of 27 Nov 2026, phase 2 part D: this order is the one remake of a still whose check failed
     retried = next((r for r in session['references'].values() if named is not None and body['kind'] in ('keyframe', 'isolated') and not body.get('fix_of')
                     and made_for(session, r) == named['id'] and _pictures.retry_due(session, r, plan)), None)
+    big = None if is_set else still_push.tier(film.category(run), plan['elements'], named, body['kind'])   # 2 Dec 2026: a still that will push in strongly is ordered at 4K
+    if big:
+        body = {**body, 'tier': big}
     try:
-        check_cap(conn, run, session, image_price_inr(run, provider='gemini' if is_set else None) * variants * ((len(body.get('views') or ()) or SET_MAX) if is_set else 1),   # design/213: a set is counted by its pictures (a place of a round posted from now on: one)
+        check_cap(conn, run, session, image_price_inr(run, tier=body.get('tier'), provider='gemini' if is_set else None) * variants * ((len(body.get('views') or ()) or SET_MAX) if is_set else 1),   # design/213: a set is counted by its pictures (a place of a round posted from now on: one)
                     'one image' if variants == 1 else 'a set of three' if is_set else 'two candidates')   # design/65 B7; design/151
     except Problem as e:
         if retried:   # at the cost limit there is no remake: the first picture goes to the operator with its failed lines
@@ -5637,7 +5640,7 @@ def _queue_image(conn, store, session, run, outputs, element, body, parents, ans
     first = parents[0] if parents and parents[0].get('kind') in ('keyframe', 'frame') else None   # an edit of a keyframe or a frame keeps that picture's size when GPT Image accepts it
     provider = 'gemini' if body.get('set') else provider_of(run)   # design/120: the run's image model; design/151 hotfix: a set is the kept (Gemini) method on every film
     if provider == 'gemini':
-        size = {'aspect': frame if frame in ('16:9', '9:16') else '16:9', 'tier': settings().GEMINI_IMAGE_SIZE}
+        size = {'aspect': frame if frame in ('16:9', '9:16') else '16:9', 'tier': body.get('tier') or settings().GEMINI_IMAGE_SIZE}
         model = settings().GEMINI_IMAGE_MODEL
     else:
         size = body.get('size') or (library.edit_size(first.get('width'), first.get('height'), frame) if first else library.default_size(frame))
@@ -9033,7 +9036,8 @@ def record_gap(conn, store, user, run, outputs, gap_id, quote):
             jobs.record_file(conn, run['id'], STAGE, asset['key'], name, asset['sha256'], asset.get('bytes') or 0, 'video/mp4' if asset['kind'] == 'movie' else 'image/png')   # design/82 U1: a still from a reference was never an upload
             shots.append({'shot_id': s['id'], 'source': 'asset', 'kind': asset['kind'], 'placement': asset['placement'],
                           **({'media': {'kind': 'still', 'motion': s.get('motion') or 'push_in', 'graphic': s['visual_type'] in ('diagram', 'animation'),
-                                        'text': _still_text(s, session['references'].get(asset.get('reference_id')))}} if asset['kind'] == 'still' else {})})   # design/89 B2; design/112 K4
+                                        'text': _still_text(s, session['references'].get(asset.get('reference_id'))),
+                                        **still_push.media(film.category(run), plan['elements'], s, _still_text(s, session['references'].get(asset.get('reference_id'))))}} if asset['kind'] == 'still' else {})})   # design/89 B2; design/112 K4; 2 Dec 2026: a strong push
         binding = session['bindings'].get(s['id']) or {}
         for eid, rows in binding.get('references', {}).items():
             for b in rows:

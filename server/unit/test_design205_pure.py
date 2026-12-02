@@ -200,7 +200,7 @@ def served():
 
 def test_the_served_words():
     t, steps = served()
-    assert 'A still always moves slowly' not in t and 'A still moves slowly; one that carries words (a label, a title, a caption) only pushes in or stays; one the viewer must read (a document, a page, a sign) is held steady, your call.' in t   # VW-27 row D (2 Dec 2026): the clause on a still that carries words
+    assert 'A still always moves slowly' not in t and 'A still moves slowly; ' in t and 'one that carries words (a label, a title, a caption) only pushes in or stays; one the viewer must read (a document, a page, a sign) is held steady, your call.' in t   # VW-27 row D (2 Dec 2026): the clause on a still that carries words
     assert 'three to five beats' not in t and 'one beat for each turn in what the viewer learns' in t
     assert 'Write the Direction alone first' in t and 'Write no gap line before the Direction is accepted' in t and 'motion style' in t
     assert 'the Direction alone first' in steps[1]
