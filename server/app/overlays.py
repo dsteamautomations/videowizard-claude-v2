@@ -160,8 +160,7 @@ def _moment(r, film, where, n_words):
     return start, end, facts + _crossed(cuts, start, end), None, None
 
 
-KEEP_CLEAR = ('Write "place": "top" (the middle of the top third), "left", "centre", "right", "bottom left", "bottom" or "bottom right", '
-              'a smaller "size", or a spot or a shift that keeps clear of them')
+KEEP_CLEAR = 'Or write a smaller "size", fewer or shorter lines, or a spot or a shift that keeps clear of them'   # review of 2 Dec 2026: before, it named every place, also the one the overlay was at
 
 
 def _row(r, i, look, film):
@@ -208,9 +207,13 @@ def _row(r, i, look, film):
            **({'item_frames': item_frames} if item_frames is not None else {})}
     if film.get('reserved') and film.get('width') and film.get('height'):   # 2 Dec 2026, a documentary or explainer: the subtitles' band and the logo corners stay free (reserved.py); a film whose size is not given is not judged
         from . import overlay_titles, reserved
-        kept = reserved.entered(overlay_titles.layout(out, {'width': film['width'], 'height': film['height'], 'scripts': film.get('scripts'), 'font': film.get('font')})[1], film['width'], film['height'])
-        if kept:
-            return None, [f"{where}the overlay reaches into {' and '.join(kept)}. Nothing is placed there. " + KEEP_CLEAR]
+        page = {'width': film['width'], 'height': film['height'], 'scripts': film.get('scripts'), 'font': film.get('font')}
+        kept = reserved.entered(overlay_titles.layout(out, page)[1], film['width'], film['height'])
+        if kept:   # the places that do keep clear for this overlay, as it is (its shift left out), are named: a tall list on the left has few
+            plain = {k: v for k, v in out.items() if k != 'shift'}
+            clear = [p for p in PLACES if p not in ('top left', 'top right') and not reserved.entered(overlay_titles.layout({**plain, 'place': p}, page)[1], film['width'], film['height'])]
+            return None, [f"{where}the overlay reaches into {' and '.join(kept)}. Nothing is placed there. "
+                          + ('For this overlay at this size, these places keep clear: ' + ', '.join(f'"{p}"' for p in clear) + '. ' if clear else 'At this size no usual place keeps clear for this overlay. ') + KEEP_CLEAR]
     return out, []
 
 

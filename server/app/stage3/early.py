@@ -74,6 +74,8 @@ def events_of(plan, pk, outputs, clips):
             events.append({'file': layout('ai', name), 'kind': 'still' if still else 'movie', 'source_in_frame': src_in, 'source_out_frame': n if still else min(src_in + n, avail),
                            'record_in_frame': rec_in, 'record_out_frame': rec_out, 'source_fps': str(fps), 'zoom': 1.0, 'pan': 0.0, 'tilt': 0.0, 'rotation': 0.0, 'color_group': None,
                            'marker': {'name': sid, 'note': ('AI take' if shot.get('source') == 'take' else 'picture') + (f"; planned move {media.get('motion')}" if still and media.get('motion') else '')
+                                      + ((f"; a strong push-in over the whole shot, wide to medium: end at {round(100 * (1 + media['push']))} % zoom"
+                                          + (f", on the point {media['push_to'][0]:g} % across and {media['push_to'][1]:g} % down" if media.get('push_to') else ', on the centre')) if still and media.get('push') else '')   # review of 2 Dec 2026: the editor who makes the moves by hand is told
                                       + ('; shorter than its slot: hold the last frame' if not still and avail - src_in < n else ''), 'colour': 'Green'},
                            'a2': [], 'stabilized': False, 'source_frames': n if still else avail, **({'silent': True} if shot.get('source') == 'take' else {})})   # an AI take's own sound is never used
     return events, ai_files

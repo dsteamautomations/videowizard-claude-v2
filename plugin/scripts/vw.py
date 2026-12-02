@@ -4051,7 +4051,11 @@ def cmd_delivery(a):
             led = write(base + '/resolve/mark', {'machine': machine_id(), 'state': 'reported', 'report': {'route': 'studio', 'timeline_verified': report['drt_verified'], **report}})
             named = '' if report.get('project', m['code']) == m['code'] else f" It is in the Resolve project `{report['project']}`: a project named {m['code']} was open, and it was left as it is."
             emit({'report': report, 'ledger': led}, 0, (f"Imported into Resolve Studio: {report['readback_events']} cuts read back, 0 frames off; .drp and .drt in Timeline/.{named}{kept} Next: `vw delivery zip`." if report['drt_verified']
-                                                        else f"Imported, but the readback differs from the plan in {len(report['differences'])} place(s): " + '; '.join(f"cut {d['cut']} {d['field']} {d['timeline']} vs {d['plan']}" for d in report['differences'][:5]) + '. Tell the builder.'))
+                                                        else f"Imported, but the readback differs from the plan in {len(report['differences'])} place(s): " + '; '.join(f"cut {d['cut']} {d['field']} {d['timeline']} vs {d['plan']}" for d in report['differences'][:5])
+                                                        + '. The timeline is in Resolve, but the step is not counted as done, and the next commands will be refused until it is closed. '
+                                                        + 'To go on: first `vw delivery resolve --close --note "the readback differs"`. Then, in Resolve, play the start, the middle and the end of the timeline '
+                                                        + 'next to Approved-film.mp4. If they match, run `vw delivery confirm --quote "<their words>"`. If they do not match, stop and tell the builder what differs.'))   # review of 2 Dec 2026: this ended on "Tell the builder." with no way forward
+
         emit({'open': handoff.free_route_text(m['code'])}, 0, handoff.free_route_text(m['code']))
     if a.what == 'relink-check':   # design/107 §6
         if not a.originals:

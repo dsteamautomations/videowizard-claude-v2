@@ -8494,7 +8494,7 @@ def motion_brief(store, run, outputs, shot_id, session=None, build=False, conn=N
                + (f" The film's font is {film.font(run)}: every text is set in it (its family for each script, as named here; two files of one family are its regular and its bold); "
                   '"Noto Sans" only for a sign it lacks.' if film.font(run) and film.font(run) != 'Noto Sans' else '')),
               ('Rules', f"Rules: GSAP from {'assets/vendor/gsap.min.js'}; nothing loads from the network; no Math.random, Date, timers; no sound; every label at least 2.6 % of the frame height, inside the inner 90 %; "
-               'every label sentence case as written above.'),
+               'every label sentence case as written above.' + (' Kept parts of the frame: ' + reserved.RULE + '.' if reserved.applies(film.category(run)) else '')),   # 2 Dec 2026: a documentary or explainer
               *(('Note on the view', f'Note on the view (the spec above wins where they differ): {n["text"]}') for n in session.get('drawing_notes') or [] if shot['id'] in n['shots'] and not n.get('shared')),
               ('Shared look', '\n'.join(['Shared look (every drawing of this film):', *shared]) if shared else ''),   # design/221 row 7: recorded once before the first brief (`vw motion note --shot all`)   # design/218b: below the spec; this shot is a drawn shot of the plan (located above)
               ('', ''), ('Motion style', film.style_part(run))]   # design/179 S4: the film's motion style; the fixed 'flat, clean, technical' is gone
@@ -9194,7 +9194,7 @@ def record_gap(conn, store, user, run, outputs, gap_id, quote):
             shots.append({'shot_id': s['id'], 'source': 'asset', 'kind': asset['kind'], 'placement': asset['placement'],
                           **({'media': {'kind': 'still', 'motion': s.get('motion') or 'push_in', 'graphic': s['visual_type'] in ('diagram', 'animation'),
                                         'text': _still_text(s, session['references'].get(asset.get('reference_id'))),
-                                        **still_push.media(film.category(run), plan['elements'], s, _still_text(s, session['references'].get(asset.get('reference_id'))))}} if asset['kind'] == 'still' else {})})   # design/89 B2; design/112 K4; 2 Dec 2026: a strong push
+                                        **still_push.media(film.category(run), plan['elements'], s, _still_text(s, session['references'].get(asset.get('reference_id'))), picture=session['references'].get(asset.get('reference_id')) or {})}} if asset['kind'] == 'still' else {})})   # design/89 B2; design/112 K4; 2 Dec 2026: a strong push
         binding = session['bindings'].get(s['id']) or {}
         for eid, rows in binding.get('references', {}).items():
             for b in rows:

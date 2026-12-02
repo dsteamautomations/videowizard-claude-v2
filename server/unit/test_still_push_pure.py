@@ -157,3 +157,27 @@ def test_the_cost_limit_counts_the_4k_price_on_both_image_models():
     assert V.image_price_inr({}, tier='4K', provider='openai') == s.VISUALS_PRICE_IMAGE_4K_INR == 9.0
     assert V.image_price_inr({}, provider='openai') == V.prices()['image_inr']                # every other GPT picture: the price as before
     assert V.image_price_inr({}, tier='4K', provider='gemini') == pytest.approx(s.GEMINI_IMAGE_USD_4K * V.prices()['usd_inr'])
+
+
+@pytest.mark.parametrize('picture, yes', [({'width': 3840, 'height': 2160}, True), ({'width': 5504, 'height': 3072}, True), ({'width': 2160, 'height': 3840}, True),
+                                          ({'width': 1536, 'height': 864}, False), ({'width': 2752, 'height': 1536}, False), ({}, False), ({'width': None, 'height': None}, False)])
+def test_a_picture_made_at_the_usual_size_keeps_the_small_move(picture, yes):
+    """Review of 2 Dec 2026: a run in progress has stills made before this build, and a picture made from another picture is not ordered at 4K."""
+    assert bool(P.media(DOC, ELEMENTS, shot(), picture=picture)) is yes
+    import inspect
+    from app import visuals_stage
+    assert "picture=session['references'].get(asset.get('reference_id')) or {})" in inspect.getsource(visuals_stage)
+
+
+@pytest.mark.parametrize('words, yes', [('Empty courtyard, no people', False), ('a man-made pond beside the house', False), ('the site without any workers', False),
+                                        ('the lane, no person and no animals', False), ('two women carry tiles', True), ('no people, but a farmer walks by', True)])
+def test_words_that_say_there_are_no_people_are_not_people(words, yes):
+    assert P.shows_people([], {'appearance': words}) is yes
+
+
+def test_the_editors_marker_says_the_strong_push_and_where_it_ends():
+    import inspect
+    from app.stage3 import early
+    src = inspect.getsource(early)
+    assert "a strong push-in over the whole shot, wide to medium: end at {round(100 * (1 + media['push']))} % zoom" in src and "if still and media.get('push') else ''" in src
+    assert round(100 * (1 + P.SHARE)) == 165

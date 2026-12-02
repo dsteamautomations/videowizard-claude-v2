@@ -367,7 +367,7 @@ def base_of(events, keys, frame):
 
 
 def _digest(row, page):
-    return S2.digest({'row': row, 'page': page})
+    return S2.digest({'row': row, 'page': {k: v for k, v in page.items() if k != 'reserved'}})   # review of 2 Dec 2026: the page gained 'reserved' that day; left out here, so a picture or clip made before is still found
 
 
 def requests(run, session, ids, what, page, events=(), keys=None):

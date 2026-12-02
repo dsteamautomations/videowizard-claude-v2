@@ -111,3 +111,10 @@ def test_nothing_the_tool_says_guesses_the_free_edition():
     for w in words:
         assert 'free edition' not in w.lower() and 'free resolve' not in w.lower() and 'does not say studio' not in w.lower(), w
     assert 'External scripting using: Local' in R.refused(RuntimeError('x'), 'VW-26') and 'File > Import > Timeline' in R.refused(RuntimeError('x'), 'VW-26')
+
+
+def test_a_readback_that_differs_leaves_the_operator_a_way_forward():
+    """Review of 2 Dec 2026: the message ended on "Tell the builder." while open, confirm and final were all refused after it."""
+    src = (Path(__file__).resolve().parents[1] / 'scripts' / 'vw.py').read_text(encoding='utf-8')
+    said = src.split("Imported, but the readback differs from the plan in", 1)[1].split("if a.what == 'relink-check'", 1)[0]
+    assert '`vw delivery resolve --close --note' in said and '`vw delivery confirm --quote' in said and 'next to Approved-film.mp4' in said and 'tell the builder what differs' in said

@@ -38,7 +38,7 @@ The server places these at check and render; refer to them, never create them:
 4. Never tween `display` or `visibility` on a `.clip`; animate a child. No CSS `transform` on an element GSAP transforms. Use `fromTo`, not `from`.
 5. A scene file puts its styles, markup and scripts inside `<template>` and styles its root as `#root` (`inset: 0`).
 6. Asset paths are `assets/...` with no leading `/`.
-7. Content inside the 90 % action-safe box, text inside the 80 % title-safe box; every label at least 2.6 % of the frame height. Kept parts of the frame, in a documentary or explainer film: no text in the bottom 21 % of the frame (the editor's subtitles go there) and none in the top corners (the top third of the frame, its left quarter and its right quarter: the client's logos go there); a title may sit in the middle half of the top third.
+7. Content inside the 90 % action-safe box, text inside the 80 % title-safe box; every label at least 2.6 % of the frame height. Kept parts of the frame, only when the brief's Rules line names them (a documentary or explainer film): no text in the bottom 21 % of the frame (the editor's subtitles go there) and none in the top corners (the top third of the frame, its left quarter and its right quarter: the client's logos go there); a title may sit in the middle half of the top third.
 
 Details: `references/format.md` (the project shape, attributes, timing) and `references/motion.md` (eases, entrances, holds, what looks generated). Read them from the plugin's `skills/motion/references/` folder.
 

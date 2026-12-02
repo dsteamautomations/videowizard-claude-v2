@@ -248,3 +248,35 @@ def test_the_helpers_rule_names_the_category():
     for rel in ('plugin/skills/motion/SKILL.md', 'plugin/agents/vw-motion-rules.md'):
         line = next(l for l in (REPO / rel).read_text(encoding='utf-8').splitlines() if R.RULE in l)
         assert 'documentary or explainer' in line, rel
+
+
+# ---------- the review of 2 Dec 2026, before the deploy ----------
+
+def test_a_picture_or_clip_made_before_this_build_is_still_found():
+    row, page = {'kind': 'callout', 'lines': ['Tiles']}, {'fps': 25, 'width': W, 'height': H, 'accent': '#F26A1B', 'scripts': ['latin']}
+    assert overlay_stage._digest(row, page) == overlay_stage._digest(row, {**page, 'reserved': True}) == overlay_stage._digest(row, {**page, 'reserved': False})
+
+
+def test_a_refused_overlay_is_told_the_places_that_keep_clear_for_it():
+    said = one(kind='list', heading='Why Tiles Work', lines=[f'Point number {i} here' for i in range(5)], end_s=14)[0][0]   # five lines at the usual place, left
+    assert 'reaches into the top left corner' in said and 'these places keep clear: ' in said
+    named = said.split('these places keep clear: ', 1)[1].split('. ', 1)[0]
+    assert '"centre"' in named and '"bottom left"' in named and '"left"' not in named and '"right"' not in named and '"top left"' not in named
+    for place in ('centre', 'bottom left'):
+        assert one(kind='list', heading='Why Tiles Work', lines=[f'Point number {i} here' for i in range(5)], end_s=14, place=place)[0] == []
+    assert said.endswith('Or write a smaller "size", fewer or shorter lines, or a spot or a shift that keeps clear of them')
+
+
+def test_the_drawing_brief_names_the_kept_parts_by_the_films_category_and_the_helpers_follow_the_brief():
+    import inspect
+    from app import visuals_stage
+    assert "(' Kept parts of the frame: ' + reserved.RULE + '.' if reserved.applies(film.category(run)) else '')" in inspect.getsource(visuals_stage.motion_brief)
+    for rel in ('plugin/skills/motion/SKILL.md', 'plugin/agents/vw-motion-rules.md'):
+        line = next(l for l in (REPO / rel).read_text(encoding='utf-8').splitlines() if R.RULE in l)
+        assert "only when the brief's Rules line names them" in line and 'category is not given' not in line, rel
+
+
+def test_the_two_guides_say_the_kept_parts():
+    proc = REPO / 'server' / 'procedures'
+    assert 'top left and top right are refused there' in (proc / 'overlay-guide.md').read_text(encoding='utf-8')
+    assert 'not top left or top right, which are kept for the logos' in (proc / 'mascot-guide.md').read_text(encoding='utf-8')

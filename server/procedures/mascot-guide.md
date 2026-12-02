@@ -49,7 +49,7 @@ Keep the words short. What the model sees (the pictures, the clip) outweighs wha
 
 ## Place and size
 
-By default the mascot sits bottom left, a quarter of the frame high. Give another `place` (the same nine places as the text overlays) or `height` only when the moment needs it, for example when a text overlay sits bottom left at that time.
+By default the mascot sits bottom left, a quarter of the frame high. Give another `place` (the same nine places as the text overlays; in a documentary or explainer not top left or top right, which are kept for the logos) or `height` only when the moment needs it, for example when a text overlay sits bottom left at that time.
 
 ## The list
 
