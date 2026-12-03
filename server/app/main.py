@@ -1585,6 +1585,16 @@ def visuals_motion_note(run_id: UUID, body: MotionNote, user=User, conn=DB):
     return _visuals_call(conn, user, run_id, body, lambda run, outputs: visuals_stage.add_note(storage(), user, run, outputs, body_dict(body)))
 
 
+class MotionDrop(Write):   # Set 1 of 3 Dec 2026, B1.7: the cues and labels of parts the drawing no longer has leave the shot's plan, on the operator's words
+    shot_id: str = Field(min_length=1, max_length=80)
+    quote: str = Field(default='', max_length=500)
+
+
+@app.post('/api/runs/{run_id}/visuals/motion/drop')
+def visuals_motion_drop(run_id: UUID, body: MotionDrop, user=User, conn=DB):
+    return _visuals_call(conn, user, run_id, body, lambda run, outputs: visuals_stage.drop_part(conn, storage(), user, run, outputs, body_dict(body)))
+
+
 @app.post('/api/runs/{run_id}/visuals/motion/upload')
 def visuals_motion_upload(run_id: UUID, body: MotionUpload, user=User, conn=DB):   # design/130 §4: the shot's HyperFrames project as one zip
     import base64 as b64

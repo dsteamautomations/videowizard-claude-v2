@@ -146,9 +146,13 @@ def test_4_an_answer_to_the_last_of_the_group_is_taken_when_an_earlier_item_appe
     assert chat['answers'] == [(d5, 'approve', '')] and [i['id'].split(':')[1] for i in out['group']['items']] == ['D1', 'D2', 'D3', 'D4']
     d1 = chat['items'][0]['id']
     chat['session']['chat_item'] = {'id': chat['items'][1]['id'], 'group': [i['id'] for i in chat['items'][1:]]}   # D1 was never handed out
+    chat['session']['chat_shown'] = [i['id'] for i in chat['items'][1:]]
     assert 'is not the decision that is open' in refused(lambda: chat['answer'](d1, 'approve'))
     chat['items'].insert(0, CF._item('question:S4:1', 'question', 'Step 6', 'S4: which wall?', lambda *a: {}, [CF._button('North', 'north')]))
-    assert 'is not the decision that is open' in refused(lambda: chat['answer'](chat['items'][2]['id'], 'approve'))   # another kind in front: asked first, as before
+    d3 = chat['items'][2]['id']
+    chat['answers'].clear()
+    chat['answer'](d3, 'approve')   # B1.4 (3 Dec 2026): another kind in front, but this one was shown before and still waits: taken (before: refused)
+    assert chat['answers'] == [(d3, 'approve', '')]
 
 
 # ---------- point 7: what is a mark ----------

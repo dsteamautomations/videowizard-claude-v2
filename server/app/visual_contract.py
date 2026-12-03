@@ -592,10 +592,10 @@ CAMERA_SUBJECT = re.compile(r'\b(?:camera|view|frame|shot|we)\b', re.I)
 CLOSER_BARE = r'push(?:es|ed|ing)?[- ]in(?:to)?|zoom(?:s|ed|ing)?[- ](?:in|out)(?:to)?|doll(?:y|ies|ying)|aerial\s+(?:push|descent)|drone\s+(?:fl(?:y|ies|ying)|push|descends?)'
 SIDEWAYS_BARE = r'orbit(?:s|ed|ing)?|tracking\s+shot|truck(?:s|ed|ing)?\s+(?:left|right)|(?:lateral|sideways)\s+track'   # correction 1 (VW-26): its plans' own wording
 CAMERA_CLOSER = (re.compile(rf'\b(?:{CLOSER_BARE})\b', re.I),
-                 re.compile(rf'\b(?:{CLOSER_BARE}|zoom(?:s|ed|ing)?|pull(?:s|ed|ing)?[- ]back|punch(?:es|ing)?[- ]in|mov(?:es?|ed|ing)\s+(?:slowly\s+)?(?:closer|in|back|away|forward|towards?|straight|sideways|along)|drift(?:s|ed|ing)?)\b', re.I))
+                 re.compile(rf'\b(?:{CLOSER_BARE}|zoom(?:s|ed|ing)?|pull(?:s|ed|ing)?[- ]back|punch(?:es|ing)?[- ]in|mov(?:es?|ed|ing)\s+(?:slowly\s+)?(?:closer|in|back|away|forward|towards?|straight|sideways|along)|drift(?:s|ed|ing)?|widen(?:s|ed|ing)?)\b', re.I))   # B1.8 (3 Dec 2026, VW-28): "the shot widens"
 CAMERA_SIDEWAYS = (re.compile(rf'\b(?:{SIDEWAYS_BARE})\b', re.I),
                    re.compile(rf'\b(?:{SIDEWAYS_BARE}|pan(?:s|ned)?\s+(?:slowly\s+)?(?:along|across|left|right|up|down|over|to|from|with)|pans|panned|panning|'
-                              r'track(?:s|ed|ing)?\s+(?:along|across|with|past|left|right)|tilt(?:s|ed|ing)?\s+(?:up|down)|whip(?:s|ping)?\s+(?:to|pan))\b', re.I))
+                              r'track(?:s|ed|ing)?\s+(?:along|across|with|past|left|right)|tilt(?:s|ed|ing)?\s+(?:up|down)|whip(?:s|ping)?\s+(?:to|pan)|glid(?:es?|ed|ing))\b', re.I))   # B1.8: "the camera glides", the refusal's own word for a sideways move
 
 
 def camera_words(shot):

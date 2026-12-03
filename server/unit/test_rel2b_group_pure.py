@@ -148,17 +148,18 @@ def test_an_answer_outside_the_group_is_refused_as_before(chat):
 
 def test_another_kind_of_card_in_front_is_asked_first_and_alone(chat):
     q = card(chat, 'question:S4:1', 'question', 'S4: which wall is meant?', ('North', 'Other'), 'Ask the operator.')
-    chat['add'](end(chat, 'D1'), end(chat, 'D2'))
+    chat['add'](end(chat, 'D1'), end(chat, 'D2'), end(chat, 'D3'))
     chat['next'](many=True)
     d1 = chat['items'][0]['id']
     chat['items'].insert(0, q)                                                                                 # an open question now comes first, as the server orders it
-    assert OPEN in refused(lambda: chat['answer'](d1, 'approve')) and chat['answers'] == []
     out = chat['next'](many=True)
     assert ids(out) == ['S4'] and 'group' not in out
+    out = chat['answer'](d1, 'approve')                                                                        # B1.4 (3 Dec 2026): D1 was shown before and still waits: its answer is taken (before: refused)
+    assert chat['answers'] == [(d1, 'approve', '')] and ids(out) == ['S4']                                     # the question in front stays the open one
     out = chat['answer']('question:S4:1', 'north')
-    assert ids(out) == ['D1', 'D2']
+    assert ids(out) == ['D2', 'D3']
     chat['items'].insert(1, card(chat, 'parts:abc', 'parts', 'The shared parts: are they right?', ('Approve', 'Reject'), 'Ask.'))
-    assert ids(chat['next'](many=True)) == ['D1', 'D2']                                                        # the end-frames that wait come together, whatever stands between them
+    assert ids(chat['next'](many=True)) == ['D2', 'D3']                                                        # the end-frames that wait come together, whatever stands between them
 
 
 def test_a_film_in_mid_step_with_one_item_handed_out_by_the_older_server_keeps_working(chat):

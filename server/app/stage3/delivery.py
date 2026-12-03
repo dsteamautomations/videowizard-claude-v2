@@ -338,6 +338,7 @@ def bundle_early(conn, store, user, run, outputs, session):
         raise Problem(409, 'NOT_ALLOWED', f"The package waits for every shot: {', '.join(missing)} {'has' if len(missing) == 1 else 'have'} no recorded visuals yet (`vw visuals record --gap G`).")
     from .. import overlay_stage
     overlay_session = overlay_stage.session_of(store, run)
+    overlay_stage.take_in(conn, store, run, outputs, overlay_session)   # B1.3 (3 Dec 2026): the finished clips are read first
     overlay_stage.gate(overlay_session)   # text overlays, 28 Nov 2026: the package waits until the step is settled
     from .. import mascot, mascot_stage
     mascot_session = mascot_stage.session_of(store, run)
@@ -345,6 +346,7 @@ def bundle_early(conn, store, user, run, outputs, session):
         m_film, _p, _e, _k, m_overlays, m_lib = mascot_stage.context(store, run, outputs)
         if mascot_stage.refresh(mascot_session, m_film, m_lib, m_overlays):
             mascot_stage.save_session(store, run, mascot_session)
+    mascot_stage.take_in(conn, store, run, outputs, mascot_session)   # B1.3
     mascot_stage.gate(mascot_session, mascot.library(store, run.get('client_id')))   # the mascot, 1 Dec 2026: after the overlays, before the package
     overlay_rows = mascot_stage.with_overlays(mascot_stage.package_rows(mascot_session), overlay_stage.package_rows(overlay_session))
     s2 = S2.session_of(store, run)

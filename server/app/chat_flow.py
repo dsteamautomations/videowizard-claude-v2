@@ -183,6 +183,17 @@ def _gap_words(session, key, entry):
     return rows
 
 
+def _camera_row(e):
+    """B1.8 (SK, 3 Dec 2026; VW-28): the camera moves of the line the tool cannot make as written, on the line's card before it is accepted: the
+    chat card and the page read these rows. Past five, the count and the first five. (Before: returned to the assistant only.)"""
+    try:
+        said = [w['message'][0].upper() + w['message'][1:] for w in V.treatment_move_warnings(e)] if e.get('gap_id') else []
+    except Exception:
+        said = []
+    head = f'{len(said)} shots of this line have a camera move the tool cannot make as written. The first five: ' if len(said) > 5 else ''
+    return ('Camera moves', head + ' '.join(m if m.endswith('.') else m + '.' for m in said[:5]))
+
+
 def _treatment_items(ctx):
     session, draft = ctx['session'], ctx['session'].get('treatment_draft')
     if not draft:
@@ -215,7 +226,7 @@ def _treatment_items(ctx):
             rows = [*_gap_words(session, key, e), ('The picture', e.get('picture')), ('Made as', ', '.join(ROUTE_WORDS.get(r, r) for r in e.get('routes') or [])), ('Length', f"{float(e.get('seconds') or 0):g} s"),
                     ('Pictures to make', e.get('images')), ('Shows', '; '.join(e.get('depicts') or [])),
                     ('Held still for', f"{float(e['frozen_seconds']):g} s" if e.get('frozen_seconds') else ''), ('Why', e.get('why') or e.get('reason') or ''),
-                    *_shot_rows(e, 'reasons_missing' in draft)]   # design/202: each shot's two reasons; the gap's own why stays (a long graphics run gives its reason there)
+                    *_shot_rows(e, 'reasons_missing' in draft), _camera_row(e)]   # design/202: each shot's two reasons; the gap's own why stays (a long graphics run gives its reason there)
             body = '\n'.join(f"- **{k}:** {_md(v) if k == 'The words' else v}" for k, v in rows if v not in (None, '', []))   # a list: plain line breaks run together in the chat
 
         def run(choice, quote, words, key=key):
@@ -1832,6 +1843,47 @@ def _held_buttons(rec, more_used):
     return first + ([] if more_used else [_button('One more round', 'more')])
 
 
+SPARE_CAUSE = 'set aside: the shot already has its picture'
+SPARE_TOLD = 'Set aside. Nothing is made again and nothing is spent: the shot keeps the picture it has.'
+SPARE_NOTE = '- This is a spare: the shot already has its picture. Set aside leaves the shot as it is; nothing is made again.'
+
+
+def _spares_last(items):
+    """B1.5: a spare is asked after everything else that waits (the page's lines follow the same order)."""
+    return [i for i in items if not i.get('_spare')] + [i for i in items if i.get('_spare')]
+
+
+def _spares_once(ctx, items):
+    """B1.5 (SK, 3 Dec 2026; VW-27: seven spare pictures asked between the takes): a spare, a waiting picture of a shot that already has its
+    picture, is asked after everything else that waits, and several are asked once, together: set all aside, or show them one by one.
+    (Before: each in its place in the film's order, one question each.) Only the chat's queue (`_candidates`) asks them as one: the page keeps a
+    line for each, and each stays answerable by its own id."""
+    spares = [i for i in items if i.get('_spare')]
+    if not spares:
+        return items
+    store, run, outputs = ctx['store'], ctx['run'], ctx['outputs']
+    seen = set(ctx['session'].get('spares_shown') or [])
+    new = [i for i in spares if i['_spare'] not in seen]
+    rest = [i for i in items if not i.get('_spare')]
+    if len(new) < 2:
+        return rest + spares
+
+    def run_(choice, quote, words):
+        if choice == 'aside':
+            for i in new:
+                i['_run']('aside', quote, '')
+            return {'tell': f'{len(new)} spare pictures set aside. Nothing is made again and nothing is spent: each shot keeps the picture it has.'}
+        s_ = V.session_of(store, run, outputs)
+        s_['spares_shown'] = sorted(seen | {i['_spare'] for i in new})[-200:]
+        V.save_session(store, run, s_)
+        return {'tell': 'The spare pictures are asked one at a time now; each has a Set aside answer.'}
+    mark = hashlib.sha256('|'.join(sorted(i['id'] for i in new)).encode()).hexdigest()[:10]
+    group = _item(f'spares:{mark}', 'spares', 'Spare pictures', f'{len(new)} spare pictures of shots that already have their picture. Set all aside, or show me?', run_,
+                  [_button('Set all aside', 'aside'), _button('Show me', 'show')],
+                  text='\n'.join(f"- {i['question'].split(':')[0]}" for i in new) + '\n- Setting aside makes nothing again and costs nothing.')
+    return rest + [group] + [i for i in spares if i['_spare'] in seen]
+
+
 def _waiting_items(ctx):
     first = [c for c in ((_font_card(ctx), _icon_card(ctx)) if ctx['plan'] else ()) if c]
     return first + _waiting_cards(ctx)
@@ -1893,6 +1945,12 @@ def _waiting_cards(ctx):
                         if faults:
                             _decided(conn, run, user, f"picture {ref['id']}", 'release 1, B1 (approved against the check, one click)', P.W['log_against'].format(faults=' '.join(faults)), quote)
                     return out
+                if choice == 'aside':   # B1.5 (SK, 3 Dec 2026): a spare is set aside: no reason, nothing made again, nothing spent
+                    V.reject_reference(store, user, run, outputs, ref['id'], '', 'No', conn)
+                    s_ = V.session_of(store, run, outputs)
+                    s_['references'][ref['id']]['rejection'].update(cause=SPARE_CAUSE, quote=quote)
+                    V.save_session(store, run, s_)
+                    return {'tell': SPARE_TOLD}
                 return V.reject_reference(store, user, run, outputs, ref['id'], '' if choice == 'no' else words, quote, conn)   # design/217 (F4): a bare No carries no reason
             if line:   # design/217: the style sheet and a still say the page's words in the chat too (F1: the check from Claude's look and the program's lines)
                 faults = line['check']['faults'] if ref.get('parent_wanted') else None   # fix set A2.2: the card says plainly what its Yes carries
@@ -1910,6 +1968,9 @@ def _waiting_cards(ctx):
                              text=P.chat_text({'check': view}), show=[_pic(run, ref['id'], f"picture-{ref['id']}")],
                              head=P.heading_text(session, plan, [x for x in [V.made_for(session, ref)] if x in shot_names]))
             item.update(_bare=bare, _against=against)
+            if V.spare(session, ref) and not ctx.get('page'):   # B1.5: its card has a plain Set aside; asked after everything else (below)
+                both = item['buttons'] + list(item.get('other_choices') or []) + [_button('Set aside', 'aside')]
+                item.update(buttons=both[:4], _spare=ref['id'], text=SPARE_NOTE + (item['text'] and '\n' + item['text']), **({'other_choices': both[4:]} if both[4:] else {}))
             items.append(item)
         elif kind == 'graphics to approve':
             chain = V.state_chain(session, group) or []
@@ -2092,7 +2153,7 @@ def _waiting_cards(ctx):
             if line:
                 item.update(_line=line, _bare=bare, _against=against)
             items.append(item)
-    return items
+    return _spares_last(items)
 
 
 def _guide_items(ctx):
@@ -2359,6 +2420,7 @@ def _candidates(ctx):
     for step in (_drawing_items, _round_items, _waiting_items, _layout_items, _guide_items, _footage_items, _record_items):
         items = step(ctx)
         if items:
+            items = _spares_once(ctx, items) if step is _waiting_items else items
             return items, str(items[0].get('_summary') or '') if items[0].get('_v2') else '', note   # design/211 review: a v2 round's first question says once what holds for the whole step
     return [], '', note
 
@@ -2733,6 +2795,7 @@ def _next_item(conn, store, user, run, outputs, one=False, many=False):
         item, ids, held = items[0], [i['id'] for i in group], session.get('chat_item') or {}
         if held.get('id') != item['id'] or (held.get('group') or ids[:1]) != ids or session.get('chat_card'):
             session['chat_item'] = {'id': item['id'], 'at': datetime.now(timezone.utc).isoformat(), **({'group': ids} if len(ids) > 1 else {})}
+            session['chat_shown'] = list(dict.fromkeys([*(session.get('chat_shown') or []), *ids]))[-200:]   # B1.4 (3 Dec 2026): every decision handed out, so an answer to one of them is taken in any order
             session.pop('chat_card', None)   # one at a time now: a card shown before is not answered any more
             V.save_session(store, run, session)
         if len(group) > 1:
@@ -2790,11 +2853,15 @@ def answer(conn, store, user, run, outputs, item_id, choice, quote='', notes='',
     kind = lambda i: next((p for p in TOGETHER if i['id'].startswith(p)), None)
     pool = [i for i in items if kind(i) == kind(now[0])] if now and len(open_ids) > 1 and kind(now[0]) else now
     current = next((i for i in pool if i['id'] == item_id and item_id in open_ids), None)
+    if not current and item_id in (ctx['session'].get('chat_shown') or []):
+        # B1.4 (SK, 3 Dec 2026; VW-27: eight refusals, about 16 minutes): a decision that was handed out before and still waits, as it was shown, is
+        # answered in any order. One never handed out is refused as before: the operator has not seen it. (Before: only the one in front.)
+        current = next((i for i in items if i['id'] == item_id), None)
     gone = None if current else V.set_gone(ctx['session'], ctx['plan'], item_id)   # VW-25 issue 13: an answer to a set's card that is recorded already, or of the pictures before
     V.need(not gone, gone[1] if gone else '')
     V.need(items, 'Nothing waits for an answer now: run `vw visuals next`.')
     V.need(current,
-           f"{item_id} is not the decision that is open. The open one is {now[0]['id']} ({now[0]['position']}): show it with `vw visuals next` and record the operator's answer to it. One decision at a time, in the server's order.")
+           f"{item_id} is not the decision that is open. The open one is {now[0]['id']} ({now[0]['position']}): show it with `vw visuals next` and record the operator's answer to it. One decision at a time, in the server's order. (A decision that was shown before and still waits can be answered in any order; this one was not shown, or has changed since.)")
     choices = current['buttons'] + list(current.get('other_choices') or [])
     hint = current.get('_hint')
     if hint and choice == 'keep':   # the change hint: "Keep it": nothing changes, the same decision stays open
@@ -2813,7 +2880,10 @@ def answer(conn, store, user, run, outputs, item_id, choice, quote='', notes='',
     V.need(not button.get('needs_words') or words, button.get('tell') or 'Ask the operator what to change, in their own words.')
     out = current['_run'](choice, str(quote or '').strip() or button['label'], words)
     session = V.session_of(store, run, outputs)
-    session.pop('chat_item', None)
+    if item_id in open_ids:
+        session.pop('chat_item', None)   # B1.4: an answer to an earlier decision leaves the one in front open
+    if session.get('chat_shown'):
+        session['chat_shown'] = [i for i in session['chat_shown'] if i != item_id]
     V.save_session(store, run, session)
     out = out if isinstance(out, dict) else {}
     done = {k: out[k] for k in ('recorded', 'accepted', 'revise', 'for_the_assistant', 'held', 'pass', 'queued', 'errors') if k in out}

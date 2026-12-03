@@ -115,8 +115,17 @@ def open_points(session):
         return []
     if not session.get('proposed'):
         return ['no overlay list is proposed yet (`vw overlays list --file <list.json>`)']
-    return [f"{r['id']} is not approved or removed" if r['state'] == 'proposed' else f"{r['id']} has no clip yet"
-            for r in session.get('rows') or [] if r['state'] == 'proposed' or (r['state'] == 'approved' and not r.get('clip'))]
+    return [_point(r) for r in session.get('rows') or [] if r['state'] == 'proposed' or (r['state'] == 'approved' and not r.get('clip'))]
+
+
+def _point(r):
+    """B1.3 (3 Dec 2026): what one overlay or moment still waits for, said as it is: not decided, failed, being made, or not made yet."""
+    return (f"{r['id']} is not approved or removed" if r['state'] == 'proposed' else f"{r['id']}'s clip could not be made ({r['failed']})" if r.get('failed')
+            else f"{r['id']}'s clip is still being made" if r.get('busy') else f"{r['id']} has no clip yet")
+
+
+def _refusal(what, points):
+    return f"The editor's package waits for {what}: {'; '.join(points)}." + (' Ask for the package again in a minute.' if any('is still being made' in p for p in points) else '')
 
 
 def first_line(store, run):
@@ -128,7 +137,7 @@ def first_line(store, run):
 def gate(session):
     points = open_points(session)
     if points:
-        raise Problem(409, 'NOT_ALLOWED', f"The editor's package waits for the text overlays: {'; '.join(points)}.")
+        raise Problem(409, 'NOT_ALLOWED', _refusal('the text overlays', points))
 
 
 # ---------- the list (parts C and D): proposed by the assistant, decided by the operator ----------
@@ -423,6 +432,23 @@ def waiting(session, page, jobs):
 
 
 # ---------- the film and the worker, read from the run (the part that needs the run's outputs and the database) ----------
+def take_in(conn, store, run, outputs, session):
+    """B1.3 (SK, 3 Dec 2026; VW-27): the worker's finished results taken into the record before the package decides, and each row still at the
+    worker marked `busy` for the refusal's words. (Before: a finished clip was read only when the step was shown again; the package was refused
+    for clips that were ready.) Never raises: when the film cannot be read, the record is left as it is."""
+    try:
+        page, jobs = context(store, run, outputs)[1], jobs_of(conn, run)
+        for r in session.get('rows') or []:
+            r.pop('busy', None)
+        if collect(session, page, jobs):
+            save_session(store, run, session)
+        busy = set(waiting(session, page, jobs))
+        for r in session.get('rows') or []:   # for this refusal's words only: marked after the record is saved
+            if r['id'] in busy and not r.get('clip'):
+                r['busy'] = True
+    except Exception:
+        pass
+
 
 DRAWN_NOTE = 'drawn graphic: carries its own labels'
 

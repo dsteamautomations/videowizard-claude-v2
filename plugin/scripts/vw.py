@@ -1008,6 +1008,11 @@ def cmd_motion(a):
             emit({'action': 'refused', 'message': 'Give the subject, the rule and the operator\'s words: `vw motion rule --subject rat-trap-bond --add "…" --quote "<their yes>"`.'}, 2)
         out = write(base + '/motion/rule', {'subject': a.subject, 'rule': a.add, 'quote': a.quote})
         emit(out, 0, out.get('next'))
+    if a.what == 'drop':   # Set 1 of 3 Dec 2026, B1.7: a part the operator dropped from the drawing leaves the shot's plan in one call
+        if not (a.shot and (a.quote or '').strip()):
+            emit({'action': 'refused', 'message': 'Give the drawn shot and the words the operator said: `vw motion drop --shot D1 --quote "Drop the arrow, it is not needed."`.'}, 2)
+        out = write(base + '/motion/drop', {'shot_id': a.shot, 'quote': a.quote})
+        emit(out, 0, out.get('next'))
     if a.what == 'note':   # design/218b: one plain line for the drawings it names (a part seen from another direction is the same part); never asked
         if not (a.shot and ((a.text or '').strip() or (a.remove or '').strip())):
             emit({'action': 'refused', 'message': 'Give the drawn shots and one plain line: `vw motion note --shot D1,D2 --text "The steel is shown from the side in D1 and cut across here."`; '
@@ -4701,7 +4706,7 @@ def build_parser():
     s.add_argument('--gaps', nargs='*'); s.add_argument('--refs', nargs='*'); s.add_argument('--shots', nargs='*'); s.add_argument('--note', nargs='*', help='pick: N="note" per picked picture (design/73)'); s.add_argument('--wait', type=int, default=0)
     s.add_argument('--selector', action='append')
     s.add_argument('--subject', '--subject-rec', dest='subject', action='append'); s.set_defaults(fn=cmd_visuals)   # ticket 10: one definition, repeatable
-    s = sub.add_parser('motion'); s.add_argument('what', choices=['brief', 'upload', 'check', 'snapshot', 'verdict', 'render', 'status', 'rule', 'finish', 'colour', 'note', 'parts'])   # design/130; design/186: finish; design/221 row 1: parts
+    s = sub.add_parser('motion'); s.add_argument('what', choices=['brief', 'upload', 'check', 'snapshot', 'verdict', 'render', 'status', 'rule', 'finish', 'colour', 'note', 'parts', 'drop'])   # design/130; design/186: finish; design/221 row 1: parts
     for flag in ('--shot', '--dir', '--sha', '--at', '--zoom', '--job', '--file', '--subject', '--add', '--quote', '--thing', '--colour', '--words', '--reason', '--text', '--remove'):   # design/218: four for colour; design/218b: --text and --remove for note
         s.add_argument(flag)
     s.add_argument('--crop', action='append', help='snapshot: a close-up left,top,width,height as fractions of the frame; repeatable')

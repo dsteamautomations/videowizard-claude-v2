@@ -101,6 +101,13 @@ def own_identity(record):
 LATER_FIELDS = {'camera_move_quote': '', 'push_to': None}   # shot fields added after plans were stored (0.135.0, 2 Dec 2026), with their empty value. A new shot field that is empty by default is added here
 
 
+def _as_stored(gap):
+    """A gap whose shots are without the fields the plan gained later (`LATER_FIELDS`) while those are empty: as a plan stored before them held it."""
+    scene = lambda sc: {**sc, 'shots': [{k: v for k, v in s.items() if not (k in LATER_FIELDS and not v)} for s in sc['shots']]}
+    return {**gap, **({'scenes': [scene(sc) for sc in gap['scenes']]} if gap.get('scenes') else {}),
+            **({'choices': [{**c, 'scenes': [scene(sc) for sc in c['scenes']]} for c in gap['choices']]} if gap.get('choices') else {})}
+
+
 def shot_prints(plan, later=False):
     """Issue 17 (R2, SK 25 Nov 2026): {shot id: the fingerprint of what a video or a render of the shot is made from}: the shot, its scene and its gap
     without their shots, the things it shows with the facts about them, and the part every gap shares (the foundation, the sequence rules).
@@ -931,6 +938,13 @@ def _carry_acceptances(session, plan, version, prev=None, record=None):
         if not gap:
             continue
         full, own, old, why = gap_digest(plan, gap), gap_own_digest(plan, gap), olds.get(gid), None
+        if old and acc['digest'] != full and acc['digest'] == gap_digest(prev, old) and gap_digest(plan, _as_stored(gap)) == gap_digest(prev, _as_stored(old)):
+            # B1.1 (SK, 3 Dec 2026; VW-27): the gap differs from the accepted one only by fields the plan gained later, still empty: it is the same gap.
+            # (Before: all ten gaps of VW-27 were asked again for "camera_move_quote: nothing -> nothing".)
+            _restamp_bindings(session, gap, acc['digest'], full)
+            acc = {**acc, 'digest': full, 'own': own, 'shared': shared, 'version': version}
+        elif old and acc.get('own') and acc['own'] != own and acc['own'] == gap_own_digest(prev, old) and gap_own_digest(plan, _as_stored(gap)) == gap_own_digest(prev, _as_stored(old)):
+            acc = {**acc, 'own': own}   # its own content is the same; the shared part changed: the one question for all such gaps, below
         added, strange = new_labels(prev, old, gap) if old else ([], [])
         if strange:   # release 3, C1: a label in words the plan does not hold is new wording on screen: the gap is asked again, and its card names the words
             asked[gid] = strange
@@ -996,10 +1010,14 @@ def _plan_version(store, session, version, cache=None):
     return cache[version]
 
 
+def _nothing(v):
+    return v is None or v == '' or v == [] or v == {}
+
+
 def _diff(a, b, path):
     """What differs between two values of a plan, one line per changed leaf: where it is, what it was, what it is now. Rows that carry an id are
     matched by it (a rule, a shot, an element); other lists by their place."""
-    if a == b:
+    if a == b or (_nothing(a) and _nothing(b)):   # B1.1 (3 Dec 2026): nothing to nothing is no change (a field the plan gained later, still empty)
         return []
     at = lambda k: f'{path} › {k}' if path else str(k)
     if isinstance(a, dict) and isinstance(b, dict):
@@ -1325,14 +1343,37 @@ def treatment_move_warnings(entry):
     """Correction 1 (VW-26, 1 Dec 2026), part C: an AI-video line of the treatment whose picture asks the camera to move. An AI-video shot is made from a
     layout whose camera is one fixed position; the plan check refuses the move later (visual_contract.video_move_problem), so it is said here first."""
     out = []
-    for i, sh in enumerate([s for s in entry.get('shots') or [] if isinstance(s, dict)], 1):
+    from . import still_push
+    from .visual_contract import CAMERA_CIRCLES, CAMERA_SUBJECT, video_move_problem
+    shots = [s for s in entry.get('shots') or [] if isinstance(s, dict)]
+    if not shots and entry.get('routes') == ['video']:   # B1.8: a line with no shots listed and one way: the gap's own picture line
+        shots = [{'id': 'the gap', 'route': 'video'}]
+    for i, sh in enumerate(shots, 1):
         if not (sh.get('route') == 'video' or 'video' in (sh.get('routes') or [])):
             continue
-        move = camera_words({'camera': str(sh.get('picture') or '')})
-        if move:
-            out.append({'gap_id': entry['gap_id'], 'shot_id': str(sh.get('id') or f'shot {i}'), 'kind': 'camera_on_video',
-                        'message': f"shot {sh.get('id') or i} is AI video and its picture moves the camera (\"{move}\"): an AI-video shot's camera stands still; "
-                                   'make it a still moved in the edit, or keep the camera still; when the operator asked for the move, the plan takes it with their words (`camera_move_quote`)'})
+        try:
+            picture = sh.get('picture') or entry.get('picture')   # the shot's own line; the gap's when it has none
+            if not isinstance(picture, str):
+                continue
+            sid, message = sh.get('id') or i, ''
+            circles = next((s.strip() for s in re.split(r'[.;!?\n]+', picture) if CAMERA_CIRCLES.search(s) and CAMERA_SUBJECT.search(s)), '')
+            move = camera_words({'camera': picture})
+            if circles:   # B1.8 (4): never made, with or without people: the plan's own words (before: not said at the treatment)
+                message = video_move_problem(sid, circles)
+            elif move and still_push.PEOPLE.search(still_push.NONE.sub(' ', picture)):
+                # B1.8 (SK, 3 Dec 2026; VW-28): a move on a shot with people is refused by the plan whoever asked, so it is said here with the ways out.
+                # (From 1 Dec to 3 Dec 2026 the warning did not look for people and ended "the plan takes it with their words", which is false for such a shot.)
+                message = (f'Shot {sid} is AI video with people in it and a camera move ("{move}"). The tool cannot make a camera move on a shot with people: such a shot is made '
+                           'from a layout whose camera stands still, so the plan will refuse this move. Choose one now: keep it AI video with the camera still (the editor can add '
+                           'a zoom or push-in on the clip in the edit, but not a sideways move); or make it a still picture that moves in the edit; or take the people out of the '
+                           'shot, and the camera move can then be made. Ask the operator which.')
+            elif move:
+                message = (f"shot {sid} is AI video and its picture moves the camera (\"{move}\"): an AI-video shot's camera stands still; "
+                           'make it a still moved in the edit, or keep the camera still; when the operator asked for the move, the plan takes it with their words (`camera_move_quote`)')
+            if message:
+                out.append({'gap_id': entry['gap_id'], 'shot_id': str(sh.get('id') or f'shot {i}'), 'kind': 'camera_on_video', 'message': message})
+        except Exception:   # a detector that fails on odd input skips the shot: a warning never stops the treatment
+            continue
     return out
 
 
@@ -7747,6 +7788,60 @@ def motion_tool(conn, store, user, run, outputs, body):
     return {'job_id': str(row['id']), 'request_key': key_, 'next': f'{op} queued: `vw motion status --job {row["id"]}` shows the findings' + (' and saves the PNGs.' if op == 'snapshot' else '.')}
 
 
+def _drop_way(shot_id):
+    """B1.6 (SK, 3 Dec 2026; defect 84): the refusal says what to do. (Before: it named the fault only, and a defect was filed for a plan change.)"""
+    return (' This is not a fault of the tool: the plan and the drawing disagree, and the plan is changed to match. When the operator dropped that part from the drawing: '
+            f'`vw motion drop --shot {shot_id} --quote "<the operator\'s words>"` takes its cues and labels out of the plan in one call and keeps the gap accepted. '
+            'Or change the plan yourself: `vw visuals plan`, remove them in out/visual-plan.json, `vw visuals check --file out/visual-plan.json`, '
+            '`vw visuals propose --file out/visual-plan.json`. When the part should be in the drawing, fix the drawing and upload it again.')
+
+
+def drop_part(conn, store, user, run, outputs, body):
+    """B1.7 (SK, 3 Dec 2026; defect 84): the cues and labels of parts the shot's drawing no longer has are taken out of the shot's plan, on the
+    operator's words, as a new plan version; the gap's acceptance is kept (only this shot lost what the drawing does not have) and the log says so.
+    A render made before is old (the shot changed) and is made again. (Before: a whole plan round by hand: fetch, edit, check, propose, accept again.)"""
+    import copy
+    from . import motion, runlog
+    _motion_run(run)
+    quote = str(body.get('quote') or '').strip()
+    need(quote, "Give the operator's own words that dropped the part (--quote): the plan is changed on their word only.")
+    need_free(conn, store, run, [body.get('shot_id')])
+    session = session_of(store, run, outputs)
+    shot, _spec, files, _request = _motion_request(store, session, run, body['shot_id'])
+    sm = shot.get('scene_motion') or {}
+    cues = motion.missing_selectors(files, [c['selector'] for c in sm.get('cues') or []])
+    labels = motion.missing_labels(files, _shot_labels(shot))
+    need(cues or labels, f"{shot['id']}: nothing to drop: the drawing has every part the plan's cues name and shows every label. A part that should go is taken out of the drawing first (upload it again), then dropped here.")
+    plan, gid = copy.deepcopy(current_plan(store, session)), None
+    for gap in plan['gaps']:
+        for sc in all_scenes(gap):
+            for sh in sc['shots']:
+                if sh['id'] == shot['id']:
+                    gid = gap['gap_id']
+                    sh['scene_motion'] = {**sh['scene_motion'], 'cues': [c for c in sh['scene_motion'].get('cues') or [] if c['selector'] not in cues],
+                                          'labels': [l for l in sh['scene_motion'].get('labels') or [] if l not in labels]}
+    acc = dict(session['accepted'][gid])
+    # not checked again as a whole: the plan in force with lines taken out of one shot; a rule added since it was accepted is not this change's to refuse
+    out = guarded(lambda: new_version(store, run, session, plan, user, list(session['versions'][-1].get('warnings') or [])))
+    for e in plan_log(run, plan, out['version']):
+        runlog.write(conn, e)
+    gap = next(g_ for g_ in plan['gaps'] if g_['gap_id'] == gid)
+    full = gap_digest(plan, gap)
+    if (session['accepted'].get(gid) or {}).get('digest') != full:   # asked again by the new version: only this shot lost what its drawing does not have, so the acceptance stands
+        _restamp_bindings(session, gap, acc['digest'], full)
+        session['accepted'][gid] = {**acc, 'digest': full, 'own': gap_own_digest(plan, gap), 'shared': shared_digest(plan), 'version': out['version'], 'kept': 'dropped part'}
+        (session.get('was_accepted') or {}).pop(gid, None)
+        (session.get('shared_pending') or {}).pop(gid, None)
+    save_session(store, run, session)
+    what = '; '.join(x for x in (cues and 'cues ' + ', '.join(cues), labels and 'labels ' + ', '.join(f'"{l}"' for l in labels)) if x)
+    runlog.write(conn, {'run_id': run['id'], 'stage': 'visuals', 'kind': 'decision', 'about': f"shot {shot['id']}", 'rule': f"visual plan v{out['version']} (a dropped part of a drawing)",
+                        'entry': _short_text(f"{shot['id']}: the drawing no longer has these, so they left the plan: {what}. The acceptance of gap {gid} is kept: nothing else changed.", 3800),
+                        'by_kind': 'operator', 'by_name': user.get('name') or '', 'quote': quote, 'request_id': None})
+    return {'shot_id': shot['id'], 'version': out['version'], 'dropped': {'cues': cues, 'labels': labels}, 'gap': gid,
+            'next': f"{shot['id']}: {what} left the plan (version {out['version']}); gap {gid} stays accepted. Render the drawing again: `vw motion render --shot {shot['id']}`. "
+                    "A sentence of the plan that still describes the dropped part is yours to change with a plan change; the cues and labels are done."}
+
+
 def render_motion(conn, store, user, run, outputs, body):
     """design/130 §4 step 4: the plan's HyperFrames project rendered by the pinned CLI at the film's size and frame rate, every label found word for word
     first, the spec approved when the shot has one; cached by the request's digest; free; reviewed and selected like a take."""
@@ -7760,9 +7855,9 @@ def render_motion(conn, store, user, run, outputs, body):
         need((session.get('spec_approvals') or {}).get(shot['id'], {}).get('digest') == spec_digest(spec),
              f"the drawing spec of {shot['id']} is not approved, or changed since: the operator approves the sizes, materials and graphic specs on the page (`vw visuals page`), before the drawing is rendered.")
     missing = motion.missing_labels(files, [l for l in request['labels'] if _flat(l) != _flat(corner_note(spec))])   # design/221 row 9: the server draws the note
-    need(not missing, '; '.join(f'the project does not show the label "{l}" word for word' for l in missing) + ': fix the text in the project or the label in the plan.')
+    need(not missing, '; '.join(f'the project does not show the label "{l}" word for word' for l in missing) + ': fix the text in the project or the label in the plan.' + _drop_way(shot['id']))
     lost = motion.missing_selectors(files, [c['selector'] for c in (shot.get('scene_motion') or {}).get('cues') or []])
-    need(not lost, f"the plan's cues name {', '.join(lost)}, which the project does not have (an element id).")
+    need(not lost, f"the plan's cues name {', '.join(lost)}, which the project does not have (an element id)." + _drop_way(shot['id']))
     identity = own_identity(request)
     key_ = key(run, f'takes/{identity}.motion.json')
     save_json(store, key_, request)
@@ -8649,6 +8744,18 @@ def motion_job(conn, store, run, job_id):
         res['snapshots'] = [{'at': s['at'], 'png_base64': base64.b64encode(store.get(s['key'])).decode(),
                              'crops': [{'box': c['box'], 'png_base64': base64.b64encode(store.get(c['key'])).decode()} for c in s.get('crops') or []]} for s in res['snapshots']]
     return {'job_id': str(job['id']), 'status': job['status'], 'kind': (job.get('request') or {}).get('kind'), 'error': job.get('error'), 'result': res}
+
+
+def spare(session, row):
+    """B1.5 (SK, 3 Dec 2026): a waiting picture of a shot that already has its picture: another, approved picture stands in the film for the
+    shot, or the shot's AI video is chosen. A picture made as the correction of another (`fix_of`) or one another picture waits for is never a
+    spare; once the standing picture is rejected, nothing here holds and the picture is an ordinary candidate again."""
+    sid = made_for(session, row)
+    if not sid or row.get('status') != 'candidate' or row.get('fix_of') or row.get('parent_wanted'):
+        return False
+    placed = ((session.get('assets') or {}).get(sid) or {}).get('reference_id')
+    stands = session['references'].get(placed or '') or {}
+    return bool((placed and stands is not row and stands.get('status') == 'approved') or sid in (session.get('selections') or {}))
 
 
 def made_for(session, row):

@@ -60,14 +60,15 @@ def open_points(session, lib):
         return []
     if not session.get('proposed'):
         return ['no moment list is proposed yet (`vw mascot list --file <list.json>`)']
-    return [f"{r['id']} is not approved or removed" if r['state'] == 'proposed' else f"{r['id']} has no clip yet"
-            for r in session.get('rows') or [] if r['state'] == 'proposed' or (r['state'] == 'approved' and not r.get('clip'))]
+    from .overlay_stage import _point
+    return [_point(r) for r in session.get('rows') or [] if r['state'] == 'proposed' or (r['state'] == 'approved' and not r.get('clip'))]
 
 
 def gate(session, lib):
     points = open_points(session, lib)
     if points:
-        raise Problem(409, 'NOT_ALLOWED', f"The editor's package waits for the mascot: {'; '.join(points)}.")
+        from .overlay_stage import _refusal
+        raise Problem(409, 'NOT_ALLOWED', _refusal('the mascot', points))
 
 
 def fingerprint(session):
@@ -420,6 +421,22 @@ def waiting(session, page, jobs):
     """The moments the worker is still busy with."""
     return [r['id'] for r in session.get('rows') or [] if r['row']['clip']
             and any(j['status'] in ('queued', 'running', 'storage_pending') for kind in ('mascot-still', 'mascot-clip') for j in _jobs_of(r, page, jobs, kind))]
+
+
+def take_in(conn, store, run, outputs, session):
+    """B1.3 (SK, 3 Dec 2026): as `overlay_stage.take_in`: the worker's finished mascot clips are read before the package decides. Never raises."""
+    try:
+        page, jobs = context(store, run, outputs)[1], jobs_of(conn, run)
+        for r in session.get('rows') or []:
+            r.pop('busy', None)
+        if collect(session, page, jobs):
+            save_session(store, run, session)
+        busy = set(waiting(session, page, jobs))
+        for r in session.get('rows') or []:   # for this refusal's words only: marked after the record is saved
+            if r['id'] in busy and not r.get('clip'):
+                r['busy'] = True
+    except Exception:
+        pass
 
 
 TRIES = 3   # Set 3: a request that keeps failing is made at most this many times for a moment as it is written (until then: once more at every showing)
