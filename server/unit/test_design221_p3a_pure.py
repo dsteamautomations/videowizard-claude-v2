@@ -43,7 +43,9 @@ def test_each_style_file_has_its_energy_its_camera_flows_and_a_family_of_four_or
         assert 4 <= len(s['motions']) <= 5 and all(re.match(r'^- [A-Z][^()]+ \([^)]+\): ', m) for m in s['motions']), name
         assert 120 <= len(re.findall(r'\w+', s['text'])) <= 260 and 'motions:' not in s['text'] and 'energy' not in s['text'], name
         assert not [w for w in GONE if w in s['text']], name
-        assert 'letter by letter' not in ' '.join(s['motions']).lower() and 'letter-by-letter' not in ' '.join(s['motions']).lower(), name
+        said = [m for m in s['motions'] if 'letter by letter' in m.lower() or 'letter-by-letter' in m.lower()]   # SK, 3 Dec 2026: only typing, and only in an English film
+        assert said == ([m for m in s['motions'] if m.startswith('- Type in (')] if name == 'ui-motion' else []), name
+        assert all('in an English film' in m and 'one word at a time, as it is said, in any other language' in m for m in said), name
     assert st['data-led']['text'].startswith('The numbers are the subject.') and 'The camera is fixed' in st['data-led']['text']   # unchanged
 
 
@@ -67,7 +69,7 @@ def test_the_brief_prints_the_style_its_camera_flows_its_motions_and_the_fixed_p
     for name in ('Label slide', 'Build in order', 'Dim the rest', 'Wipe between states', 'Quiet leave'):
         assert f'- {name} (' in b
     assert b.count(film.EVERY_STYLE) == 1 and b.rstrip().endswith(film.EVERY_STYLE)
-    assert 'never letter by letter' in film.EVERY_STYLE and 'about 0.5 s plus 0.3 s for each word' in film.EVERY_STYLE
+    assert 'never letter by letter' in film.EVERY_STYLE and 'never letter by letter' in b and 'about 0.5 s plus 0.3 s for each word' in film.EVERY_STYLE
     older = VS.motion_brief(motion_store(), {**NEW, 'film': None}, [], 'MO1')['brief']   # a film from before keeps its older style, no paragraph
     assert 'In every style' not in older and 'older fixed style' in older
 
@@ -181,6 +183,8 @@ def test_the_corner_note_sentence_gives_its_box():
 
 # ---------- the texts ----------
 
+TYPING = ('title sizes, letter-by-letter text) are not for a drawn shot.', 'title sizes) are not for a drawn shot. Text appears letter by letter only where the brief says so.')
+
 def test_the_texts_say_the_camera_the_shared_look_the_binding_family_and_no_rule_from_the_guidance():
     sys.path.insert(0, str(ROOT / 'scripts'))
     import d221c_wording_v3 as W
@@ -196,7 +200,7 @@ def test_the_texts_say_the_camera_the_shared_look_the_binding_family_and_no_rule
         assert texts[where].count(new) == 1 and olds[where].count(old) == 1, old[:50]
     import fixset3_wording as FIX3   # fix set phase 3: the frame limit and "a refused call" come inside this script's sentence of the builder
     for file, old, new in W.HELPERS:
-        assert (ROOT / 'plugin' / file).read_text(encoding='utf-8').replace('\r\n', '\n').count(FIX3.now(file, new)) == 1, file
+        assert (ROOT / 'plugin' / file).read_text(encoding='utf-8').replace('\r\n', '\n').count(FIX3.now(file, new).replace(*TYPING)) == 1, file   # SK, 3 Dec 2026: the skill leaves letter by letter to the brief
     plan, later = texts['plan'], texts['later']
     assert '`camera_flow`' in plan and 'One camera flow per shot; fixed when in doubt' in plan and 'a comparison and a quantity always' in plan
     gaps = (ROOT / 'plugin' / 'agents' / 'vw-plan-gaps.md').read_text(encoding='utf-8')
@@ -219,3 +223,30 @@ def test_the_texts_say_the_camera_the_shared_look_the_binding_family_and_no_rule
     assert all(s in retired for s in W.RETIRED) and all(len(s.split()) >= 4 for s in W.RETIRED)
     split = (ROOT / 'scripts' / 'c1_split_v3.py').read_text(encoding='utf-8')
     assert split.index('d221b(prompt, parts)') < split.index('d221c(prompt, parts)')
+
+
+def font_of(*scripts):
+    return {**NEW, 'film': {**NEW['film'], 'font': {'value': 'Noto Sans', **({'scripts': list(scripts)} if scripts else {})}}}
+
+
+def test_letter_by_letter_is_for_an_english_film_only():
+    """SK, 3 Dec 2026: "Letter by letter for English only." Before (19 Nov to 3 Dec 2026): word by word in every film, since Tamil and Hindi were
+    never tested letter by letter. A film in any other script, in two scripts, or whose script is not recorded stays word by word."""
+    english = film.style_part(font_of('latin'))
+    assert english.endswith(film.EVERY_STYLE_ENGLISH) and 'never letter by letter' not in english and english.count('In every style') == 1
+    assert 'only words typed on a screen (a search box, a field) may appear letter by letter' in film.EVERY_STYLE_ENGLISH
+    assert 'Text moves as whole labels, lines or words' in film.EVERY_STYLE_ENGLISH                         # everything else still moves whole
+    assert film.EVERY_STYLE_ENGLISH.split('Text moves')[0] == film.EVERY_STYLE.split('Text moves')[0]      # the rest of the paragraph is the same
+    for scripts in (('tamil',), ('devanagari',), ('latin', 'tamil'), ('latin', 'devanagari'), ('telugu',), ()):
+        part = film.style_part(font_of(*scripts))
+        assert part.endswith(film.EVERY_STYLE) and part.endswith('never letter by letter.'), scripts
+    assert 'never letter by letter' in VS.motion_brief(motion_store(), font_of('tamil'), [], 'MO1')['brief']
+    assert film.EVERY_STYLE_ENGLISH in VS.motion_brief(motion_store(), font_of('latin'), [], 'MO1')['brief']
+    older = film.style_part({**NEW, 'film': None})                                                           # a film from before: its older style, no paragraph
+    assert 'In every style' not in older
+
+
+def test_the_motion_skill_leaves_letter_by_letter_to_the_brief():
+    skill = (ROOT / 'plugin' / 'skills' / 'motion' / 'SKILL.md').read_text(encoding='utf-8')
+    assert 'letter-by-letter text) are not for a drawn shot' not in skill
+    assert 'Text appears letter by letter only where the brief says so' in skill

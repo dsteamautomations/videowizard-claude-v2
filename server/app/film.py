@@ -51,6 +51,7 @@ EVERY_STYLE = ('In every style: a label that has landed does not move, grow, fad
                'whole picture) nothing else moves while the viewer reads what landed: about 0.5 s plus 0.3 s for each word. The last label of the shot holds at least 2 s, or to '
                'the end of the shot when the shot is shorter. One move in the shot is the strongest, and it is on the claim; every other move is quieter. Text moves as whole '
                'labels, lines or words, never letter by letter.')   # design/221a F1: under every style's text, one copy (the style files keep their word pin)
+EVERY_STYLE_ENGLISH = EVERY_STYLE.replace(', never letter by letter.', '; only words typed on a screen (a search box, a field) may appear letter by letter, at a steady, readable pace.')   # SK, 3 Dec 2026: "Letter by letter for English only." Before (19 Nov to 3 Dec 2026): word by word in every film
 CAMERA = {   # design/221 section 10: the camera flows of a drawn shot that explains; a shot names one (`camera_flow`), none named is Fixed
     'fixed': ('Fixed', 'the frame does not move; parts and labels move inside it.'),
     'step_closer': ('Step closer', 'once, from the whole to one part: the whole picture scales up as one group toward that part, then rests.'),
@@ -125,7 +126,8 @@ def style_part(run):
         return '\n'.join([f"Motion style ({s['title']}): how things move and appear in this film. It never changes the facts, the labels, the colours, the font or the timing above.",
                           s['text'], *([f"In the operator's words: '{style_words(run)}'. Follow them inside the rules of the style above."] if style_words(run) else []),   # phase 3 part B
                           '', f"Camera flows this style allows on a shot that explains: {', '.join(s['camera'])}.",
-                          *(['The motions of this film, by name. Use these for these jobs and no others:', *s['motions']] if s['motions'] else []), EVERY_STYLE])
+                          *(['The motions of this film, by name. Use these for these jobs and no others:', *s['motions']] if s['motions'] else []),
+                          EVERY_STYLE_ENGLISH if font_scripts(run) == {'latin'} else EVERY_STYLE])   # any other script, two scripts, or none recorded: word by word (Tamil and Hindi were never tested letter by letter)
     return f'Motion style (the older fixed style, kept for this film): {OLDER_STYLE}'
 
 
