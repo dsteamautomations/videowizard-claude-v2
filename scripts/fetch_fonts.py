@@ -14,12 +14,12 @@ from fontTools.ttLib import TTFont
 OUT = Path(__file__).resolve().parents[1] / 'server' / 'fonts'
 SCRIPTS = {'latin': (0x41, 0x7A), 'devanagari': (0x0905, 0x0939), 'tamil': (0x0B85, 0x0BB9), 'telugu': (0x0C05, 0x0C39), 'kannada': (0x0C85, 0x0CB9), 'malayalam': (0x0D05, 0x0D39)}
 LABEL_MARKS = '0123456789%.,:;-+()/ ₹×°→'   # what our labels use beside letters; reported per file, not required
-STYLES = ('restrained', 'lively', 'bold', 'technical', 'editorial', 'playful', 'data-led', 'product')
+STYLES = ('restrained', 'lively', 'bold', 'technical', 'editorial', 'playful', 'data-led', 'product', 'ui-motion', 'journey')   # SK, 2 Dec 2026: the last two
 # the font as the operator sees it: (character, the styles it is recommended for, {script: (repository folder, CSS family name)})
 SET = {
-    'Noto Sans': ('neutral, clear', ['restrained', 'technical'], {'latin': ('notosans', 'Noto Sans'), 'devanagari': ('notosansdevanagari', 'Noto Sans Devanagari'), 'tamil': ('notosanstamil', 'Noto Sans Tamil'),
+    'Noto Sans': ('neutral, clear', ['restrained', 'technical', 'ui-motion'], {'latin': ('notosans', 'Noto Sans'), 'devanagari': ('notosansdevanagari', 'Noto Sans Devanagari'), 'tamil': ('notosanstamil', 'Noto Sans Tamil'),
                                                                   'telugu': ('notosanstelugu', 'Noto Sans Telugu'), 'kannada': ('notosanskannada', 'Noto Sans Kannada'), 'malayalam': ('notosansmalayalam', 'Noto Sans Malayalam')}),
-    'Noto Serif': ('bookish serif', ['editorial', 'restrained'], {'latin': ('notoserif', 'Noto Serif'), 'devanagari': ('notoserifdevanagari', 'Noto Serif Devanagari'), 'tamil': ('notoseriftamil', 'Noto Serif Tamil'),
+    'Noto Serif': ('bookish serif', ['editorial', 'restrained', 'journey'], {'latin': ('notoserif', 'Noto Serif'), 'devanagari': ('notoserifdevanagari', 'Noto Serif Devanagari'), 'tamil': ('notoseriftamil', 'Noto Serif Tamil'),
                                                                  'telugu': ('notoseriftelugu', 'Noto Serif Telugu'), 'kannada': ('notoserifkannada', 'Noto Serif Kannada'), 'malayalam': ('notoserifmalayalam', 'Noto Serif Malayalam')}),
     'Anek': ('modern, from narrow to wide, from thin to heavy', ['bold', 'lively', 'product'], {'latin': ('aneklatin', 'Anek Latin'), 'devanagari': ('anekdevanagari', 'Anek Devanagari'), 'tamil': ('anektamil', 'Anek Tamil'),
                                                                                                 'telugu': ('anektelugu', 'Anek Telugu'), 'kannada': ('anekkannada', 'Anek Kannada'), 'malayalam': ('anekmalayalam', 'Anek Malayalam')}),
@@ -30,13 +30,13 @@ SET = {
     'Tiro': ('classical serif, one weight only', ['editorial'], {'latin': ('tirodevanagarihindi', 'Tiro Devanagari Hindi'), 'devanagari': ('tirodevanagarihindi', 'Tiro Devanagari Hindi'), 'tamil': ('tirotamil', 'Tiro Tamil'),
                                                                 'telugu': ('tirotelugu', 'Tiro Telugu'), 'kannada': ('tirokannada', 'Tiro Kannada')}),
     'Poppins': ('geometric, round', ['product', 'bold'], {'latin': ('poppins', 'Poppins'), 'devanagari': ('poppins', 'Poppins')}),
-    'IBM Plex Sans': ('engineered, slightly mechanical', ['technical', 'data-led'], {'latin': ('ibmplexsans', 'IBM Plex Sans'), 'devanagari': ('ibmplexsansdevanagari', 'IBM Plex Sans Devanagari')}),
+    'IBM Plex Sans': ('engineered, slightly mechanical', ['technical', 'data-led', 'ui-motion'], {'latin': ('ibmplexsans', 'IBM Plex Sans'), 'devanagari': ('ibmplexsansdevanagari', 'IBM Plex Sans Devanagari')}),
     'Catamaran': ('light, contemporary', ['lively'], {'latin': ('catamaran', 'Catamaran'), 'tamil': ('catamaran', 'Catamaran')}),
     'Teko': ('tall, condensed, for headlines', ['bold'], {'latin': ('teko', 'Teko'), 'devanagari': ('teko', 'Teko')}),
     'Kalam / Kavivanar': ('handwriting', ['playful'], {'latin': ('kalam', 'Kalam'), 'devanagari': ('kalam', 'Kalam'), 'tamil': ('kavivanar', 'Kavivanar')}),
-    'Inter': ('neutral, for interfaces and numbers', ['data-led', 'product', 'restrained'], {'latin': ('inter', 'Inter')}),
+    'Inter': ('neutral, for interfaces and numbers', ['data-led', 'product', 'restrained', 'ui-motion'], {'latin': ('inter', 'Inter')}),
     'Montserrat': ('wide, confident', ['bold'], {'latin': ('montserrat', 'Montserrat')}),
-    'Playfair Display': ('high-contrast, elegant serif', ['editorial'], {'latin': ('playfairdisplay', 'Playfair Display')}),
+    'Playfair Display': ('high-contrast, elegant serif', ['editorial', 'journey'], {'latin': ('playfairdisplay', 'Playfair Display')}),
 }
 
 

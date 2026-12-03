@@ -39,6 +39,8 @@ The server places these at check and render; refer to them, never create them:
 5. A scene file puts its styles, markup and scripts inside `<template>` and styles its root as `#root` (`inset: 0`).
 6. Asset paths are `assets/...` with no leading `/`.
 7. Content inside the 90 % action-safe box, text inside the 80 % title-safe box; every label at least 2.6 % of the frame height. Kept parts of the frame, only when the brief's Rules line names them (a documentary or explainer film): no text in the bottom 21 % of the frame (the editor's subtitles go there) and none in the top corners (the top third of the frame, its left quarter and its right quarter: the client's logos go there); a title may sit in the middle half of the top third.
+8. Move parts with transforms (`x`, `y`, `scale`, `rotation`, `opacity`; `xPercent`/`yPercent` to centre), never `left`, `top`, margins or other layout properties: those snap to whole pixels and jitter.
+9. The render splits the shot across workers that each start at their own frame. So: measure any position you need (where a field is, where a cursor goes, a path's length) once, before the timeline is built, and pass numbers to the tweens, never a function that measures the page; and set changing text (a counter, a typed word, a button's label) from the timeline's time in its `onUpdate`, every frame, never by a one-off `tl.call`.
 
 Details: `references/format.md` (the project shape, attributes, timing) and `references/motion.md` (eases, entrances, holds, what looks generated). Read them from the plugin's `skills/motion/references/` folder.
 

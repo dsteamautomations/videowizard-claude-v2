@@ -106,8 +106,8 @@ def test_the_plan_takes_scene_svg_on_a_drawn_shot_and_scene_drawn_is_gone():
 
 
 def test_the_spec_is_required_only_when_the_shot_carries_figures():
-    with pytest.raises(ValueError, match='it carries figures, so it needs a drawing_spec'):
-        check(drawn(drawing_spec=None, claims=['one course is 75 mm high']))
+    # SK, 2 Dec 2026 (allowed routes, answer 2): a size without a spec is now the warning spec_for_sizes (test_allowed_routes_pure), not a refusal
+    assert VC.sizes_without_spec(VC.Shot.model_validate({**drawn()['gaps'][0]['scenes'][0]['shots'][0], 'drawing_spec': None, 'claims': ['one course is 75 mm high']}))
     out, warnings = check(drawn(drawing_spec=None, claims=['the wall keeps the house cool'], production_method='a chart'))
     assert out['gaps'][0]['scenes'][0]['shots'][0]['drawing_spec'] is None
 

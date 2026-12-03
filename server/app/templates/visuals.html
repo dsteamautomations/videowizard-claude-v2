@@ -234,7 +234,7 @@ main:has(> .v2.ux1){flex:1;min-height:0;max-width:none;width:100%;box-sizing:bor
 (function(){
 const code=document.getElementById('app').dataset.code, base='/runs/'+code+'/visuals';
 const STEPS=[['treatment','Treatment'],['plan','Plan'],['references','References'],['pictures','Pictures'],['takes','Takes'],['record','Record']];
-const ROUTE={video:'AI video',still:'still',graphic_sequence:'graphic sequence',footage:'footage'};
+const ROUTE={video:'AI video',still:'Still (one picture)',graphic_sequence:'Graphic sequence (AI pictures)',drawn:'Motion graphics (HyperFrames)',footage:'footage'};   // SK, 2 Dec 2026: each way names its tool
 const CHIPS=['avoid brand text','posture only, not the person','colour only'];
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

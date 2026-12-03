@@ -1,0 +1,57 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Style samples demo</title>
+<style>
+/* Stand-in for the page's own tokens and the .stage rules of plugin/pages/decisions.html (design/205). */
+:root{--bg:#fff;--fg:#1d2420;--muted:#5d6862;--line:#d8ddd9;--accent:#1f6b52;--display:Georgia,serif}
+body{font:14px system-ui;padding:20px;display:flex;gap:24px;flex-wrap:wrap;background:#f5f6f4}
+.stage{position:relative;overflow:hidden;border:1px solid var(--line);border-radius:8px;background:var(--bg);width:100%;max-width:420px;aspect-ratio:16/9;display:flex;flex-direction:column;justify-content:center;gap:10px;padding:18px;box-sizing:border-box}
+.stage.tall{aspect-ratio:9/16;max-width:200px}
+.stage .s-title{font-family:var(--display);font-weight:700;font-size:1.05rem;line-height:1.15}
+.stage .s-words{font-size:.82rem;color:var(--muted)}
+.stage .s-rule{height:2px;background:var(--fg);transform-origin:left}
+.stage .s-bars{display:flex;align-items:flex-end;gap:8px;height:34%}
+.stage .s-bars i{flex:1;background:var(--accent);border-radius:3px 3px 0 0;transform-origin:bottom}
+
+/* ---- NEW: the two samples (paste beside the eight m-* rules) ---- */
+.stage .s-box,.stage .s-route,.stage .s-count,.stage .s-check{display:none}   /* hidden in the eight older samples and in each other's */
+.stage.m-ui-motion .s-count{display:block} .stage.m-ui-motion .s-check{display:flex}
+/* UI motion: the title is typed into a search box, a counter ticks, one checklist item ticks */
+.stage.m-ui-motion .s-title,.stage.m-ui-motion .s-rule,.stage.m-ui-motion .s-bars,.stage.m-journey .s-bars,.stage.m-journey .s-rule{display:none}
+.stage.m-ui-motion .s-box{display:flex;align-items:center;gap:6px;border:1.5px solid var(--line);border-radius:999px;padding:6px 10px;font-size:.85rem;animation:mRise .4s ease-out both}
+.stage.m-ui-motion .s-type{overflow:hidden;white-space:nowrap;max-width:0;animation:mType 1.6s steps(24,end) .5s both}
+.stage.m-ui-motion .s-caret{width:1.5px;height:1em;background:var(--fg);animation:mBlink .5s steps(1) 0s 8}
+.stage.m-ui-motion .s-count{font-family:var(--display);font-weight:700;font-size:1.4rem;color:var(--accent)}
+.stage.m-ui-motion .s-count::after{content:"0";animation:mCount 1.2s steps(1) 2.2s both}
+.stage.m-ui-motion .s-check{display:flex;align-items:center;gap:8px;font-size:.8rem;color:var(--muted);animation:mRise .4s ease-out 3.2s both}
+.stage.m-ui-motion .s-check b{width:14px;height:14px;border:1.5px solid var(--line);border-radius:3px;animation:mTick .25s ease-out 3.7s both}
+.stage.m-ui-motion .s-words{animation:mRise .4s ease-out 4.2s both}
+@keyframes mType{to{max-width:100%}}
+@keyframes mBlink{50%{opacity:0}}
+@keyframes mCount{0%{content:"0"}25%{content:"1"}50%{content:"2"}75%{content:"3"}100%{content:"3"}}
+@keyframes mTick{to{background:var(--accent);border-color:var(--accent)}}
+/* Journey: a dashed route draws, three stops light in turn, the title rises at the last stop */
+.stage.m-journey .s-route{display:flex;align-items:center;gap:0;height:16px}
+.stage.m-journey .s-route i{width:12px;height:12px;border-radius:50%;border:1.5px solid var(--fg);flex:none;animation:mStop .3s ease-out both}
+.stage.m-journey .s-route i:nth-of-type(1){animation-delay:.6s} .stage.m-journey .s-route i:nth-of-type(2){animation-delay:1.6s} .stage.m-journey .s-route i:nth-of-type(3){animation-delay:2.6s}
+.stage.m-journey .s-route u{flex:1;height:0;border-top:1.5px dashed var(--fg);transform-origin:left;animation:mRule .9s linear both}
+.stage.m-journey .s-route u:nth-of-type(1){animation-delay:.7s} .stage.m-journey .s-route u:nth-of-type(2){animation-delay:1.7s}
+.stage.m-journey .s-title{animation:mRise .6s ease-out 2.9s both}
+.stage.m-journey .s-words{animation:mRise .6s ease-out 3.3s both}
+@keyframes mStop{from{background:transparent}to{background:var(--accent);border-color:var(--accent)}}
+/* existing keyframes the page already has */
+@keyframes mRise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes mRule{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+</style></head><body>
+<script>
+function stage(name, tall){
+  const s=document.createElement('div'); s.className='stage'+(tall?' tall':'');
+  s.innerHTML=`<div class="s-route"><i></i><u></u><i></i><u></u><i></i></div>
+  <div class="s-box">&#128269;<span class="s-type">How buyers search now</span><span class="s-caret"></span></div>
+  <div class="s-count"></div><div class="s-check"><b></b>One idea per screen</div>
+  <div class="s-title">How buyers search now</div><div class="s-rule"></div>
+  <div class="s-words">A short film on how buyers ask AI assistants for help.</div>
+  <div class="s-bars"><i style="height:45%"></i><i style="height:80%"></i><i style="height:60%"></i></div>`;
+  document.body.appendChild(s); void s.offsetWidth; s.classList.add('m-'+name);
+}
+stage('ui-motion'); stage('journey'); stage('ui-motion', true); stage('journey', true);
+</script>
+</body></html>

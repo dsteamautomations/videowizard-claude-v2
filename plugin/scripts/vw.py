@@ -4762,6 +4762,8 @@ def build_parser():
                           ('colours', 'the colours the operator prefers when the client card has none, or "no preference" (design/139 R3)'),
                           ('font', "the film's one font; with no value: the fonts that fit its motion style and hold its language, the first to recommend (design/139 R13, design/179)"),
                           ('motion-style', "the film's motion style, recommended from its category; with no value: the styles, the first to recommend (design/179)"),
+                          ('routes', "the ways that may fill the film's gaps, ticked by the operator after intake: one or more of still, graphic_sequence, drawn (motion graphics), video "
+                                     "(AI video); with no value: what is recorded (SK, 2 Dec 2026)"),
                           ('icons', "the film's one icon style, to change it after the server's card asked it: line, filled or illustrated, then the main colour, the accent and the "
                                     "background as #RRGGBB (the style alone keeps the colours)")):
         s = sub.add_parser(key, help=helptext); s.add_argument('value', nargs='*'); s.add_argument('--quote')

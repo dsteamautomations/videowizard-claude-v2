@@ -23,13 +23,17 @@ RETIRED_SHAPES = ('1:1', '4:5', 'square')   # SK, 2 Nov 2026 (design/138 A3): ke
 RATES = (24, 25, 30, 50, 60)                # design/139 Q2: whole rates; 23.976, 29.97 and 59.94 are offered as 24, 30 and 60
 FONTS = {'Noto Sans': 'NotoSans-Variable.ttf', 'Inter': 'Inter-Variable.ttf', 'Roboto': 'Roboto-Variable.ttf',
          'Montserrat': 'Montserrat-Variable.ttf', 'Lato': 'Lato-Regular.ttf'}   # design/139 Q4: files under server/fonts (renders have no network)
-LOCKS = {'category': 'visuals', 'shape': 'analysis', 'colours': None, 'font': None, 'motion': None, 'footage': None, 'icons': None}   # the stage whose first job fixes the choice (footage: fixed by the media record, in `record`)
+LOCKS = {'category': 'visuals', 'shape': 'analysis', 'colours': None, 'font': None, 'motion': None, 'footage': None, 'icons': None, 'routes': None}   # the stage whose first job fixes the choice (footage: fixed by the media record, in `record`)
 ICON_STYLES = {   # SK, 2 Dec 2026 (I1; decision 6: illustrated icons are vector drawings too, never painted): one icon style per film
     'line': 'line icons: outlines of one stroke weight in the main colour, round ends and joins, no fill',
     'filled': 'filled icons: solid flat shapes in the main colour, no outline',
     'illustrated': 'illustrated icons: vector drawings with flat shading (a lighter and a darker tone of the main colour), never a photo or a painted picture'}
 ICON_ROLES = ('main', 'accent', 'background')
-FOOTAGE = ('own', 'none')   # SK, 23 Nov 2026: camera footage of the film's own, or none (asked with the title)
+FOOTAGE = ('own', 'none')
+# SK, 2 Dec 2026 (allowed routes, answer 1): the ways that may fill the film's gaps, ticked after intake; footage is never one of them (it follows
+# the footage answer). A film without the answer uses all four, as every film did before the question. Labels name the tool (SK: "drawn" reads as a look).
+ROUTES = ('still', 'graphic_sequence', 'drawn', 'video')
+ROUTE_LABELS = {'still': 'Still (one picture)', 'graphic_sequence': 'Graphic sequence (AI pictures)', 'drawn': 'Motion graphics (HyperFrames)', 'video': 'AI video'}   # SK, 23 Nov 2026: camera footage of the film's own, or none (asked with the title)
 OLDER = {'category': library.DEFAULT_CATEGORY, 'frame': '16:9', 'fps': 25, 'font': 'Noto Sans'}
 
 
@@ -214,6 +218,17 @@ def footage(run):
     return core.footage_of(run)
 
 
+def routes(run):
+    """The ticked routes in ROUTES order; all four for a film without the answer."""
+    said = str(_value(run, 'routes').get('value') or '').split() if isinstance(run, dict) else []
+    return tuple(r for r in ROUTES if r in said) or ROUTES
+
+
+def routes_said(run):
+    names = [ROUTE_LABELS[r] for r in routes(run)]
+    return names[0] if len(names) == 1 else ', '.join(names[:-1]) + ' and ' + names[-1]
+
+
 def category(run):
     return OLDER['category'] if older(run) else _value(run, 'category').get('value')
 
@@ -322,6 +337,12 @@ def check(key, value, video=None, fps=None, scripts=None):
         if value not in FOOTAGE:
             raise Problem(422, 'FILM_CHOICE', 'Does this film have camera footage of its own? Record `own` (it has clips shot for it) or `none` (it has no clips: pictures and AI only).')
         return {'value': value}
+    if key == 'routes':
+        said = [w for w in value.replace(',', ' ').lower().split() if w]
+        if not said or any(w not in ROUTES for w in said):
+            raise Problem(422, 'FILM_CHOICE', 'Record the ways that may fill the gaps, one or more of: still (Still, one picture), graphic_sequence (Graphic sequence, AI pictures), '
+                                              'drawn (Motion graphics, HyperFrames), video (AI video). Footage is not one of them: it follows the footage answer.')
+        return {'value': ' '.join(r for r in ROUTES if r in said)}
     if key == 'shape':
         for v in (value, video):
             if v in RETIRED_SHAPES:
@@ -367,7 +388,7 @@ def locked_by(key):
     return LOCKS[key]
 
 
-def record(conn, user, run, key, value, quote, video=None, fps=None, scripts=None):
+def record(conn, user, run, key, value, quote, video=None, fps=None, scripts=None, accepted=False):
     """Record one choice with the operator's words; a choice is fixed once the stage that reads it has started (LOCKS)."""
     if run['status'] == 'closed':
         raise Problem(409, 'RUN_CLOSED', 'This run is closed.')
@@ -388,6 +409,11 @@ def record(conn, user, run, key, value, quote, video=None, fps=None, scripts=Non
         raise Problem(409, 'FILM_LOCKED', f'The {key} cannot change now: {why}.')
     if key == 'shape' and conn.execute("select 1 from vw2_stage_outputs where run_id=%s and stage='master' and not stale limit 1", (run['id'],)).fetchone():   # SK, 23 Nov 2026 (B3): a film with no analysis job was never fixed
         raise Problem(409, 'FILM_LOCKED', 'The shape cannot change now: the first cut is recorded in the shape recorded. Ask the builder if the film must change shape.')
+    if key == 'routes' and accepted:   # SK, 2 Dec 2026 (answer 7): free to change until the plan is accepted; after it pictures and takes are paid for
+        raise Problem(409, 'FILM_LOCKED', 'The ways that fill the gaps cannot change now: the plan is accepted and its pictures and takes are being made for the ways recorded. Ask the builder if the film must change.')
+    vertical_video = (key == 'routes' and doc['value'] == 'video' and frame(run, video=True) == '9:16') or (key == 'shape' and 'video' in [r for r in routes(run)] and len(routes(run)) == 1 and SHAPES.get(doc.get('video')) == '9:16')
+    if vertical_video:   # release 1, C5: AI video is not made in the vertical shape; a film of AI video alone could fill none of its gaps (SK, 2 Dec 2026: not opened for vertical)
+        raise Problem(409, 'FILM_CHOICE', 'AI video alone cannot make a vertical film: the video AI makes its takes in the horizontal shape only. Tick another way as well (for example Motion graphics), or make the film horizontal.')
     if key == 'footage' and conn.execute("select 1 from vw2_stage_outputs where run_id=%s and stage='media' and not stale limit 1", (run['id'],)).fetchone():
         raise Problem(409, 'FILM_LOCKED', 'The footage answer cannot change now: the media step is recorded with it. Ask the builder if the film must change.')
     doc = {**doc, **({'scripts': sorted(scripts)} if key == 'font' and scripts else {}), 'quote': quote, 'by': user.get('name') or user.get('id'), 'at': datetime.now(timezone.utc).isoformat()}

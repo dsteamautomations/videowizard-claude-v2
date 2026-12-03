@@ -45,8 +45,8 @@ def test_the_plan_step_shows_every_gap_with_its_shots_as_a_table():
     assert p['step'] == 'Plan' and p['open'] is True and [l['key'] for l in p['lines']] == ['G1', 'G2', 'G3'] and all(l['state'] == 'open' for l in p['lines'])
     g = p['lines'][0]
     assert g['line'] == 'l01' and g['title'] == 'Gap G1 · Title 1' and g['item'].startswith('gap:G1:')
-    assert g['cols'] == C.GAP_COLS and g['table'] == [['1', 'Shot G1-S1 (G1-S1)', 'a still picture', '4.0 s', 'It shows the wall', 'words']]
-    assert g['total'] == '1 shots, 4.0 s in all.' and g['mix'] == 'Made as: 1 × a still picture'
+    assert g['cols'] == C.GAP_COLS and g['table'] == [['1', 'Shot G1-S1 (G1-S1)', 'a still (one picture)', '4.0 s', 'It shows the wall', 'words']]
+    assert g['total'] == '1 shots, 4.0 s in all.' and g['mix'] == 'Made as: 1 × a still (one picture)'
     assert g['text'] == 'What you accepted in the treatment: the wall from the street' and 'text' not in p['lines'][1]
     assert [(b['choice'], b['needs_words']) for b in g['buttons']] == [('accept', False), ('change', True)]
     assert '3 gaps' in p['summary'] and '3 to answer' in p['summary'] and 'treatment' not in p['how'].split('.')[0]

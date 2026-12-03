@@ -20,10 +20,11 @@ from test_design221_p1_pure import NEW, edit_plan, edit_session, run_with, visua
 from test_visuals_stage_pure import USER, g, ref
 
 ROOT = Path(__file__).resolve().parents[2]
-STYLES = ['restrained', 'lively', 'bold', 'technical', 'editorial', 'playful', 'data-led', 'product']
-ENERGY = {'restrained': 3, 'editorial': 3, 'data-led': 3, 'technical': 3, 'lively': 4, 'product': 4, 'bold': 5, 'playful': 5}
+STYLES = ['restrained', 'lively', 'bold', 'technical', 'editorial', 'playful', 'data-led', 'product', 'ui-motion', 'journey']   # SK, 2 Dec 2026: the last two added
+ENERGY = {'restrained': 3, 'editorial': 3, 'data-led': 3, 'technical': 3, 'lively': 4, 'product': 4, 'bold': 5, 'playful': 5, 'ui-motion': 3, 'journey': 3}
 CAMERA = {'technical': ['Fixed', 'Step closer', 'Pull back', 'Pan along'], 'restrained': ['Fixed', 'Step closer', 'Slow push-in'], 'data-led': ['Fixed'],
-          'lively': ['Fixed', 'Step closer', 'Pull back', 'Pan along', 'Follow'], 'editorial': ['Fixed', 'Slow push-in'], 'bold': ['Fixed'], 'playful': ['Fixed'], 'product': ['Fixed']}
+          'lively': ['Fixed', 'Step closer', 'Pull back', 'Pan along', 'Follow'], 'editorial': ['Fixed', 'Slow push-in'], 'bold': ['Fixed'], 'playful': ['Fixed'], 'product': ['Fixed'],
+          'ui-motion': ['Fixed', 'Step closer'], 'journey': ['Fixed', 'Pan along']}
 GONE = ['Avoid stillness', 'pans and gentle zooms', 'camera bobs', 'camera orbits', 'whole frame drifts', 'letters easing', 'push-in of a few percent across the whole shot',
         'panning along the object', 'camera snaps']
 

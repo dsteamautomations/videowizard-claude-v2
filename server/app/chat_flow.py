@@ -33,8 +33,8 @@ log = logging.getLogger(__name__)
 NOTHING = 'Nothing is needed from you now.'
 NEEDED = 'Your answer is needed.'
 LETTERS = 'ABCDEFGH'
-ROUTE_WORDS = {'footage': 'footage', 'image': 'a still picture', 'still': 'a still picture', 'video': 'AI video', 'diagram': 'a diagram', 'animation': 'an animated graphic',
-               'drawn': 'a drawn graphic', 'graphic_sequence': 'an animated graphic'}
+ROUTE_WORDS = {'footage': 'footage', 'image': 'a still (one picture)', 'still': 'a still (one picture)', 'video': 'AI video', 'diagram': 'a diagram', 'animation': 'a graphic sequence (AI pictures)',
+               'drawn': 'motion graphics (HyperFrames)', 'graphic_sequence': 'a graphic sequence (AI pictures)'}   # SK, 2 Dec 2026: each way says the tool that makes it ("drawn" read as a look)
 MAKING = {'guide': 'its guide is being drawn', 'guide-still': 'its still is being made', 'video': 'its take is being made', 'drawn': 'its drawing is being rendered',
           'motion': 'a helper is checking its drawing'}
 LOOK_ONLY = 'do not study them yourself unless the operator asks you to'

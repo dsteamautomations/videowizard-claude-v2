@@ -1231,7 +1231,7 @@ def post_library_unmark(run_id: UUID, body: LibraryOne, user=User, conn=DB):
 
 
 class FilmChoice(Write):   # design/137, design/139: one choice with the operator's words
-    key: Literal['category', 'shape', 'colours', 'font', 'motion', 'footage', 'icons']   # design/179: the motion style; defect 70 (27 Nov 2026): 'footage', the intake's answer, which the tool has sent since 0.109.0 and `film.record` takes: it was refused here (422), so no new film could record its intake
+    key: Literal['category', 'shape', 'colours', 'font', 'motion', 'footage', 'icons', 'routes']   # design/179: the motion style; defect 70 (27 Nov 2026): 'footage', the intake's answer, which the tool has sent since 0.109.0 and `film.record` takes: it was refused here (422), so no new film could record its intake
     value: str = Field(min_length=1, max_length=300)
     quote: str = Field(min_length=1, max_length=2000)
     video: str | None = None
@@ -1291,8 +1291,17 @@ def post_film(run_id: UUID, body: FilmChoice, user=User, conn=DB):
             conn, storage(), user, run, core.current_outputs(conn, run['id']), body.value, body.quote, body.anyway))))
         return Response(resp, status_code=status)
     scripts = (_film_scripts(core.current_outputs(conn, run['id'])) | {'latin'}) if body.key == 'font' else None   # design/179 S6, S8: a font must hold the film's language
-    status, resp = core.with_receipt(conn, user, body_dict(body), lambda: (200, _film_said(run, body.key, film.record(conn, user, run, body.key, body.value, body.quote, body.video, body.fps, scripts))))
+    accepted = body.key == 'routes' and _plan_accepted(conn, run)   # SK, 2 Dec 2026 (allowed routes, answer 7)
+    status, resp = core.with_receipt(conn, user, body_dict(body), lambda: (200, _film_said(run, body.key, film.record(conn, user, run, body.key, body.value, body.quote, body.video, body.fps, scripts, accepted=accepted))))
     return Response(resp, status_code=status)
+
+
+def _plan_accepted(conn, run):
+    """True once a gap's plan is accepted (pictures and takes are then made for the routes recorded); False before the visuals session exists."""
+    try:
+        return bool(visuals_stage.session_of(storage(), run, core.current_outputs(conn, run['id'])).get('accepted'))
+    except Problem:
+        return False
 
 
 def _film_said(run, key, recorded):

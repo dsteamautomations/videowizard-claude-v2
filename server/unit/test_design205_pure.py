@@ -115,9 +115,9 @@ def test_the_page_asks_the_motion_style_first_with_every_style_and_the_reason():
     p = PF.page(Conn(run), store, USER, run, [])
     m = p['lines'][0]
     assert [l['key'] for l in p['lines']] == ['motion', 'direction'] and m['line'] == 'l00' and m['state'] == 'open' and p['lines'][1]['line'] == 'l01'
-    assert [b['choice'] for b in m['buttons']] == film.recommend_styles('documentary-explainer') and len(m['buttons']) == len(film.styles()) == 8
+    assert [b['choice'] for b in m['buttons']] == film.recommend_styles('documentary-explainer') and len(m['buttons']) == len(film.styles()) == 10   # SK, 2 Dec 2026: UI motion and Journey added
     assert m['buttons'][0]['label'] == 'Restrained' and 'Recommended: Restrained' in m['text'] and 'documentary' in m['text']
-    assert len(m['rows']) == 8 and m['rows'][0][0] == 'Restrained (recommended)' and 'For documentaries' in m['rows'][0][1]
+    assert len(m['rows']) == 10 and m['rows'][0][0] == 'Restrained (recommended)' and 'For documentaries' in m['rows'][0][1]
     assert [s['name'] for s in m['styles']] == [b['choice'] for b in m['buttons']]
     assert m['sample'] == {'title': 'Filler slab roofs', 'words': PARTS['idea'], 'frame': '16:9'}
 

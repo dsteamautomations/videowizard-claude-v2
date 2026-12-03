@@ -354,7 +354,19 @@ def _stage(stages, name, footage='own'):
 
 def procedure_for(run, name):
     """The stage as this run reads it: every reader of instruction text for a run (the procedure route, the first-cut package, the visuals package) goes through here."""
-    return _stage(stage_table(run['procedure_version']), name, footage_of(run))
+    st = _stage(stage_table(run['procedure_version']), name, footage_of(run))
+    line = routes_line(run)   # SK, 2 Dec 2026 (allowed routes): one generated line, not marks on every line
+    return {**st, 'prompt': line + '\n\n' + st['prompt']} if line and isinstance(st.get('prompt'), str) else st
+
+
+def routes_line(run):
+    """The one line a film whose operator ticked fewer than all four ways reads first at every step; '' otherwise (as every film before)."""
+    from . import film
+    ticked = film.routes(run)
+    if ticked == film.ROUTES:
+        return ''
+    return (f"This film uses only: {film.routes_said(run)} (route codes: {', '.join(ticked)}), as the operator ticked after intake"
+            + (', with its camera footage where it has some' if footage_of(run) == 'own' else '') + '. Plan nothing else; advice below that names another way does not apply to this film.')
 
 
 def declared_units(outputs, stage_name):

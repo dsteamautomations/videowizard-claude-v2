@@ -221,6 +221,8 @@ if __name__ == '__main__':
         prompt = icons(prompt, parts)
         from leeway_wording import apply as leeway   # 2 Dec 2026: proposals the operator may change; a camera move on AI video with the operator's words
         prompt = leeway(prompt, parts)
+        from look_picture_wording import apply as look_picture   # allowed routes, 2 Dec 2026: a look picture at the Direction
+        prompt = look_picture(prompt, parts)
         from shortshots_wording import check as shortshots   # short shots and list items (VW-25 issues 3b and 2), 25 Nov 2026: the options and the master, not the visuals; v3.json holds its sentences
         shortshots(d)
         from d132_wording_v3 import apply_steps as d132   # design/132: the editor's package before the assembly

@@ -1,0 +1,58 @@
+<title>Allowed Routes Decisions</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one narrow column of decision cards, a sticky answer summary at the end */
+:root{--bg:#f5f6f4;--surface:#fff;--fg:#1d2420;--muted:#5d6862;--line:#d8ddd9;--accent:#1f6b52;--pick:#e3f1eb;
+--sans:"IBM Plex Sans",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121715;--surface:#1a201d;--fg:#e4ebe7;--muted:#9aa8a1;--line:#2c3631;--accent:#5fc49c;--pick:#1d3a2f;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#121715;--surface:#1a201d;--fg:#e4ebe7;--muted:#9aa8a1;--line:#2c3631;--accent:#5fc49c;--pick:#1d3a2f;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:15px/1.55 var(--sans)}
+main{max-width:760px;margin:0 auto;padding-block:32px 64px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:20px}
+h1{font-size:1.6rem;margin:0;text-wrap:balance}
+.lede{color:var(--muted);margin:0;max-width:65ch}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:18px 20px;display:grid;gap:10px}
+.card h2{font-size:1.05rem;margin:0;display:flex;gap:10px;align-items:baseline;text-wrap:balance}
+.num{font-family:var(--mono);color:var(--accent);font-size:.9rem}
+.why{margin:0;color:var(--muted);font-size:.92rem}
+.why code,.lede code{font-family:var(--mono);font-size:.85em}
+.opts{display:grid;gap:8px}
+label{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:6px;padding:9px 12px;cursor:pointer}
+label:has(input:checked){background:var(--pick);border-color:var(--accent)}
+input{margin-top:4px;accent-color:var(--accent)}
+.rec{font-family:var(--mono);font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);margin-left:6px}
+textarea{width:100%;box-sizing:border-box;font:inherit;border:1px solid var(--line);border-radius:6px;padding:8px;background:var(--bg);color:var(--fg);min-height:2.4em}
+.out{display:grid;gap:10px}
+pre{font-family:var(--mono);font-size:.85rem;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px;white-space:pre-wrap;margin:0}
+button{font:600 .95rem var(--sans);background:var(--accent);color:var(--bg);border:0;border-radius:6px;padding:10px 16px;cursor:pointer;justify-self:start}
+button:focus-visible,label:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+</style>
+<main>
+<h1>Allowed routes: seven decisions</h1>
+<p class="lede">The operator picks which ways may fill the gaps (still, graphic sequence, drawn, AI video) right after intake. These seven points decide how the rest of the film behaves with a narrower choice. Recommended answers are pre-selected; change any, add a note, then copy the answers back into the chat. Source: <code>design/_work/allowed-routes-impact-2-dec.md</code>.</p>
+<div id="list"></div>
+<section class="out">
+<h2 style="margin:0;font-size:1.05rem">Your answers</h2>
+<pre id="sum"></pre>
+<button id="copy" type="button">Copy answers</button>
+</section>
+</main>
+<script>
+const D=[
+{q:"Where is the routes question asked?",why:"Intake's question already uses the tool's four-choice limit, so it cannot be a fifth part.",o:["A second question right after intake, before media","Inside the treatment, per film","Only at visuals, before the plan"],r:0},
+{q:"Drawn shots with numbers: drop the drawing-spec gate?",why:"Today any drawn shot whose narration has a digit needs an approved drawing spec of sourced sizes (visual_contract.py:253). A UI explainer (“16 words”, “40-person”) has no measurements and would be blocked.",o:["Spec only when the shot draws a physical thing with sizes; on-screen text and counters need none","Keep the gate; the planner writes an ‘illustrative’ spec","Drop the gate for drawn shots entirely"],r:0},
+{q:"Film without drawn: numbers and labels on AI graphics?",why:"Today a diagram or animation with a number or text is refused and must be drawn (visual_contract.py:925-933). With drawn not allowed, no labelled graphic can exist.",o:["Allow them, with a warning that the text may come out wrong","Refuse a routes set without drawn when the script carries figures","Allow, and add the text as an overlay in assembly instead"],r:0},
+{q:"Does “stills” include AI diagrams?",why:"In code a diagram counts as route still (visual_contract.py:652).",o:["Yes: stills = photos, AI pictures and AI diagrams","No: stills = photos and AI pictures only; diagrams need graphic sequence or drawn"],r:0},
+{q:"Footage frames when still is not allowed?",why:"A frame of the camera footage enters the plan as a still (visuals_stage.py:387-398).",o:["Always allowed when footage exists; they are the operator’s own footage","Follow the set: no still, no footage frames"],r:0},
+{q:"Image model and motion style: ask only when needed?",why:"vw start --images is always required and the motion style is always asked before the treatment, even when no route uses them.",o:["Ask each only when an allowed route needs it","Keep asking both for every film"],r:0},
+{q:"Can the operator change the set later?",why:"A change after pictures are made would strand paid work.",o:["Yes, until the plan is approved; a change re-opens the treatment","Only before the treatment","Never after intake"],r:0}
+];
+const list=document.getElementById('list'),sum=document.getElementById('sum');
+list.style.cssText='display:grid;gap:20px';
+D.forEach((d,i)=>{const c=document.createElement('section');c.className='card';
+c.innerHTML=`<h2><span class="num">${i+1}</span>${d.q}</h2><p class="why">${d.why}</p><div class="opts">${d.o.map((o,j)=>`<label><input type="radio" name="d${i}" id="d${i}o${j}" value="${j}" ${j===d.r?'checked':''}><span>${o}${j===d.r?'<span class="rec">recommended</span>':''}</span></label>`).join('')}</div><textarea id="n${i}" placeholder="Note (optional)" aria-label="Note for decision ${i+1}"></textarea>`;
+list.appendChild(c)});
+function upd(){sum.textContent='Allowed routes decisions\n'+D.map((d,i)=>{const v=+document.querySelector(`input[name=d${i}]:checked`).value,n=document.getElementById('n'+i).value.trim();return `${i+1}. ${d.q}\n   → ${d.o[v]}${v===d.r?' (recommended)':''}${n?'\n   Note: '+n:''}`}).join('\n')}
+list.addEventListener('input',upd);upd();
+document.getElementById('copy').onclick=async e=>{try{await navigator.clipboard.writeText(sum.textContent);e.target.textContent='Copied'}catch{const r=document.createRange();r.selectNodeContents(sum);getSelection().removeAllRanges();getSelection().addRange(r);e.target.textContent='Selected: press Ctrl+C'}setTimeout(()=>e.target.textContent='Copy answers',2000)};
+</script>

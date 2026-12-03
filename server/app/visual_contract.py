@@ -233,6 +233,13 @@ class MotionScene(Model):   # design/130: the shot's HyperFrames project, upload
 
 HEX = re.compile(r'^#[0-9A-Fa-f]{6}$')
 FIGURE = re.compile(r'\d')
+SIZE = re.compile(r'\d(?:[\d,.]*\d)?\s*(?:°|(?:mm|cm|km|m|kg|g|t|ft|feet|foot|inch(?:es)?|metres?|meters?|millimetres?|centimetres?|kilometres?|kilograms?|grams?|tonnes?|degrees?)\b)', re.I)
+
+
+def sizes_without_spec(shot):
+    """SK, 2 Dec 2026 (allowed routes, answer 2): a motion graphics shot whose claims give a size (a number with a unit of measure) and that has
+    no drawing spec: a warning the operator answers, not a refusal."""
+    return shot.visual_type == 'drawn' and shot.drawing_spec is None and any(SIZE.search(c) for c in shot.claims)
 
 
 def _dim_key(d):
@@ -260,8 +267,8 @@ def svg_needs(shot, seconds, new_film=False):
     """design/117 P2: a drawn shot names its uploaded scene and keys every action inside the shot; the spec is required when the shot carries figures
     (a claim with a number), and its sizes are checked against the scene's text at render, when the file is read."""
     label = f'shot {shot.id}'
-    figures = any(FIGURE.search(c) for c in shot.claims)
-    need(shot.drawing_spec is not None or not figures, f'{label}: {shot.id} is drawn: it carries figures, so it needs a drawing_spec (the sourced sizes) approved on the References step.')
+    # SK, 2 Dec 2026 (allowed routes, answer 2): a number alone (a counter, a price, a date) no longer needs a spec; a size does, as the warning
+    # spec_for_sizes raised by the plan (sizes_without_spec). Retired: any digit in the claims refused the shot without a drawing_spec.
     if shot.scene_svg is None:   # design/124 C2: named at plan time; the scene comes after the picture search, and `draw` refuses without it
         return
     words = ' '.join(_tokens(shot.narration))
@@ -668,6 +675,8 @@ GRAPHIC_TYPES = ('diagram', 'animation')   # design/65: a diagram is a still, an
 STILL_TYPES = ('image', 'diagram')         # filled by one approved picture (`vw visuals still`)
 MIN_STATE_S = 3                            # a state is read, not glanced
 MIN_GRAPHIC_S = 3                          # a graphic shorter than this is warned
+MIN_MOTION_S = 2                           # SK, 2 Dec 2026: a motion graphics beat (text arrives on its word)
+ALL_ROUTES = ('still', 'graphic_sequence', 'drawn', 'video')   # film.ROUTES (kept here: the contract imports nothing from the film record)
 STILL_MOVING_MAX_S = 4                     # design/89 B1 (SK, 23 Oct): a still that moves, at most 4 s
 STILL_FROZEN_MAX_S = 3                     # a still marked motion none, at most 3 s
 ROUTE_REASON = re.compile(r'\b(because|since|so that|needs? (?:the )?(?:motion|movement|moving))\b', re.I)   # design/112 K1: the purpose says why a short shot is not a moving still
@@ -836,7 +845,7 @@ def validate_plan(*args, **kwargs):
         _COLLECT.reset(token)
 
 
-def _validate_plan(document, source_gaps, fps=None, film_frames=None, frozen_limit=FROZEN_SHARE, footage=True, drawn_in_run=True, labels_drawn=False, new_film=False):   # design/130: labels_drawn on a motion film
+def _validate_plan(document, source_gaps, fps=None, film_frames=None, frozen_limit=FROZEN_SHARE, footage=True, drawn_in_run=True, labels_drawn=False, new_film=False, routes=None):   # design/130: labels_drawn on a motion film
     """footage: the film has footage (design/124-b item 13: without it, no warning advises a frame from the footage)."""
     flagged = [str(e.get('id') or '?') for e in (document.get('elements') or []) if isinstance(e, dict) and e.get('repeating')]   # design/149 B3 (design/35: the retired way, refused by name)
     if flagged:
@@ -881,6 +890,7 @@ def _validate_plan(document, source_gaps, fps=None, film_frames=None, frozen_lim
     frozen, starts, returns = 0.0, {}, []   # design/89 B4, H7
     said = []   # design/91 N11: the counted shots, for the repeated messages
     graphic_seen = False   # design/89 C2
+    ticked = set(routes or ALL_ROUTES)   # SK, 2 Dec 2026 (allowed routes): the ways the operator ticked; all four for a film without the answer
     last_outfit = {}   # design/111 F16: the colours each person wore last, in film order
     place_marks = {}   # design/111 F18: the landmarks of the scenes that show each place
     scene_of = {}   # design/207 (SK, 16 Nov 2026): the scene of each counted shot, for the notes that compare two shots
@@ -951,7 +961,8 @@ def _validate_plan(document, source_gaps, fps=None, film_frames=None, frozen_lim
                                                  'give each claim its state, so the build shows all of them'})
                             if shot.visual_type == 'animation':   # design/65: a graphic sequence of states
                                 if len(shot.states) == 1:
-                                    need(False, f'shot {shot.id}: one state is a diagram still: plan it as a diagram, or add a state.')
+                                    need(False, f'shot {shot.id}: one state is a diagram still: plan it as a diagram, or add a state.' if 'still' in ticked else
+                                         f'shot {shot.id}: a graphic sequence has two to four states: add a state (this film does not use stills).')
                                 need(2 <= len(shot.states) <= 4, f'shot {shot.id}: an animation shot is a graphic sequence of two to four states (`states`).')
                                 for n, st in enumerate(shot.states, 1):
                                     need(st.hold_s >= MIN_STATE_S, f'state {n} of shot {shot.id} holds {st.hold_s:.1f} s; a state holds at least {MIN_STATE_S} s.')
@@ -961,16 +972,20 @@ def _validate_plan(document, source_gaps, fps=None, film_frames=None, frozen_lim
                             else:
                                 need(not shot.states, f'states belong to an animation shot (shot {shot.id} is a {shot.visual_type}).')
                             if shot.visual_type in GRAPHIC_TYPES and scenes is counted and (any(d.status != 'unknown' and d.value is not None for d in (shot.drawing_spec.dimensions if shot.drawing_spec else []))
-                                                                                            or any(re.search(r'\d', c) for c in shot.claims)):   # design/113 E6: a warning until SK approves the sample (answer 6)
+                                                                                            or any(re.search(r'\d', c) for c in shot.claims)) and 'drawn' in ticked:   # design/113 E6: a warning until SK approves the sample (answer 6); SK, 2 Dec 2026: only where motion graphics is ticked
                                 need(False, f'shot {shot.id} is a {shot.visual_type} with exact sizes or numbers: the drawn route is the default for technical diagrams, charts, maps and timelines '
                                             + ('(visual_type drawn, a HyperFrames project named by scene_motion, rendered free and reviewed on the Takes step)' if labels_drawn else
                                                '(visual_type drawn, an uploaded SVG scene named by scene_svg, rendered free and reviewed on the Takes step)')
                                             + '; an AI-painted graphic is for a look, never for a figure.')
-                            if labels_drawn and shot.visual_type in GRAPHIC_TYPES and shot.carries_text and scenes is counted:   # SK, 1 Nov 2026 (design/130 §12): the blind test picked HyperFrames for every labelled diagram
+                            if 'drawn' not in ticked and shot.visual_type in GRAPHIC_TYPES and scenes is counted and (shot.carries_text or any(re.search(r'\d', c) for c in shot.claims)):   # SK, 2 Dec 2026 (allowed routes, answer 3)
+                                warnings.append({'shot_id': shot.id, 'kind': 'ai_text_check', 'message': f'shot {shot.id} is an AI-made graphic with words or numbers on it, on a film without motion graphics: '
+                                                 'every word and number is checked by eye on review'})
+                            if labels_drawn and 'drawn' in ticked and shot.visual_type in GRAPHIC_TYPES and shot.carries_text and scenes is counted:   # SK, 1 Nov 2026 (design/130 §12): the blind test picked HyperFrames for every labelled diagram
                                 need(False, f'shot {shot.id} is a {shot.visual_type} that carries text: on this film a labelled diagram, chart, map or timeline is drawn with HyperFrames '
                                             '(visual_type drawn, a project named by scene_motion with its labels word for word); an AI-painted graphic is for a picture without words.')
-                            if seconds is not None and shot.visual_type in GRAPHIC_TYPES + ('drawn',) and seconds < MIN_GRAPHIC_S:
-                                warnings.append({'shot_id': shot.id, 'kind': 'graphic_short', 'message': f'shot {shot.id} is a graphic of {seconds:.1f} s: at least {MIN_GRAPHIC_S} s to read it'})
+                            least = MIN_MOTION_S if shot.visual_type == 'drawn' else MIN_GRAPHIC_S   # SK, 2 Dec 2026 (open question 4): motion graphics text arrives on its word and reads faster
+                            if seconds is not None and shot.visual_type in GRAPHIC_TYPES + ('drawn',) and seconds < least:
+                                warnings.append({'shot_id': shot.id, 'kind': 'graphic_short', 'message': f'shot {shot.id} is a graphic of {seconds:.1f} s: at least {least:g} s to read it'})
                             if shot.visual_type == 'video':   # correction 1: a camera move on an AI-video shot is never made
                                 move_said = video_move_problem(shot.id, shot.camera_move, shot.camera_move_quote,
                                                           people=still_push.shows_people([e.model_dump() for e in plan.elements], shot.model_dump()) if shot.camera_move.strip() else False)
@@ -1048,6 +1063,9 @@ def _validate_plan(document, source_gaps, fps=None, film_frames=None, frozen_lim
                             if shot.visual_type == 'drawn':   # design/117 P2 (after the spec's own checks, so a spec fault is named first)
                                 _recalled_on_screen_needs(shot)   # design/149 B10: a figure confirmed on the operator's word alone shapes the drawing, never a label
                                 svg_needs(shot, seconds, new_film)
+                                if sizes_without_spec(shot) and not any(w.get('shot_id') == shot.id and w.get('kind') == 'spec_missing' for w in warnings):   # one warning about the spec, not two
+                                    warnings.append({'shot_id': shot.id, 'kind': 'spec_for_sizes', 'message': f'shot {shot.id} gives a size ({"; ".join(c for c in shot.claims if SIZE.search(c))}) and has no drawing_spec: '
+                                                     'give the sourced sizes as a drawing_spec, or answer that the size is only text on the screen'})
                                 motion_needs(shot, seconds)   # design/130
                             for n, st in enumerate(shot.states, 1):
                                 if st.hold_s > STATE_MAX_S + 0.04:
@@ -1304,7 +1322,7 @@ def _validate_plan(document, source_gaps, fps=None, film_frames=None, frozen_lim
         own = [p for p in placed if p[0] == gap.gap_id]
         if len(own) > 1 and all(p[2] in GRAPHIC_TYPES for p in own):
             warnings.append({'gap_id': gap.gap_id, 'kind': 'all_graphics', 'message': f"gap {gap.gap_id} is {len(own)} shots, all graphics: mix in {'a frame from the footage or ' if footage else ''}a scene unless each one earns its place"})   # design/124-b item 13
-    if graphic_seen and plan.foundation.graphic_style is None:   # design/89 C2
+    if graphic_seen and plan.foundation.graphic_style is None and ticked & {'still', 'graphic_sequence'}:   # design/89 C2; SK, 2 Dec 2026 (open question 5): no style sheet picture without an AI graphic route
         warnings.append({'kind': 'style_missing', 'message': 'the plan has graphics: give foundation.graphic_style (palette from the client card, line weight, labels, background, how the frame '
                                                            'is filled); the operator approves it once as a style sheet picture and every graphic\'s first picture is made from it'})   # design/124 A4 item 24
     if film_frames and fps and frozen / (film_frames / float(fps)) > frozen_limit:   # design/89 B4
@@ -1361,6 +1379,8 @@ def _validate_plan(document, source_gaps, fps=None, film_frames=None, frozen_lim
                 for sub, original_sub in zip(shot.get('subjects') or [], original_shot.get('subjects') or []):
                     for b, original_b in zip(sub.get('beats') or [], original_sub.get('beats') or []):
                         if 'min_s' not in original_b: b.pop('min_s', None)
+    if not ticked & {'video', 'still'} and not footage:   # SK, 2 Dec 2026 (open question 4): no camera picture can break a run of graphics on this film
+        warnings[:] = [w for w in warnings if w.get('kind') != 'graphics_run']
     return result, warnings
 
 
@@ -1546,6 +1566,11 @@ WARNING_PLAIN = {
     'life_missing': 'This busy scene shows one person and nothing else going on around them.',
     'build_short': 'This graphic has more points to show than steps to show them in.',
     'graphic_short': 'This graphic is on screen too briefly to be read.',
+    'ai_text_check': ('This graphic is made by the picture AI and has words or numbers on it. Picture AI sometimes spells words wrongly or changes a number. '
+                      'When you review it, read every word and number on it. Motion graphics would make the text exactly right, but this film does not use them.'),   # SK, 2 Dec 2026 (allowed routes, answer 3)
+    'spec_for_sizes': ('This moving graphic gives a real size, such as a length, a weight or an angle, but it has no drawing spec. A drawing spec is the list of '
+                       'real measurements, with where each one comes from, that keeps the drawing true to size. If the drawing shows a real object at its '
+                       'real size, add the drawing spec. If the number is only words on the screen, say so and carry on.'),   # SK, 2 Dec 2026 (allowed routes, answer 2)
     'still_long': 'This still picture stays on screen longer than a still should.',
     'stills_many': 'Still pictures take up a large part of the film.',   # design/202
     'supplied_repeat': 'The same picture of yours is shown twice, next to each other or framed the same way.',   # SK, 23 Nov 2026 (release 3, F18)

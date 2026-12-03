@@ -14,7 +14,7 @@ from test_design130_p1_pure import MRUN, motion_store
 SERVER = Path(film.__file__).resolve().parents[1]
 PLUGIN = SERVER.parent / 'plugin'
 TAMIL, HINDI = 'கிட்டத்தட்ட 25% குறைவான செங்கற்கள்', 'लगभग 25% कम ईंटें'
-STYLES = ['restrained', 'lively', 'bold', 'technical', 'editorial', 'playful', 'data-led', 'product']
+STYLES = ['restrained', 'lively', 'bold', 'technical', 'editorial', 'playful', 'data-led', 'product', 'ui-motion', 'journey']   # SK, 2 Dec 2026: the last two added
 
 
 def run_with(**choices):

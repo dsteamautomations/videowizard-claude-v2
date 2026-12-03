@@ -23,6 +23,7 @@ from psycopg.types.json import Jsonb
 
 from . import apify, core, film, generations, image_check, jobs, keys, library, reserved, runlog, still_push, video_generators
 from . import footage as FM   # design/88
+from . import film as film_record   # where a local `film` (the film's frames) shadows the module
 from .config import settings
 from .errors import Problem, UNEXPECTED
 from .planning.digest import digest
@@ -585,7 +586,7 @@ def carried_warnings(session, run, plan, outputs):
                     'message': 'These people read alike in their descriptions (age, build, hair, face): ' + '; '.join(f'{a} and {b}' for a, b in alike) + '. The reference round refuses people who cannot be told apart. '
                                "Write each person's age, build, hair and face in their `description`, so that every pair differs in at least one."})
     length, limit = film_seconds(session, outputs), float(settings().VISUALS_STILL_SHARE)
-    if length and first and pictures / length > limit + 1e-9:   # the treatment's own warning and sentence, worked out again from the plan
+    if length and first and pictures / length > limit + 1e-9 and set(film.routes(run)) - {'still'}:   # the treatment's own warning and sentence, worked out again from the plan
         out.append({'kind': 'stills_many', 'gap_id': first,
                     'message': f"Still pictures are {math.ceil(pictures / length * 1000 - 1e-6) / 10:g} % of the film: above {limit * 100:g} %. Make some of them moving shots."})
     return answer_warnings(plan, out + cue_warnings(session, plan))   # phase 3 parts E and F
@@ -609,9 +610,38 @@ def no_real_clip(session):
     return 'footage_measured' in (session or {}) and not (session['footage_measured'] or {}).get('per_clip') and not session.get('first_cut_events')
 
 
-def no_clip_routes(session, gap_id, routes_):
+def no_clip_routes(session, gap_id, routes_, run=None):
     """V3: the treatment's refusal of the route "footage" on a film with no clip; '' when it may stand."""
-    return NO_CLIP_ROUTE.format(gap=gap_id) if no_real_clip(session) and 'footage' in (routes_ or []) else ''
+    return no_clip_route_said(run, gap_id) if no_real_clip(session) and 'footage' in (routes_ or []) else ''
+
+
+def no_clip_route_said(run, gap_id):
+    """NO_CLIP_ROUTE naming only the ways the operator ticked (SK, 2 Dec 2026, allowed routes)."""
+    return NO_CLIP_ROUTE.format(gap=gap_id).replace('Use video, still, graphic_sequence or drawn.', 'Use ' + ' or '.join(film.routes(run)) + '.')
+
+
+UNTICKED = '{where}: {ways} {verb} not one of the ways this film uses. The operator ticked: {ticked}. Use {codes}.'
+
+
+def _unticked(run, where, ways):
+    out = [w for w in ways if w != 'footage' and w not in film.routes(run)]
+    return UNTICKED.format(where=where, ways=' and '.join(film.ROUTE_LABELS[w] for w in out), verb='are' if len(out) > 1 else 'is',
+                           ticked=film.routes_said(run), codes=' or '.join(film.routes(run))) if out else ''
+
+
+def camera_ways(run, session):
+    """True when this film can show a camera picture between graphics: its footage, a still or AI video ticked (SK, 2 Dec 2026)."""
+    return bool(set(film.routes(run)) & {'still', 'video'}) or not no_real_clip(session)
+
+
+def unticked_routes(run, gap_id, routes_):
+    """SK, 2 Dec 2026 (allowed routes, answer 1): the treatment's refusal of a route the operator did not tick; '' when every route is ticked."""
+    return _unticked(run, f'gap {gap_id}', [r for r in routes_ or [] if r in TREATMENT_ROUTES])
+
+
+def unticked_plan(run, plan):
+    """The plan's shots on a route the operator did not tick, each refused in one sentence (as vertical_video)."""
+    return [m for gap in plan['gaps'] for sc in all_scenes(gap) for sh in sc['shots'] if (m := _unticked(run, sh['id'], [route_of(sh)]))]
 
 
 def no_clip_plan(session, plan):
@@ -649,7 +679,7 @@ def supplied_plan(run, plan, pictures):
     """SK, 23 Nov 2026 (no footage, release 3, F15): on a film with no camera footage every picture the operator gave (`pictures`, the tool's list
     of the run folder's in/) has its place in the plan (`supplied` on a still shot) or its reason in `images_not_used`, and a shot names only a
     picture that is there. The refusals, one sentence each; [] for a film with footage, and where no list was sent."""
-    if pictures is None or core.footage_of(run) != 'none':
+    if pictures is None or core.footage_of(run) != 'none' or 'still' not in film.routes(run):   # SK, 2 Dec 2026: on a film without stills a picture of theirs has no shot to fill
         return []
     have = {str(p).lower() for p in pictures}
     placed = {str(sh['supplied']).lower(): sh for gap in plan['gaps'] for scene in all_scenes(gap) for sh in scene['shots'] if sh.get('supplied')}
@@ -676,10 +706,10 @@ def check(store, run, outputs, document, pictures=None):
     try:
         document = _with_direction(session, document)   # design/207: placed by the server, as the proposal places it
         plan, warnings = validate_plan(document, session['source']['gaps'], _fps(session), film_frames(outputs), session.get('frozen_limit') or FROZEN_SHARE, bool(media_clips(outputs)), drawn_in_run(run),
-                                       drawn_route(run) == 'motion', not film.older(run))   # design/89 B4; design/124-b item 13; design/130 §12; design/139 R3
+                                       drawn_route(run) == 'motion', not film.older(run), routes=film.routes(run))   # design/89 B4; design/124-b item 13; design/130 §12; design/139 R3
     except (ValueError, KeyError, TypeError) as exc:
         return {'status': 'rejected', 'error': str(exc), 'errors': list(getattr(exc, 'errors', None) or [str(exc)])}   # design/148 A1: every item's first failure, as a list too
-    upright = vertical_video(run, plan) + no_clip_plan(session, plan) + supplied_plan(run, plan, pictures)   # release 1, C5: an AI video shot on a vertical film is refused here, at the plan, in one plain sentence; 23 Nov 2026: a footage shot on a film with no clip
+    upright = vertical_video(run, plan) + unticked_plan(run, plan) + no_clip_plan(session, plan) + supplied_plan(run, plan, pictures)   # release 1, C5: an AI video shot on a vertical film is refused here, at the plan, in one plain sentence; 23 Nov 2026: a footage shot on a film with no clip
     if upright:
         return {'status': 'rejected', 'error': '\n'.join(upright), 'errors': upright}
     departed = _ways_departed(session, plan) if session.get('treatment') else []   # design/207: what only the proposal refused before, so a clean check means the proposal is taken
@@ -707,7 +737,7 @@ def propose(conn, store, user, run, outputs, document, answers='', pictures=None
     session = session_of(store, run, outputs)
     ensure_timing(store, run, session)   # saved with the proposal
     plan, warnings = guarded(lambda: validate_plan(_with_direction(session, document), session['source']['gaps'], _fps(session), film_frames(outputs), session.get('frozen_limit') or FROZEN_SHARE, bool(media_clips(outputs)), drawn_in_run(run),
-                                                   drawn_route(run) == 'motion', not film.older(run)))   # design/130 §12; design/139 R3; design/207: the Direction is placed by the server (the older refusal "starts from the treatment's Direction, word for word" is retired)
+                                                   drawn_route(run) == 'motion', not film.older(run), routes=film.routes(run)))   # design/130 §12; design/139 R3; design/207: the Direction is placed by the server (the older refusal "starts from the treatment's Direction, word for word" is retired)
     need(not vertical_video(run, plan), '\n'.join(vertical_video(run, plan)))   # release 1, C5: as the check refuses it
     need(not supplied_plan(run, plan, pictures), '\n'.join(supplied_plan(run, plan, pictures)))   # release 3 (F15)
     need(not no_clip_plan(session, plan), '\n'.join(no_clip_plan(session, plan)))   # SK, 23 Nov 2026 (V3, V9): as the check refuses it
@@ -1646,7 +1676,8 @@ def treatment(store, user, run, outputs, document, quote, accept=(), send_back=(
                 need(len(routes_) == 1, f"gap {e['gap_id']}: shot {sh.get('id')} uses the route {r!r}, which the entry does not name; name it in routes or change the shot.")
                 routes_.append(r)
         e['routes'] = routes_
-        need(not no_clip_routes(session, e['gap_id'], routes_), no_clip_routes(session, e['gap_id'], routes_))   # SK, 23 Nov 2026 (V3)
+        need(not no_clip_routes(session, e['gap_id'], routes_, run), no_clip_routes(session, e['gap_id'], routes_, run))   # SK, 23 Nov 2026 (V3)
+        need(not unticked_routes(run, e['gap_id'], routes_), unticked_routes(run, e['gap_id'], routes_))   # SK, 2 Dec 2026 (allowed routes)
         need(str(e.get('picture') or '').strip(), f"gap {e['gap_id']}: say the picture in one line.")
         need(isinstance(e.get('depicts', []), list) and all(isinstance(x, str) and x.strip() for x in e.get('depicts', [])),
              f"gap {e['gap_id']}: depicts is a list of lines, one per graphic, each saying what it shows.")   # design/91 N10
@@ -1667,7 +1698,7 @@ def treatment(store, user, run, outputs, document, quote, accept=(), send_back=(
             video_seconds += float(e['seconds']) if 'video' in routes_ else 0.0
         for r, x in parts:
             totals['seconds'][r] = round(totals['seconds'].get(r, 0.0) + float(x), 2)
-        warnings += graphics_runs(e) + treatment_length_warnings(e) + treatment_move_warnings(e)   # design/126 TR1, TR3; correction 1 part C
+        warnings += (graphics_runs(e) if camera_ways(run, session) else []) + treatment_length_warnings(e) + treatment_move_warnings(e)   # design/126 TR1, TR3; correction 1 part C; SK, 2 Dec 2026: no run warning where no camera picture can break it
         unreasoned += reasons_missing(e)   # design/202
         a, b, c = still_and_moving(e, routes_)
         still_s, moving_s, unsplit_s = still_s + a, moving_s + b, unsplit_s + c
@@ -1681,7 +1712,7 @@ def treatment(store, user, run, outputs, document, quote, accept=(), send_back=(
         limit = float(settings().VISUALS_STILL_SHARE)
         share = still_s / (film / float(Fraction(str(session['source'].get('fps') or 25))))
         totals['still_share'] = round(share, 3)
-        if share > limit + 1e-9:   # compared before rounding; shown rounded up to a tenth, so the figure is never the limit itself
+        if share > limit + 1e-9 and set(film_record.routes(run)) - {'still'}:   # compared before rounding; SK, 2 Dec 2026: a film of stills only has no moving shot to make; shown rounded up to a tenth, so the figure is never the limit itself
             warnings.append({'kind': 'stills_many', 'message': f"Still pictures are {math.ceil(share * 1000 - 1e-6) / 10:g} % of the film: above {limit * 100:g} %. Make some of them moving shots."})
         totals['frozen_share'] = round(totals['frozen_seconds'] / (film / float(Fraction(str(session['source'].get('fps') or 25)))), 3)
         totals['frozen_limit'] = float(session.get('frozen_limit') or FROZEN_SHARE)
