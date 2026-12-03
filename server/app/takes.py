@@ -52,6 +52,10 @@ W = {
     'failed': 'It could not be made. Claude tells you in the chat what happens to it.',
     'page_later': 'The page opens when every take is made.',
     'count': '{n} of {m} AI video shots are on this page.',   # fix set (f), SK 20 Nov 2026
+    'page_only': ('{n} videos are ready and wait for the operator. They are answered together on the page, in one visit, not one by one here: run `vw visuals page`, give the '
+                  'operator the link, and ask them to answer every video there and then say done. Only on a machine that cannot show the page: `vw visuals next --one` asks them one at a time.'),
+    'page_only_one': ('1 video is ready and waits for the operator. It is answered on the page: run `vw visuals page`, give the operator the link, and ask them to answer it there and then '
+                      'say done. Only on a machine that cannot show the page: `vw visuals next --one` asks it here.'),
     'page_now': 'Every take is made: the operator answers them on the page, in one visit: run `vw visuals page` instead; ask here only where the page cannot be shown. ',
     'help': ['Each shot on the left has one take to answer. Play it. Accept it, or say what is wrong with it in plain words. Answer in any order, then say done in the chat.',
              'Nobody has checked these takes: they are shown as they were made. You are the judge.',

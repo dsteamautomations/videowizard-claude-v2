@@ -199,9 +199,14 @@ def people_by_id(spec):
     return {p['id']: p for p in spec.get('people') or []}
 
 
+GRIP_REACH = 0.05   # metres a grip may reach past the thing's edge: the hand still touches it
+
+
 def prop_at(spec, prop, t):
     """The centre of a prop: in the hand that holds it during a hold; where it was let go after one; its rest place before the first.
-    A prop nobody holds may travel along a `path` of its foot (design/207)."""
+    A prop nobody holds may travel along a `path` of its foot (design/207). Defect 87 (VW-28, 3 Dec 2026): a hold may carry `grip`, the
+    metres from the hand to the thing's middle, so the hand sits on its top or its side (before: always centred on the hand, so the hand
+    was inside a thing bigger than it; that stays the way of a hold with no grip)."""
     size = prop['size']
     if prop.get('path'):
         c = _keys(prop['path'], t)
@@ -212,7 +217,7 @@ def prop_at(spec, prop, t):
         who, side = h['by'].split('.')
         if t < h['from']:
             break
-        centre = hand(people[who], min(t, h['to']), side)
+        centre = _add(hand(people[who], min(t, h['to']), side), h.get('grip') or (0.0, 0.0, 0.0))
     return centre
 
 
@@ -415,6 +420,10 @@ def problems(spec):
             who, _, side = (h.get('by') or '').partition('.') if ok else ('', '', '')
             if not ok or who not in known or side not in ('right', 'left'):
                 out.append(f'{i}: held is [{{"from": seconds, "to": seconds, "by": "PERSON.right"}}], by a person of this shot.')
+            grip = h.get('grip') if isinstance(h, dict) else None
+            if grip is not None and not (_vec(grip) and _vec(pr.get('size')) and all(abs(g) <= s / 2 + GRIP_REACH + 1e-9 for g, s in zip(grip, pr['size']))):
+                out.append(f'{i}: grip is [x, y, z], the metres from the hand to the middle of the thing (the hand on its top: [0, 0, -half its height]); '
+                           f'the hand stays on the thing, at most {GRIP_REACH * 100:g} cm past its edge.')
     act = spec.get('action')
     if not (isinstance(act, dict) and isinstance(act.get('start'), (int, float)) and isinstance(act.get('end'), (int, float)) and 0 <= act['start'] < act['end'] <= sec + 1e-6):
         out.append('action: {"start": seconds, "end": seconds}, when the one action of the shot begins and ends.')

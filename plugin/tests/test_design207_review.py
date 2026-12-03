@@ -64,3 +64,15 @@ def test_the_guide_skill_says_a_prop_is_always_in_the_first_frame_and_a_set_piec
     assert 'a thing that comes in later is warned on' not in skill
     assert 'A piece of the set on a path that starts out of frame is warned on; a prop that is not in the first frame is refused.' in skill
     assert 'a piece of the set on a path that starts out of frame (a prop is always in the first frame: refused otherwise)' in skill
+
+
+def test_defect86_a_person_framed_on_the_hands_only_is_judged_on_what_shows():
+    """Defect 86 (VW-28, 3 Dec 2026): the head of a hand-only shot is outside the picture by design, so "each face mark points the way they are
+    meant to face" failed every round as "not visible". The look is now made on what the frames show of the person, when the build says so.
+    (Before: only "nobody is in the shot" let a look about people pass unseen.)"""
+    check = (PLUGIN / "agents" / "vw-guide-check.md").read_text(encoding='utf-8')
+    scene = (PLUGIN / "agents" / "vw-guide-scene.md").read_text(encoding='utf-8')
+    assert "When BUILD.md says a person's head is outside the frame by the plan, look 2 is made on what the frames do show of that person" in check
+    assert 'It fails when what shows points another way, or when BUILD.md does not say the head is outside the frame.' in check   # never a free pass
+    assert 'if a frame does not show it, the look fails with "not visible in the check frames"' in check   # the general rule stays
+    assert 'the head is outside the frame by the plan, facing <what>' in scene   # the builder says it, so the checker can read it

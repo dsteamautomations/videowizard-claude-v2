@@ -2791,6 +2791,14 @@ def _next_item(conn, store, user, run, outputs, one=False, many=False):
             V.save_session(store, run, session)
         return {'item': None, 'card': card, 'waiting_after_this': len(items) - len(on_card), 'needed': True, 'say_last': NEEDED, 'how': CARD_HOW}
     if items:
+        if not one and (items[0].get('_line') or {}).get('kind') == 'take' and P.complete(_step6(ctx)):
+            # Set 2 (SK, 3 Dec 2026; VW-27: 32 answers on 16 shots, one at a time, 2 h 9 min): every video is made, so they are answered together on the
+            # page; the chat hands none out. `--one` keeps the older way for a machine that cannot show the page. (Before: the item was handed out
+            # with the advice "run `vw visuals page` instead", and the assistant asked them one by one all the same.)
+            n = sum(1 for i in items if (i.get('_line') or {}).get('kind') == 'take')
+            if session.pop('chat_item', None):
+                V.save_session(store, run, session)
+            return {'item': None, 'needed': True, 'page': 'takes', 'working': [T.W['page_only_one'] if n == 1 else T.W['page_only'].format(n=n)], 'say_last': NEEDED}
         group = _together(items, many and not one)   # release 2, B4 and B4b: several end-frames, or layout drawings, ready together; else the one item, as before
         item, ids, held = items[0], [i['id'] for i in group], session.get('chat_item') or {}
         if held.get('id') != item['id'] or (held.get('group') or ids[:1]) != ids or session.get('chat_card'):

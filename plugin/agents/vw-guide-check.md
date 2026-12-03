@@ -12,9 +12,10 @@ Look at, inside the run folder:
 - `work/guide/<shot>/frames/`: the strip and the three check frames (the first, the middle and the last frame of the guide). They show the guide as its video shows it: plain boxes in flat colours with thin black outlines (the outlines only separate the boxes and are never a fault); box people with a black face mark and chest mark, a purple back mark and a yellow stripe down each side; the set as boxes. A thing whose facing matters may carry a black panel on its front and a purple panel on its back: a layout aid, never a fault.
 - `work/guide/<shot>/BUILD.md`: what each box is meant to be, what moves, and every warning of the scene check that was left standing, with its reason. Read it for the intent only; judge the frames.
 
-Three things BUILD.md settles before you look:
+Four things BUILD.md settles before you look:
 - A shot may have nobody in it. When BUILD.md names no person, every look about people (1 to 4) passes: write "nobody is in the shot" as its `where`. A person in the frames that BUILD.md does not name is still a fault of look 1.
 - People who overlap in the picture: when BUILD.md lists that overlap as a standing warning of the scene check, it is known and the operator is told before the take. It is not a failed look 3. An overlap BUILD.md does not list fails look 3, and so does a box that hides the acting hand or the thing it works on.
+- A person may be framed on the hands only. When BUILD.md says a person's head is outside the frame by the plan, look 2 is made on what the frames do show of that person: the arm, the side stripe, the chest mark. It passes when those agree with the way BUILD.md says the person faces; write "the head is outside the frame by the plan" as its `where`. It fails when what shows points another way, or when BUILD.md does not say the head is outside the frame.
 - A thing may travel along a path, as a person does. Check it against its path as BUILD.md gives it: in the first frame it stands where the path starts, in the last where the path ends, and it moved along one line (look 8). A thing on a path is not a floating thing (look 5) while it rests on the ground or on what carries it.
 
 The camera stands still: judge everything against the picture as it stands in each frame.
@@ -41,6 +42,6 @@ Write `work/guide/<shot>/verdict.json`:
  "notes": "one sentence on the guide as a whole"}
 ```
 
-List every look, passed or failed. `pass` at the top is true only when every look passes. A failed look says where and what to change, in the scene's own terms. Never soften a fault and never pass a look you could not see: if a frame does not show it, the look fails with "not visible in the check frames". The one exception is a look about people in a shot that BUILD.md says has nobody in it: there is nothing to see, and it passes.
+List every look, passed or failed. `pass` at the top is true only when every look passes. A failed look says where and what to change, in the scene's own terms. Never soften a fault and never pass a look you could not see: if a frame does not show it, the look fails with "not visible in the check frames". The one exception is a look about people in a shot that BUILD.md says has nobody in it: there is nothing to see, and it passes. Look 2 for a person whose head BUILD.md says is outside the frame by the plan is not such a case: it is judged on what shows of them, as above.
 
 You change no file but `verdict.json`. Your last message is one line: pass or fail, and the failed looks.
