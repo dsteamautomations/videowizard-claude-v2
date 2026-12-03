@@ -98,15 +98,22 @@ def own_identity(record):
     return digest({k: v for k, v in record.items() if k != 'plan_digest'})
 
 
-def shot_prints(plan):
+LATER_FIELDS = {'camera_move_quote': '', 'push_to': None}   # shot fields added after plans were stored (0.135.0, 2 Dec 2026), with their empty value. A new shot field that is empty by default is added here
+
+
+def shot_prints(plan, later=False):
     """Issue 17 (R2, SK 25 Nov 2026): {shot id: the fingerprint of what a video or a render of the shot is made from}: the shot, its scene and its gap
-    without their shots, the things it shows with the facts about them, and the part every gap shares (the foundation, the sequence rules)."""
+    without their shots, the things it shows with the facts about them, and the part every gap shares (the foundation, the sequence rules).
+    Defect 85 (VW-27, 3 Dec 2026): a field added to the shot later (`LATER_FIELDS`) is left out while it is empty, so a shot stored before the
+    field and the same shot sent again after it are one shot. (From 2 to 3 Dec 2026 the empty fields were counted: a plan sent again made every
+    finished take and drawing old and every accepted gap asked again. `later`: the fingerprint as it was counted then.)"""
     made, shared = {}, {'foundation': plan.get('foundation'), 'sequence_rules': plan.get('sequence_rules') or []}
     for gap in plan.get('gaps') or []:
         own = {k: v for k, v in gap.items() if k not in ('scenes', 'choices')}
         for sc in all_scenes(gap):
             for s in sc['shots']:
                 used = set(s.get('element_ids') or [])
+                s = {**LATER_FIELDS, **s} if later else {k: v for k, v in s.items() if not (k in LATER_FIELDS and not v)}
                 made.setdefault(s['id'], []).append({'shot': s, 'scene': {k: v for k, v in sc.items() if k != 'shots'}, 'gap': own,
                                                      'elements': [e for e in plan.get('elements') or [] if e['id'] in used],
                                                      'facts': [f for f in plan.get('visual_facts') or [] if f.get('id') in (s.get('fact_ids') or []) or (f.get('about') and f['about'] in used)]})
@@ -122,6 +129,11 @@ def shot_print(plan, shot_id):
     if not _PRINTS or _PRINTS[0] is not plan:
         _PRINTS[:] = [plan, shot_prints(plan)]
     return _PRINTS[1].get(shot_id)
+
+
+def digest_with_later_fields(plan, shot_id):
+    """Defect 85: the fingerprint of one shot with the later fields counted while empty, as work ordered on 2 and 3 Dec 2026 recorded it."""
+    return shot_prints(plan, later=True).get(shot_id)
 
 
 OLD_WORK = {'drawn': 'The plan changed since this drawing was rendered; render it again (`vw visuals draw --shot S`).',
@@ -140,7 +152,7 @@ def select_gate(session, plan, shot_id, made, job=None):
     Retired: Select's three comparisons of the whole plan, the page's own rule kept apart (`other_plan`), the plan version deciding anything."""
     try:
         kind = made.get('kind') if made.get('kind') in ('drawn', 'motion') else 'guide' if made.get('kind') in GUIDE_KINDS + ('take',) else 'older'
-        if not made.get('shot_print') or made['shot_print'] != shot_print(plan, shot_id):
+        if not made.get('shot_print') or (made['shot_print'] != shot_print(plan, shot_id) and made['shot_print'] != digest_with_later_fields(plan, shot_id)):   # defect 85: the stamp of 2 and 3 Dec 2026 counts too
             return OLD_WORK[kind].format(shot=shot_id)
         if kind == 'motion':   # design/221 row 1: a drawing rendered with parts that are not the approved ones now is rendered again
             used = made.get('parts') or {}
