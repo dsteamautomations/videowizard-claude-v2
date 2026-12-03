@@ -23,6 +23,7 @@ from fractions import Fraction
 from io import BytesIO
 from pathlib import Path
 
+from . import look_label
 from . import pictures as P
 from . import runlog
 from . import takes as T
@@ -93,16 +94,22 @@ def _look_rows(looks, name=''):
     return [(' · '.join(x for x in (name, 'The look', l.get('period')) if x), l.get('look') or 'not given') for l in looks or []]
 
 
-def board_lines(run, session):
+def board_lines(run, session, store=None):
     """SK, 23 Nov 2026 (no footage, release 2b): the look boards of the Directions shown: a row for each, the made pictures for the chat, and
-    (key, label, mark) of each for the page. Three empty lists on a film with footage."""
+    (key, label, mark) of each for the page. Three empty lists on a film with footage. SK, 3 Dec 2026: each picture shown carries its label
+    ('First look', 'Second look', the period when there are several) on a copy made for showing; without a store, or when the label cannot be
+    made, the clean board is shown (before: always the clean board, tied to its Direction only by the row in words, which stays)."""
     rows, show, pics = [], [], []
-    for r in V.board_view(session):
+    view = V.board_view(session)
+    many = {n for n in {r['name'] for r in view} if sum(r['name'] == n for r in view) > 1}   # the Directions with more than one period
+    for r in view:
         b, name = r['board'], ' · '.join(x for x in (r['name'], 'The look board', r['period']) if x)
         if b and b['status'] == 'candidate':
             rows.append((name, 'The picture shown with this line.'))
-            show.append(_pic(run, b['id'], 'look-board-' + b['id'][:8]))
-            pics.append((_ref_key(run, b['id']), r['label'] or 'The look', b.get('sha256')))
+            label = look_label.text(r['name'], r['period'], r['name'] in many)
+            key, mark = (store and look_label.ensure(store, _ref_key(run, b['id']), b.get('sha256'), label)) or (_ref_key(run, b['id']), b.get('sha256'))
+            show.append({'key': key, 'name': look_label.file_name(label) + '.png'})
+            pics.append((key, r['label'] or 'The look', mark))
         else:
             rows.append((name, 'Being made.' if b and b['status'] == 'generating' else f"Not made: {b.get('error') or 'no reason given.'} Choose from the words." if b else 'Not made yet.'))
     return rows, show, pics
@@ -199,7 +206,7 @@ def _treatment_items(ctx):
         show, pics = [], []
         if key == 'direction':
             head, rows = 'The direction of the film', _direction_rows(draft, ctx.get('outputs'))   # design/203: six headed rows, the brief above them
-            more, show, pics = board_lines(ctx['run'], ctx['session'])   # a film with no camera footage: each Direction's look as a picture
+            more, show, pics = board_lines(ctx['run'], ctx['session'], ctx.get('store'))   # a film with no camera footage: each Direction's look as a picture
             rows = rows + more if rows else rows
             body = DIRECTION_HELP + '\n\n' + ('\n'.join(f'- **{k}:** {v}' for k, v in rows) if rows else str(draft.get('direction') or ''))   # design/202: named, explained, in full
         else:
