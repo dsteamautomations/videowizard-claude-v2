@@ -55,7 +55,7 @@ def test_a_first_take_has_no_check_and_two_answers_and_accept_is_one_click(brows
     pg.locator('#pbar [data-choice="select"]').click()
     got = saved(pg, 'l02', 'select')
     text = pg.locator('#sanswer').text_content()
-    assert got['choice'] == 'select' and 'full-size video' in text and 'against' not in (pg.locator('#sanswer').get_attribute('class') or '')
+    assert got['choice'] == 'select' and 'final version' in text and 'against' not in (pg.locator('#sanswer').get_attribute('class') or '')
     row = pg.locator('#srail .srow[data-line="l02"]')
     assert row.locator('.sdot').text_content() == '✓' and row.get_attribute('title') == W['done']['select'] and 'against' not in row.get_attribute('class')
     clean(pg)

@@ -21,7 +21,7 @@ def test_the_help_has_one_line_on_what_a_correction_can_and_cannot_change():
 
 
 def test_the_older_help_lines_stay():
-    assert any(x.startswith('Nobody has checked these takes') for x in T.W['help'])
+    assert any(x.startswith('Nobody has checked these videos') for x in T.W['help'])
     assert any(x.startswith('You are never asked for seconds') for x in T.W['help'])
 
 

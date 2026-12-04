@@ -331,7 +331,7 @@ def test_a_take_has_two_answers_accept_and_say_what_is_wrong(held):
     box = held(s, p, [job('j1')])
     ln = T.line(box['store'], s, p, p['gaps'][0], p['gaps'][0]['scenes'][0]['shots'][0], 1, 1, box['rows'], NOW)
     assert [(b['label'], b['choice'], b['needs_words']) for b in ln['buttons']] == [('Accept', 'select', False), ('Say what is wrong', 'again', True)]
-    assert 'check' not in ln['takes'][0] and 'compare' not in ln and 'full-size' in ln['buttons'][0]['say']   # accepted at 360p: its full-size video is made
+    assert 'check' not in ln['takes'][0] and 'compare' not in ln and 'final version' in ln['buttons'][0]['say']   # accepted at 360p: its full-size video is made
     assert '₹' not in json.dumps(ln, ensure_ascii=False)   # no amount on the page
 
 
@@ -342,9 +342,9 @@ def test_a_version_is_shown_beside_the_video_it_was_made_from(held):
     p = plan(shot('S1'))
     box = held(s, p, [job('j1'), job('v1', size='720p', route='edit', from_job='j1')])
     ln = T.line(box['store'], s, p, p['gaps'][0], p['gaps'][0]['scenes'][0]['shots'][0], 1, 1, box['rows'], NOW)
-    assert ln['compare'] == {'from': 1, 'new': 2, 'play': 'Play both together'} and ln['takes'][1]['how'] == 'An edit of take 1.' and ln['takes'][1]['size'] == '720p'
+    assert ln['compare'] == {'from': 1, 'new': 2, 'play': 'Play both together'} and ln['takes'][1]['how'] == 'An edit of version 1.' and ln['takes'][1]['size'] == '720p'
     assert [b['choice'] for b in ln['buttons']] == ['select', 'again', 'old:1'] and 'full-size' not in ln['buttons'][0]['say']   # a 720p video goes in the film
-    assert not any(b.get('sure') for b in ln['buttons']) and ln['buttons'][2]['label'] == 'Use take 1 after all'   # SK, 22 Nov 2026: one click, no second question (the answer can be undone)
+    assert not any(b.get('sure') for b in ln['buttons']) and ln['buttons'][2]['label'] == 'Use version 1 after all'   # SK, 22 Nov 2026: one click, no second question (the answer can be undone)
 
 
 def test_the_shot_before_is_shown_by_its_last_picture(held):
@@ -666,7 +666,7 @@ def test_the_chat_says_once_what_was_ordered_with_its_seconds_and_amount(held):
     answer(box, 'select', sid='S1')
     answer(box, 'again', 'The poles must go.', sid='S2')
     said = C.ordered(box['s'], p)
-    assert '1 full-size video' in said and '1 correction' in said and '10 s' in said and '₹90' in said
+    assert '1 final version' in said and '1 correction' in said and '10 s' in said and '₹90' in said
     assert C.ordered(box['s'], p) == ''
 
 

@@ -133,7 +133,7 @@ def test_p8_a_take_with_no_page_video_shows_its_frames(held, monkeypatch):
     monkeypatch.setattr(PF, 'video_copy', no_copy)
     page = PF._with_videos(None, {'lines': [line]})
     v = page['lines'][0]['takes'][0]['video']
-    assert v['code'] == '' and v['none'] == T.W['video_none'] == 'The take cannot be played here: these are its frames, in order.' and 'videos' not in page
+    assert v['code'] == '' and v['none'] == T.W['video_none'] == 'The video cannot be played here: these are its frames, in order.' and 'videos' not in page
 
 
 # ---------- requirement tests 16 and 17, and E30: the cause is the still, the cause is the layout ----------

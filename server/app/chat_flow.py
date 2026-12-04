@@ -2152,6 +2152,8 @@ def _waiting_cards(ctx):
             item = _item(iid, 'take', where, f"{title(group)}: is this {'drawing' if drawn else 'take'} right for the film?", run_, buttons, text=text, show=show, name=title(group), head=P.heading_text(session, plan, [group]))
             if line:
                 item.update(_line=line, _bare=bare, _against=against)
+            if drawn:
+                item['_step'] = 'motion graphics'   # Set 3, U1
             items.append(item)
     return _spares_last(items)
 
@@ -2539,6 +2541,73 @@ def _public(item, summary, n_waiting, one=False):
 
 # ---------- design/190 (SK, 13 Nov 2026): the treatment's lines, and the plan's gaps, on one card; one submit ----------
 
+# ---------- Set 3, U1 (SK, 4 Dec 2026; VW-27 run review, section 5b): three fixed lines when a kind of approval starts ----------
+# What this is, what you do, what comes next: the same three labels in the same order, said by the server with the first card of each kind, so
+# both front ends say them and the assistant cannot forget them. Said once for each person: the person who takes a run over hears them again.
+# Side questions (a spare picture, a record, a font) have no lines. (Before: a kind began with its first card and no word of where the operator
+# was; design/35 row 524.)
+STEP_LINES = {
+    'treatment': ('Treatment', 'the look and feel of the whole film, in a few lines.', 'approve it, or say what to change.',
+                  'I write the plan: what is shown over each part of the script.'),
+    'plan': ('Plan', 'for each part of the script, the shots that cover it and how each one is made: a still picture, an AI video, or motion graphics.',
+             'read each part. Accept it, or say what to change.', 'I gather the references: the people, places and things that must look the same in every shot.'),
+    'references': ('References', 'pictures of each person, place and thing that must look the same in every shot.', 'approve each one, or say what is wrong.',
+                   'I make the pictures for the shots.'),
+    'pictures': ('Pictures', 'one picture for each still shot, and a start picture for each AI video.', 'approve each one, or say what is wrong.',
+                 'for each AI video, I make a small first video from its start picture.'),
+    'first videos': ('First videos', 'a small, quick version of each AI video, so you can check the action before the final version is paid for.',
+                     'watch each one. Accept it, or say what is wrong.',
+                     'I make the final version of each one you accepted. It is ' + T.SHARPER + '. You look at it once before it goes in the film.'),
+    'final videos': ('Final videos', 'the videos you accepted, as their final version: ' + T.SHARPER + '. Nothing else changes.',
+                     'look once at each. Accept it, or say what looks wrong.', 'the accepted videos go in the film. When every shot is done, the text on screen follows.'),
+    'motion graphics': ('Motion graphics', 'the drawn, animated shots of the film.', 'approve each one, or say what is wrong.',
+                        'the approved ones go in the film. When every shot is done, the text on screen follows.'),
+}
+STEP_OF = {'treatment line': 'treatment', 'plan gap': 'plan', 'plan shared': 'plan', 'reference': 'references', 'reference set': 'references', 'reference set to make': 'references',
+           'drawing': 'references', 'picture': 'pictures', 'still end-frame': 'pictures'}
+
+
+def step_rows(step):
+    """The three lines of a step, plain: for the page's help. [] for no step."""
+    if step not in STEP_LINES:
+        return []
+    name, what, do, then = STEP_LINES[step]
+    return [f'Step: {name}.', f'What this is: {what}', f'What you do: {do}', f'What comes next: {then}']
+
+
+def step_block(step):
+    """The three lines of a step as one quote block, for the chat. '' for no step."""
+    if step not in STEP_LINES:
+        return ''
+    name, what, do, then = STEP_LINES[step]
+    return '\n'.join([f'> **Step: {name}.**', f'> **What this is:** {what}', f'> **What you do:** {do}', f'> **What comes next:** {then}'])
+
+
+def step_of(item):
+    """The step an item of the chat belongs to; None for a side question."""
+    line = item.get('_line') or {}
+    if item.get('_step'):
+        return item['_step']
+    if item.get('kind') == 'take':
+        return ('final videos' if line.get('final') else 'first videos') if line.get('kind') == 'take' else None
+    return STEP_OF.get(item.get('kind'))
+
+
+def step_intro(session, user, item):
+    """The block to say before this item, or '': the step's lines are said with its first item, again while that item is still the one asked,
+    and again from the start when another person asks (a run taken over mid-kind). Marks the session (`step_said`); the caller saves it."""
+    step, who = step_of(item), str((user or {}).get('id') or '')
+    if not step:
+        return ''
+    said = session.get('step_said') or {}
+    steps = dict(said.get('steps') or {}) if said.get('by') == who else {}
+    if steps.get(step, item['id']) != item['id']:
+        return ''
+    if said.get('by') != who or step not in steps:
+        session['step_said'] = {'by': who, 'steps': {**steps, step: item['id']}}
+    return step_block(step)
+
+
 CARD_KINDS = ('treatment line', 'plan gap')
 CARD_ALL, CARD_PART = 12, 10   # up to 12 entries on one card; a longer step comes as cards of 10
 CARD_SAY = ('What to do: read each {what} and choose Accept or Change this. The numbers at the top show where you are: green is accepted, amber has a change. '
@@ -2786,6 +2855,9 @@ def _next_item(conn, store, user, run, outputs, one=False, many=False):
     if items and not one and len(items) >= 2 and items[0]['kind'] in CARD_KINDS and not items[0]['id'].startswith('treatment:direction:'):
         on_card = items if len(items) <= CARD_ALL else items[:CARD_PART]
         card, changed = _card(session, on_card, items[0].get('_summary') or '')
+        was, intro = session.get('step_said'), step_intro(session, user, items[0])   # Set 3, U1
+        if intro:
+            card['say_before'], changed = intro + '\n\n' + card['say_before'], changed or session.get('step_said') != was
         if changed or session.pop('chat_item', None):
             session.pop('chat_item', None)
             V.save_session(store, run, session)
@@ -2806,11 +2878,17 @@ def _next_item(conn, store, user, run, outputs, one=False, many=False):
             session['chat_shown'] = list(dict.fromkeys([*(session.get('chat_shown') or []), *ids]))[-200:]   # B1.4 (3 Dec 2026): every decision handed out, so an answer to one of them is taken in any order
             session.pop('chat_card', None)   # one at a time now: a card shown before is not answered any more
             V.save_session(store, run, session)
+        was, intro = session.get('step_said'), step_intro(session, user, item)   # Set 3, U1: the three lines of the step, with its first item
+        if session.get('step_said') != was:
+            V.save_session(store, run, session)
         if len(group) > 1:
             kind, heading = next(v for p, v in TOGETHER.items() if item['id'].startswith(p))
+            heading = (intro + '\n\n' if intro else '') + heading
             return {'item': None, 'group': {'kind': kind, 'heading': heading.format(n=len(group)), 'items': [_entry(i) for i in group]},
                     'waiting_after_this': len(items) - len(group), 'needed': True, 'say_last': NEEDED, 'how': GROUP_HOW}
         pub = _public(item, summary, len(items), one)
+        if intro and pub.get('message'):
+            pub['message'] = intro + '\n\n' + pub['message']
         if item.get('_line') and P.complete(_step6(ctx)):   # design/221 row 18: everything of step 6 is made: the page offers it, in one visit
             pub['how'] = (T.W['page_now'] if item['_line'].get('kind') == 'take' else P.W['page_now']) + pub['how']   # design/222: a take is answered on the page of step 7
         return {'item': pub}

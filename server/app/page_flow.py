@@ -1096,8 +1096,8 @@ def _takes_page(ctx, base, lines, seven):
             break
         l['takes'] = [{**t, 'details': []} for t in l['takes']]
     n = len([l for l in lines if l['state'] == 'open'])
-    return _counted(ctx['session'], {**base, 'step': T.W['step'], 'open': bool(n), 'lines': lines, 'say': T.say(lines, rows), 'summary': T.W['summary'].format(n=n),
-                                     'note': T.W['note'] if n else T.W['nothing'], 'layout': {'kind': 'takes', 'help': T.W['help'], 'coming': rows, **({'waiting': P.waiting_rows(ctx['session'], ctx.get('plan'), seven)} if any(i.get('stuck') for i in seven) else {}), 'words': {**page_words(), 'takes': T.PAGE}}},
+    return _counted(ctx['session'], {**base, 'step': T.W['step'], 'open': bool(n), 'lines': lines, 'say': '\n\n'.join(x for x in (CF.step_block(T.page_step(lines)), T.say(lines, rows)) if x), 'summary': T.W['summary'].format(n=n),
+                                     'note': T.W['note'] if n else T.W['nothing'], 'layout': {'kind': 'takes', 'help': CF.step_rows(T.page_step(lines)) + T.W['help'], 'coming': rows, **({'waiting': P.waiting_rows(ctx['session'], ctx.get('plan'), seven)} if any(i.get('stuck') for i in seven) else {}), 'words': {**page_words(), 'takes': T.PAGE}}},
                     seven, T.W['count'], (T.STATE['failed'],))   # a take answered earlier is a line of its own (`takes.recorded`)
 
 

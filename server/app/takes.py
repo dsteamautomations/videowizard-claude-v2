@@ -14,61 +14,71 @@ Retired by design/223 and refused by name (design/35 rows 316 to 333): Claude's 
 check line and the scorecard, "Make another" with a cause, "Reject" as a button, the limit of two takes from one camera."""
 from . import corrections as C, pictures as P, runlog, visuals_stage as V
 
+# Set 3, U2 (SK, 4 Dec 2026): one name for one thing. What the operator reads says "first video" and "final version"; the first time a final
+# version is named it is said what it is. (Before: "take", "first take", "360p", "full-size video" for the same things; design/35 row 523.)
+SHARPER = f'the same video, sharper, at {C.VERSION_SIZE}'
+
 OPEN = C.OPEN   # the critic's S9: an unknown submission is recovered or resolved; it is not "could not be made"
 GONE = ('failed', 'cancelled', 'rejected')
 CONTEXT_CHARS = 60   # the rest of a sentence shown in grey before and after a shot's own words, at most
 
 W = {
-    'step': 'AI video', 'kind': 'An AI video take', 'ask': 'Is this take right for the film?',
-    'take_label': 'Take {n}',
-    'select': 'Accept', 'again': 'Say what is wrong', 'resend': 'Send it again', 'select_old': 'Use take {n} after all',
-    'say_select': 'Take {n} accepted. It goes in the film at {at}.',
-    'say_copy': 'Take {n} accepted. Its full-size video is made when you say done; you see it before it goes in the film.',
-    'say_again': 'Take {n} is corrected when you say done. Your words: "{words}"',
+    'step': 'AI video', 'kind': 'First video: small and quick, to check the action', 'ask': 'Is this first video right for the film?',
+    'kind_final': 'Final version: ' + SHARPER, 'kind_fixed': 'Corrected video',
+    # U3: the final version has its own question; the two buttons are named, so a bare yes or no is never the answer
+    'ask_final': 'This is the final version of the video you accepted: ' + SHARPER + '. Nothing else changed. Does anything look wrong? Accept it, or say what is wrong.',
+    'ask_fixed': 'This is the corrected video. Is it right for the film now?',
+    'count_of': 'Video {n} of {m}',   # U4: its place among the film's AI videos, in film order
+    'take_label': 'Version {n}',
+    'select': 'Accept', 'again': 'Say what is wrong', 'resend': 'Send it again', 'select_old': 'Use version {n} after all',
+    'say_select': 'Version {n} accepted. It goes in the film at {at}.',
+    'say_copy': 'First video accepted. Its final version is made when you say done: ' + SHARPER + '. You see it before it goes in the film.',
+    'say_again': 'Version {n} is corrected when you say done. Your words: "{words}"',
     'say_resend': 'The same request is sent once more when you say done.',
-    'end_select': 'Take {n} accepted, in the film at {at}.', 'end_copy': 'Take {n} accepted; its full-size video is made.', 'end_again': 'Take {n} corrected: "{words}"',
+    'end_select': 'Version {n} accepted, in the film at {at}.', 'end_copy': 'First video accepted; its final version is made: ' + SHARPER + '.', 'end_again': 'Version {n} corrected: "{words}"',
     'end_resend': 'The same request sent once more.',
     'hint_again': ('What is wrong with it? Say what you see, where, and what should be there instead. A correction can change things in the picture and what happens; '
                    'it cannot change the camera (no zoom, no pan, no steadier camera).'), 'go_again': 'Send these words', 'need_words': 'Write what is wrong first. The correction is made from these words.',
     'paid': 'A new video is paid. Its price is said in the chat when you say done; nothing is ordered before that.',
     'log_short': ', shorter than its place in the film',
     'said': 'You said: {words}',
-    'short': 'The take is {s} s; its place in the film is {slot} s.',
-    'stale': 'This take was made for an earlier plan of the film and cannot be accepted as it is: say what should change.',
-    'stale_refuse': 'This take was made for an earlier plan of the film and cannot be accepted.',
-    'where': 'In the film at {start} to {end} ({secs} s) · {gap}', 'length': 'The take is {s} s; its place in the film is {slot} s.',
+    'short': 'The video is {s} s; its place in the film is {slot} s.',
+    'stale': 'This video was made for an earlier plan of the film and cannot be accepted as it is: say what should change.',
+    'stale_refuse': 'This video was made for an earlier plan of the film and cannot be accepted.',
+    'where': 'In the film at {start} to {end} ({secs} s) · {gap}', 'length': 'The video is {s} s; its place in the film is {slot} s.',
     'before_shot': 'The shot before, {what}.', 'after_shot': 'The shot after, {what}.', 'before_footage': 'Your footage before this shot.', 'after_footage': 'Your footage after this shot.',
-    'route_video': 'an AI video take', 'route_still': 'a still picture', 'route_other': 'a made shot',
-    'd_where': 'Where it sits in the film', 'd_prompt': 'How the first take was asked for', 'd_how': 'How it was made',
-    'how_first': 'The first take: made from the layout video, started from the approved still.', 'how_again': 'The first take, made again.',
-    'how_edit': 'An edit of take {m}.', 'how_remake': 'A remake of take {m} from its first seconds.', 'how_copy': 'The full-size copy of take {m}.', 'how_size': 'Its size is {size}.',
+    'route_video': 'an AI video', 'route_still': 'a still picture', 'route_other': 'a made shot',
+    'd_where': 'Where it sits in the film', 'd_prompt': 'How the first video was asked for', 'd_how': 'How it was made',
+    'how_first': 'The first video: made from the layout video, started from the approved still.', 'how_again': 'The first video, made again.',
+    'how_edit': 'An edit of version {m}.', 'how_remake': 'A remake of version {m} from its first seconds.', 'how_copy': 'The final version, made from version {m}: ' + SHARPER + '.', 'how_size': 'Its size is {size}.',
     'play_both': 'Play both together',
     'failed_new': 'The new video could not be made. {why}',
-    'still': 'The picture the first take started from', 'frame': 'Take {n}',
+    'still': 'The picture the first video started from', 'frame': 'Version {n}',
     # the step's sentences
-    'say_need': '{n} takes need your answer:', 'say_need_one': '1 take needs your answer:', 'say_done': 'Then say done here.', 'say_nothing': 'Nothing waits for you on the page now.',
+    'say_need': '{n} videos need your answer:', 'say_need_one': '1 video needs your answer:', 'say_done': 'Then say done here.', 'say_nothing': 'Nothing waits for you on the page now.',
     'say_failed': '{n} could not be made: they are listed apart.', 'say_failed_one': '1 could not be made: it is listed apart.',
-    'summary': '{n} to answer.', 'note': 'Answer each take, then say done in the chat.', 'nothing': 'Nothing waits for you now.',
+    'summary': '{n} to answer.', 'note': 'Answer each video, then say done in the chat.', 'nothing': 'Nothing waits for you now.',
     'failed': 'It could not be made. Claude tells you in the chat what happens to it.',
-    'page_later': 'The page opens when every take is made.',
+    'page_later': 'The page opens when every video is made.',
     'count': '{n} of {m} AI video shots are on this page.',   # fix set (f), SK 20 Nov 2026
     'page_only': ('{n} videos are ready and wait for the operator. They are answered together on the page, in one visit, not one by one here: run `vw visuals page`, give the '
                   'operator the link, and ask them to answer every video there and then say done. Only on a machine that cannot show the page: `vw visuals next --one` asks them one at a time.'),
     'page_only_one': ('1 video is ready and waits for the operator. It is answered on the page: run `vw visuals page`, give the operator the link, and ask them to answer it there and then '
                       'say done. Only on a machine that cannot show the page: `vw visuals next --one` asks it here.'),
-    'page_now': 'Every take is made: the operator answers them on the page, in one visit: run `vw visuals page` instead; ask here only where the page cannot be shown. ',
-    'help': ['Each shot on the left has one take to answer. Play it. Accept it, or say what is wrong with it in plain words. Answer in any order, then say done in the chat.',
-             'Nobody has checked these takes: they are shown as they were made. You are the judge.',
-             # SK, 27 Nov 2026 (VW-25: two of twelve takes ended at "no route" on a camera complaint): what a correction can change, said before the operator writes
+    'page_now': 'Every video is made: the operator answers them on the page, in one visit: run `vw visuals page` instead; ask here only where the page cannot be shown. ',
+    'help': ['Each shot on the left has one video to answer. Play it. Accept it, or say what is wrong with it in plain words. Answer in any order, then say done in the chat.',
+             'Nobody has checked these videos: they are shown as they were made. You are the judge.',
+             # SK, 27 Nov 2026 (VW-25: two of twelve videos ended at "no route" on a camera complaint): what a correction can change, said before the operator writes
              'A correction can change a thing in the picture (an object, a surface, a colour, a size, something to add or remove) and what happens (the action, the movement, '
              'how it ends). It cannot change the camera: every AI video shot has one camera, held still on a tripod, with no shake, no zoom and no pan. '
              'Say what you see, where, and what should be there instead.',
              'You are never asked for seconds, a cause or a way to correct. Say what you see and what should be there instead; Claude chooses how it is corrected.',
-             'A first take is small. When you accept it, its full-size video is made; you see the two side by side before it goes in the film.',
-             'A corrected take is shown beside the one it was made from: "Play both together" plays the two at once. Accept it, or say what is still wrong. There is no limit on rounds.',
-             'Under the shot\'s name are the words spoken during it; the word being spoken is marked as the take plays. No sound is played.',
-             '"See it in the film" shows where the shot before ends and where the shot after begins, only to compare. "Details" has everything else about the take.',
-             'A new video is paid; its price is said in the chat when you say done. This page opens when every take of the film is made.'],
+             'A first video is small and quick: it is there to check the action. When you accept it, its final version is made: ' + SHARPER + '. Nothing else changes. '
+             'You see the two side by side before it goes in the film.',
+             'A corrected video is shown beside the one it was made from: "Play both together" plays the two at once. Accept it, or say what is still wrong. There is no limit on rounds.',
+             'Under the shot\'s name are the words spoken during it; the word being spoken is marked as the video plays. No sound is played.',
+             '"See it in the film" shows where the shot before ends and where the shot after begins, only to compare. "Details" has everything else about the video.',
+             'A new video is paid; its price is said in the chat when you say done. This page opens when every video of the film is made.'],
     # the older ways, refused by name (design/223)
     'look_retired': ("Claude's check of an AI video take is retired (design/223): no look is recorded for a take. Nobody checks a take; the operator answers it on the page. "
                      'The takes are not in `vw visuals pictures --looks` any more.'),
@@ -87,18 +97,18 @@ W = {
     'log_select': 'take {n} accepted', 'log_copy': 'take {n} accepted at 360p; its full-size video ordered', 'log_again': 'take {n}: the operator said what is wrong', 'log_old': 'take {n} used after all',
     'log_resend': 'the same request sent once more after the provider failed',
     'no_guide': '{shot} has no guide: no video can be made for it here. Tell the assistant in the chat what should happen to the shot.',
-    'video_none': 'The take cannot be played here: these are its frames, in order.',
-    'sheet': 'Take {n}: its frames, four a second',
-    'answered': 'Take {n} accepted. It is in the film at {at}.',
+    'video_none': 'The video cannot be played here: these are its frames, in order.',
+    'sheet': 'Version {n}: its frames, four a second',
+    'answered': 'Version {n} accepted. It is in the film at {at}.',
 }
 PAGE = {   # layout.words.takes: the page's chrome (the page holds no words of its own)
     'todo': 'Needs your answer', 'answered_head': 'Answered earlier', 'coming': 'Could not be made', 'waiting': 'Not being made now', 'nothing': W['nothing'], 'state_open': 'needs your answer',
     'done': {'select': 'Accepted', 'again': 'Correction ordered'}, 'more': 'See all {n}', 'words_label': 'Voiceover',
-    'film': 'See it in the film', 'film_head': 'In the film', 'before': 'Where the shot before ends', 'after': 'Where the shot after begins', 'this_take': 'This take',
+    'film': 'See it in the film', 'film_head': 'In the film', 'before': 'Where the shot before ends', 'after': 'Where the shot after begins', 'this_take': 'This video',
     'compare_only': 'Shown to compare. Nothing here needs an answer.', 'compare_from': 'The one before', 'compare_new': 'The new one', 'play_both': W['play_both'],
     'details': 'Details', 'd_still': W['still'],
     'undo': 'Undo', 'cancel': 'Cancel', 'close': 'Close', 'change_in_chat': 'To change this answer, say so in the chat.',
-    'loading': 'Loading…', 'missing': 'Not available', 'video_bad': 'The take could not be played here. Tell the assistant in the chat.',
+    'loading': 'Loading…', 'missing': 'Not available', 'video_bad': 'The video could not be played here. Tell the assistant in the chat.',
     'left_one': '1 answer still needed', 'left_many': '{n} answers still needed', 'left_note': 'Choose one from the list on the left.',
     'end_head': 'All answered', 'end_note': 'Go back to the chat and say done. This is what will happen then:', 'end_foot': 'Nothing is recorded or made before you say done.',
     'end_again': 'New videos made when you say done: {n}. Claude says their price in the chat then.',
@@ -356,6 +366,13 @@ def say(lines, rows):
     return '\n'.join([head] + [f"- {l['name']}" for l in open_] + [' '.join(x for x in (more, W['say_done']) if x)])
 
 
+def page_step(lines):
+    """Set 3, U1: the step the videos page is at, for its three opening lines (`chat_flow.STEP_LINES`): first videos while one of them waits, final
+    videos when only final versions and corrected videos wait. None when nothing waits."""
+    open_ = [l for l in lines or [] if l.get('state') == 'open']
+    return None if not open_ else 'final videos' if all(l.get('final') for l in open_) else 'first videos'
+
+
 def item_id(session, job):
     """The id of a take's item and line: its job. A new video of the shot is a new item: an answer given to an older one is stale."""
     return f"take:{job['id']}"
@@ -364,7 +381,7 @@ def item_id(session, job):
 def chat_text(line):
     """What the chat shows of a take's line: the place, how it was made, a new video that failed, a short take, what the operator said of the ones before."""
     t = line['takes'][-1]
-    rows = [line['where'], t['how'], line.get('failed') or '', t['short']] + [x['rejected'] for x in line['takes'][:-1]]
+    rows = [line.get('kind_words') or '', line['where'], t['how'], line.get('failed') or '', t['short']] + [x['rejected'] for x in line['takes'][:-1]]
     return '\n'.join('- ' + r for r in rows if r)
 
 
@@ -501,7 +518,12 @@ def line(store, session, plan, gap, sh, n, of, take_rows, now=None):
     pics = before + [{'_key': (_rec(session, j).get('frames') or [{}])[0].get('key'), '_mark': str((j.get('result') or {}).get('sha256') or ''), 'label': W['frame'].format(n=k), 'role': 'frame', 'take': k}
                      for k, j in enumerate(js, 1)] + after \
         + [{'_key': _rec(session, j).get('sheet_key'), '_mark': str((j.get('result') or {}).get('sha256') or ''), 'label': W['sheet'].format(n=k), 'role': 'sheet', 'take': k} for k, j in enumerate(js, 1)] + ([{'_key': still['key'], '_mark': str(still.get('sha256') or ''), 'label': W['still'], 'role': 'still'}] if still else [])
-    return {'kind': 'take', 'name': name_of(gap, sh, n, of), 'kind_words': W['kind'], 'ask': W['ask'], 'where': where, 'film_at': at, 'words': str(sh.get('narration') or ''),
+    # Set 3 (SK, 4 Dec 2026). U3: a final version and a corrected video have their own question; U4: the video's place among the film's AI videos
+    is_final, copy = C.final(cur_job), (cur_job.get('request') or {}).get('route') == 'copy'
+    which = '' if not is_final else '_final' if copy else '_fixed'
+    ids = [x[1]['id'] for x in video_shots(plan, session)]
+    count = W['count_of'].format(n=ids.index(sh['id']) + 1, m=len(ids)) if len(ids) > 1 and sh['id'] in ids else ''   # one AI video in the film: no count
+    return {'kind': 'take', 'name': name_of(gap, sh, n, of), 'kind_words': ' · '.join(x for x in (count, W['kind' + which]) if x), 'ask': W['ask' + which], 'final': is_final, 'count': count, 'where': where, 'film_at': at, 'words': str(sh.get('narration') or ''),
             'caption': caption(session, gap, sh), 'takes': takes, 'pics': [p for p in pics if p.get('_key')], 'buttons': buttons, 'details': [],
             **({'compare': {'from': was, 'new': cur['n'], 'play': W['play_both']}} if was and was != cur['n'] else {}),
             **({'failed': W['failed_new'].format(why=str(every[-1].get('error') or '')).strip()} if failed else {})}

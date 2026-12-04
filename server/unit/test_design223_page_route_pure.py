@@ -22,11 +22,11 @@ def test_accepting_the_small_take_orders_its_copy_and_the_copy_goes_in_the_film(
     assert sn['kind'] == 'edit' and sn['source']['key'] == f'run-1/visuals/takes/{job_id}.mp4' and sn['effective_prompt'] == C.copy_text() and sn['duration_seconds'] == 10
     assert sn['placement']['exact_seconds'] == 10.0 and sn['plan_digest'] == V.digest(V.current_plan(store, s))   # its place in the film is the take's
     assert any('full-size video ordered' in w['entry'] for w in wrote)   # a decision of the operator in the run's log
-    assert '1 full-size video' in C.ordered(s, V.current_plan(store, s))
+    assert '1 final version' in C.ordered(s, V.current_plan(store, s))
     landed(conn, store, c['jobs'][0], 'sha-copy')
     _, it = item(store, conn)
     line = it['_line']
-    assert it['id'] == f"take:{c['jobs'][0]}" and line['compare'] == {'from': 1, 'new': 2, 'play': 'Play both together'} and line['takes'][1]['how'] == 'The full-size copy of take 1.'
+    assert it['id'] == f"take:{c['jobs'][0]}" and line['compare'] == {'from': 1, 'new': 2, 'play': 'Play both together'} and line['takes'][1]['how'] == 'The final version, made from version 1: the same video, sharper, at 720p.'
     on_page(store, conn, 'select')
     s = saved(store)
     assert s['selections']['VS1']['job_id'] == c['jobs'][0] and conn.rows[-1]['verdict'] == 'accepted'   # A4: the copy the operator saw goes in the film
@@ -50,7 +50,7 @@ def test_a_correction_is_asked_routed_made_shown_beside_the_take_and_accepted(fi
     assert any(w['entry'].startswith('route edit: ') and w['by_kind'] == 'assistant' for w in wrote)                  # and in the run's log
     landed(conn, store, out['jobs'][0], 'sha-edit')
     _, it = item(store, conn)
-    assert it['_line']['compare']['from'] == 1 and it['_line']['takes'][1]['how'] == 'An edit of take 1.' and it['_line']['takes'][0]['rejected'].startswith('You said: There are poles')
+    assert it['_line']['compare']['from'] == 1 and it['_line']['takes'][1]['how'] == 'An edit of version 1.' and it['_line']['takes'][0]['rejected'].startswith('You said: There are poles')
     on_page(store, conn, 'select')
     assert saved(store)['selections']['VS1']['job_id'] == out['jobs'][0]
 
