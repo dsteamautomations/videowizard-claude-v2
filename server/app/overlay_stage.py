@@ -59,6 +59,38 @@ def _usable(kept, film):
     return list((kept or {}).get('kinds') or O.KINDS), look
 
 
+SUGGESTED_CASE = 'title'
+HEADING_EXAMPLE = 'protection of the roof'   # an example of the application's own: no overlay is written yet when the card is shown
+HEADING_NOTE = ('Ask the operator how the headings are written, with the example of each choice; "Title Case, small words lower" is the suggestion. It is the heading of a list '
+                '(its `heading`); the other words of an overlay are drawn as they are written. Written in the look as "heading_case". A word written with its own capitals '
+                '(AI, RCC, iPhone) and a unit after a number keep their form; Hindi and Tamil letters are never changed. One overlay can still be written its own way later: '
+                'its row takes "heading_case": "as written" and the heading as the operator wants it.')
+COLOUR_ALSO = 'It also colours the ticks of a list, a stressed word and the bar of the "bar" card.'
+COLOUR_CHANGE = ('To change it for this film, record the film\'s colours with the new colour first, in the operator\'s words: `vw colours "#RRGGBB, <the colours recorded now>" --quote "..."`. '
+                 'A card of your own that names an "accent" uses that one.')
+
+
+def _named(words):
+    """The first colour named in the film's colours, as #RRGGBB; None when they name none."""
+    import re
+    from PIL import ImageColor
+    for tok in re.findall(r'#[0-9A-Fa-f]{6}\b|[A-Za-z]+', str(words or '')):
+        try:
+            return '#%02X%02X%02X' % ImageColor.getrgb(tok)[:3]
+        except ValueError:
+            continue
+    return None
+
+
+def heading_colour(film, kept, look):
+    """R6: the colour a heading is drawn in and where it comes from: the card's own accent, else the first colour of the film's colours, else the application's own."""
+    card = look.get('card') if isinstance(look.get('card'), dict) else {}
+    named = _named(film.get('colours'))
+    colour, source = ((card['accent'], f"the accent of the card kept from {(kept or {}).get('run') or 'the last film'}") if card.get('accent') else
+                      (named, "the film's colours (the first colour named)") if named else (ACCENT, "the application's own orange (the film's colours name none)"))
+    return {'colour': colour, 'from': source, 'also': COLOUR_ALSO, 'change': COLOUR_CHANGE}
+
+
 def start_card(film, kept=None):
     """The one card at the start of the step. Everything on it is a suggestion; the operator's word replaces any of it."""
     kinds, look = _usable(kept, film)
@@ -70,7 +102,11 @@ def start_card(film, kept=None):
             'fonts': [n for n in F.font_set() if F._holds(n, film.get('scripts') or ['latin'])],
             'font_note': 'Only the fonts of the application can be used; a font from outside it cannot. The film\'s own font is the default.',
             'sizes': list(O.SIZES), 'weights': list(O.WEIGHTS),
-            'defaults': {'kinds': kinds, 'look': {**{k: O.LOOK[k] for k in O.LOOK_KEYS}, 'font': film.get('font'), **look}},
+            # Set 4 (SK, 4 Dec 2026): how the headings are written, chosen once here; the heading colour said at the same point
+            'heading_cases': [{'id': c, 'label': O.HEADING_WORDS[c], 'example': O.heading_text(HEADING_EXAMPLE, c)} for c in O.HEADING_CASES],
+            'heading_note': HEADING_NOTE, 'heading_colour': heading_colour(film, kept, look),
+            'look_may_hold': list(O.LOOK_KEYS),   # T8: said before the look is written (VW-27, 3 Dec 2026: "place" written in the look, refused)
+            'defaults': {'kinds': kinds, 'look': {**{k: O.LOOK[k] for k in O.LOOK_KEYS}, 'font': film.get('font'), 'heading_case': SUGGESTED_CASE, **look}},
             'kept_from': (kept or {}).get('run'),
             'answers': [{'id': a, 'label': label} for a, label in ANSWERS]}
 
@@ -95,6 +131,9 @@ def answer(store, run, session, body, film):
         if bad:
             return [f"the kind {bad[0]!r} is not one the application has. The kinds are: {', '.join(O.KINDS)}"]
     before = session.get('start')
+    if said != 'none' and not look.get('heading_case'):   # Set 4: the choice not named. A film that answered before keeps what it had (before 4 Dec 2026: none, drawn ALL CAPS); a new film gets the suggestion
+        had = (before.get('look') or {}).get('heading_case') if before and before['answer'] != 'none' else SUGGESTED_CASE
+        look = {**{k: v for k, v in look.items() if k != 'heading_case'}, **({'heading_case': had} if had else {})}
     if before and before['answer'] != 'none' and said != 'none' and O.look_of(before['look'], film) != O.look_of(look, film):
         for row in session.get('rows') or []:   # a changed look changes every picture: each overlay is asked again
             if row['state'] != 'removed':
@@ -277,7 +316,7 @@ def card(session, film, page, busy=(), then=''):
     place = row['place'] if isinstance(row['place'], str) else f"at the marked spot (x {row['place']['x']:g} %, y {row['place']['y']:g} %)"
     opacity = row['card']['opacity']
     timed = 'set to the seconds given' if r['given'].get('start_s') is not None else 'set from the spoken word and the reading time'
-    text = [f"{row['kind']}: " + (f"{row['heading']}: " if row.get('heading') else '') + ' / '.join(row['lines']),
+    text = [f"{row['kind']}: " + (f"{O.heading(row)}: " if row.get('heading') else '') + ' / '.join(row['lines']),
             f"Shot {cut['name'] if cut else 'outside every shot'}, {row['start_frame'] / fps:g} to {row['end_frame'] / fps:g} s. The in and out times are {timed}; the operator changes them only if they wish.",
             f"Place: {place}. Motion: {row['motion']}. Font: {row['font']}.",
             f"Size: {row['size']}, text height {T.height_px(row, page)} px; " + (f'box {opacity:g} % opaque.' if opacity else 'no box.')]
@@ -354,14 +393,7 @@ ACCENT = '#F0A46E'   # the application's own accent, when the film's colours nam
 
 def accent_of(words):
     """The film's accent: the first colour the operator named in the film's colours (#rrggbb or a colour word), else the application's own."""
-    import re
-    from PIL import ImageColor
-    for tok in re.findall(r'#[0-9A-Fa-f]{6}\b|[A-Za-z]+', str(words or '')):
-        try:
-            return '#%02X%02X%02X' % ImageColor.getrgb(tok)[:3]
-        except ValueError:
-            continue
-    return ACCENT
+    return _named(words) or ACCENT
 
 
 def base_of(events, keys, frame):
@@ -489,6 +521,16 @@ def film_part(film, events=(), drawn=()):
     return head + how + '\n\n' + '\n'.join(rows) + '\n'
 
 
+def rules_part(category):
+    """T8 (VW-27, 3 Dec 2026: four refusals while the list was written): what the application refuses, said in the advice before the list is written, from the
+    same words it checks with: the kept parts of the frame (only where they hold), the fields a row and the look may hold, the choices of a heading's case."""
+    kept = (f'- Kept free: {R.RULE}. An overlay that reaches into them is refused: choose a place, a size or a shift that keeps clear.\n' if R.applies(category) else '')
+    return ('\n\n## What the application refuses\n\n' + kept
+            + f"- A row may hold only: {', '.join(O.ROW_KEYS)}.\n"
+            + f"- The look may hold only: {', '.join(O.LOOK_KEYS)}. The settings of a card of your own go inside it: {O.CARD_FORM}.\n"
+            + f"- \"heading_case\" is one of: {', '.join(O.HEADING_CASES)}. The film's choice is in the look; write a heading in plain words and leave its capitals to the choice.\n")
+
+
 def context(store, run, outputs):
     """(film, page, events, keys) of a run whose visuals are all recorded: what the list is checked against and what the worker draws on."""
     from .stage3 import delivery as D, early as E
@@ -561,7 +603,7 @@ def package_rows(session):
         place = row['place'] if isinstance(row['place'], str) else f"x {row['place']['x']:g} %, y {row['place']['y']:g} %"
         rows.append({'id': r['id'], 'file': f"Media/Overlays/{r['id']}.mov", 'key': clip['key'], 'sha256': clip.get('sha256'), 'bytes': clip.get('bytes'), 'frames': row['end_frame'] - row['start_frame'],
                      'record_in_frame': row['start_frame'], 'record_out_frame': row['end_frame'], 'track': track + 1, 'kind': row['kind'],
-                     'text': (f"{row['heading']}: " if row.get('heading') else '') + ' / '.join(row['lines']), 'card': card, 'motion': row['motion'], 'place': place})
+                     'text': (f"{O.heading(row)}: " if row.get('heading') else '') + ' / '.join(row['lines']), 'card': card, 'motion': row['motion'], 'place': place})
     return rows
 
 

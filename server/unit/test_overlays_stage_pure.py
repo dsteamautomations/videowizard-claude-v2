@@ -50,7 +50,7 @@ def test_the_start_card_offers_the_kinds_the_cards_as_pictures_the_motions_in_wo
     assert 'Inter' in card['fonts'] and 'only' in card['font_note'].lower()
     assert card['sizes'] == list(O.SIZES) and card['weights'] == list(O.WEIGHTS)
     assert [a['label'] for a in card['answers']] == ['Accept the defaults', 'Change', 'No overlays in this film']
-    assert card['defaults'] == {'kinds': list(O.KINDS), 'look': {'card': 'dark', 'motion': 'wipe', 'size': 'medium', 'weight': 'bold', 'font': 'Inter'}}
+    assert card['defaults'] == {'kinds': list(O.KINDS), 'look': {'card': 'dark', 'motion': 'wipe', 'size': 'medium', 'weight': 'bold', 'font': 'Inter', 'heading_case': 'title'}}
     assert card['kept_from'] is None and 'your own' in card['own_card'].lower()
 
 
@@ -64,7 +64,7 @@ def test_the_clients_look_from_their_last_film_is_the_default_of_the_next():
     assert S.answer(store, RUN, session, {'answer': 'change', 'kinds': ['callout', 'number'], 'look': {'card': 'cream', 'motion': 'fade'}}, FILM) == []
     card = S.start_card(FILM, S.kept_look(store, 'c1'))
     assert card['kept_from'] == 'VW-30' and card['defaults']['kinds'] == ['callout', 'number']
-    assert card['defaults']['look'] == {'card': 'cream', 'motion': 'fade', 'size': 'medium', 'weight': 'bold', 'font': 'Inter'}
+    assert card['defaults']['look'] == {'card': 'cream', 'motion': 'fade', 'size': 'medium', 'weight': 'bold', 'font': 'Inter', 'heading_case': 'title'}
 
 
 def test_a_kept_font_the_new_film_cannot_use_gives_way_to_the_films_own():
@@ -83,7 +83,7 @@ def test_no_client_no_kept_look():
 def test_accepting_the_defaults_records_them():
     store, session = fresh()
     assert S.answer(store, RUN, session, {'answer': 'defaults'}, FILM) == []
-    assert session['start']['answer'] == 'defaults' and session['start']['kinds'] == list(O.KINDS) and session['start']['look'] == {}
+    assert session['start']['answer'] == 'defaults' and session['start']['kinds'] == list(O.KINDS) and session['start']['look'] == {'heading_case': 'title'}
     assert S.session_of(store, RUN)['start']['answer'] == 'defaults'
 
 
@@ -93,14 +93,14 @@ def test_accepting_the_defaults_of_a_kept_look_records_the_kept_look():
     run2 = {'id': 'r2', 'code': 'VW-31', 'client_id': 'c1'}
     s2 = S.session_of(store, run2)
     S.answer(store, run2, s2, {'answer': 'defaults'}, FILM)
-    assert s2['start']['look'] == {'card': 'bar'}
+    assert s2['start']['look'] == {'card': 'bar', 'heading_case': 'title'}
 
 
 def test_a_change_keeps_what_the_operator_set_and_an_own_card_too():
     store, session = fresh()
     own = {'ground': '#102a43', 'opacity': 90, 'corner': 'pill'}
     assert S.answer(store, RUN, session, {'answer': 'change', 'look': {'card': own, 'size': 'large'}}, FILM) == []
-    assert session['start']['look'] == {'card': own, 'size': 'large'} and session['start']['kinds'] == list(O.KINDS)
+    assert session['start']['look'] == {'card': own, 'size': 'large', 'heading_case': 'title'} and session['start']['kinds'] == list(O.KINDS)
     assert O.look_of(session['start']['look'], FILM)['card']['corner'] == 'pill'
 
 

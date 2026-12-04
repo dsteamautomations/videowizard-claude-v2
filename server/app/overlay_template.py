@@ -6,6 +6,8 @@ Carried over from the trial on VW-25 (26 Nov 2026): text is set as whole lines, 
 the server's own GSAP and font files only, nothing from the network. The motion timings follow HyperFrames' own skills (Apache 2.0, NOTICE.md)."""
 import html
 
+from . import overlays as O
+
 # Sizes as a share of the frame's shorter side, at "medium" (the trial's second round): (first line, the lines after it).
 SHARE = {'callout': (0.057, 0.057), 'title': (0.043, 0.043), 'number': (0.13, 0.037), 'name': (0.043, 0.03), 'list': (0.039, 0.039)}
 LIST_HEAD = 0.028
@@ -87,7 +89,7 @@ def page(row, film):
                                          f"padding:{round(12 * unit)}px {round(26 * unit)}px;border-radius:{radius}px;width:fit-content;margin:{side};")
     ground, pad = ('transparent', '0') if two else (_rgba(card['ground'], card['opacity']), f'{round(26 * unit)}px {round(38 * unit)}px')
     if kind == 'list':
-        head = f'<div class="head" style="font-size:{px(LIST_HEAD)}px">{html.escape(row["heading"])}</div>' if row.get('heading') else ''
+        head = f'<div class="head" style="font-size:{px(LIST_HEAD)}px">{html.escape(O.heading(row))}</div>' if row.get('heading') else ''
         items = ''.join(f'<div class="item" id="i{n}" style="font-size:{px(first)}px;font-weight:{weight}"><span class="tick">{TICK}</span>{html.escape(t)}</div>' for n, t in enumerate(lines))
         inner = head + items
         for n, frame in enumerate(row['item_frames']):
@@ -113,7 +115,7 @@ html, body {{ width: {width}px; height: {height}px; overflow: hidden; background
 .card {{ background: {ground}; color: {card['text']}; border-radius: {radius}px; {border} padding: {pad}; overflow: hidden; {shadow} }}
 .ln {{ display: block; white-space: nowrap; line-height: 1.25; }}
 .em {{ color: {accent}; }}
-.head {{ font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: {accent}; margin-bottom: {round(14 * unit)}px; }}
+.head {{ font-weight: 700; letter-spacing: 0.08em; color: {accent}; margin-bottom: {round(14 * unit)}px; }}
 .item {{ line-height: 1.55; opacity: 0; display: flex; align-items: center; gap: {round(16 * unit)}px; white-space: nowrap; }}
 .tick {{ width: {round(34 * unit)}px; height: {round(34 * unit)}px; flex: none; border-radius: 50%; background: {accent}; color: #fff; display: flex; align-items: center; justify-content: center; }}
 .tick svg {{ width: 65%; height: 65%; }}"""

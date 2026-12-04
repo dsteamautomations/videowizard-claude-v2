@@ -174,7 +174,7 @@ def test_a_chosen_place_size_or_font_is_applied_to_that_overlay_only_and_it_is_d
     assert r['row']['place'] == 'top right' and 'shift' not in r['row'] and r['still'] is None and r['state'] == 'proposed' and r['given']['word'] == 1
     assert ans(store, session, 'O02', 'size', 'huge')['to_draw'] == ['O02'] and r['row']['size'] == 'huge' and r['row']['place'] == 'top right'
     assert ans(store, session, 'O02', 'font', 'Poppins')['problems'] == [] and r['row']['font'] == 'Poppins'
-    assert session['rows'][0]['row']['font'] == 'Inter' and session['rows'][2]['row']['size'] == 'medium' and session['start']['look'] == {}   # the others and the film's look are as they were
+    assert session['rows'][0]['row']['font'] == 'Inter' and session['rows'][2]['row']['size'] == 'medium' and session['start']['look'] == {'heading_case': 'title'}   # the others and the film's look are as they were
 
 
 def test_a_value_the_application_does_not_have_is_refused_with_the_ones_it_has():   # case 7

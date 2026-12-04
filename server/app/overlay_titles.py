@@ -62,7 +62,7 @@ def layout(row, page):
     if kind == 'list':
         if row.get('heading'):
             hp = px(T.LIST_HEAD)
-            lines.append({'text': row['heading'].upper(), 'px': hp, 'weight': 700, 'colour': accent, 'line_px': hp * 1.2 + round(14 * unit), 'width': measure(pick(True), hp, 700, row['heading'].upper(), 0.08)})
+            lines.append({'text': O.heading(row), 'px': hp, 'weight': 700, 'colour': accent, 'line_px': hp * 1.2 + round(14 * unit), 'width': measure(pick(True), hp, 700, O.heading(row), 0.08)})
         for t in row['lines']:
             p, indent = px(first), round(34 * unit) + round(16 * unit)
             lines.append({'text': t, 'px': p, 'weight': weight, 'colour': card['text'], 'line_px': p * 1.55, 'width': measure(pick(weight >= 700), p, weight, t) + indent, 'indent': indent})

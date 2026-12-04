@@ -25,7 +25,7 @@ def test_the_overlays_of_the_package_are_the_approved_ones_with_a_clip_each_on_a
     assert [(r['id'], r['track']) for r in rows] == [('O01', 1), ('O02', 2), ('O03', 1)]   # O02 overlaps O01: its own track; O03 begins after O01 ends
     assert rows[0] == {'id': 'O01', 'file': 'Media/Overlays/O01.mov', 'key': 'r1/visuals/overlays/O01.mov', 'sha256': 'o01' * 16, 'bytes': 10, 'frames': 45,
                        'record_in_frame': 20, 'record_out_frame': 65, 'track': 1, 'kind': 'callout', 'text': 'Two weeks', 'card': 'dark', 'motion': 'wipe', 'place': 'bottom left'}
-    assert rows[1]['text'] == 'Materials: Cement / Sand' and rows[1]['card'] == 'own' and rows[1]['place'] == 'x 70 %, y 30 %'
+    assert rows[1]['text'] == 'MATERIALS: Cement / Sand' and rows[1]['card'] == 'own' and rows[1]['place'] == 'x 70 %, y 30 %'
 
 
 def test_no_overlays_no_rows():

@@ -114,7 +114,7 @@ def test_each_motion_is_its_own_entry_and_all_but_cut_leave_softly():
 def test_a_list_builds_item_by_item_on_its_words_in_every_motion():
     r = dict(kind='list', heading='Materials', lines=['Cement', 'Steel', 'Sand'], item_words=[3, 9, 14])
     p = page(**r)
-    assert '>Materials<' in p and p.count('class="item"') == 3 and p.count('class="tick"') == 3
+    assert '>MATERIALS<' in p and p.count('class="item"') == 3 and p.count('class="tick"') == 3
     code = timeline(p)   # the list starts at frame 20; the items come at 0.25 (never before the card), 2.4 and 4.4 seconds
     assert "'#i0'" in code and ', 0.250);' in code and ', 2.400);' in code and ', 4.400);' in code
     for m in O.MOTIONS:

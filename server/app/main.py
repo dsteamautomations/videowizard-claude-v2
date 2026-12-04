@@ -2675,7 +2675,7 @@ def mascot_decide(run_id: UUID, body: MascotDecision, user=User, conn=DB):
 
 def _overlay_film(run, outputs):
     """What the start card needs of the film: its font and the scripts it is written in."""
-    return {'font': film.font(run), 'scripts': sorted(_film_scripts(outputs)) or ['latin']}
+    return {'font': film.font(run), 'scripts': sorted(_film_scripts(outputs)) or ['latin'], 'colours': film.colours(run)}   # colours: Set 4, the heading colour said on the start card
 
 
 @app.get('/api/runs/{run_id}/overlays/start')
@@ -2708,7 +2708,7 @@ def overlays_start_answer(run_id: UUID, body: OverlayStart, user=User, conn=DB):
                 film_, _page, events, _keys = overlay_stage.context(storage(), run, outputs)
             except Problem:
                 film_, events = None, ()   # the visuals are not all recorded yet
-            guide += overlay_stage.film_part(film_, events, overlay_stage.drawn_ids(storage(), run, outputs))
+            guide += overlay_stage.film_part(film_, events, overlay_stage.drawn_ids(storage(), run, outputs)) + overlay_stage.rules_part(film.category(run))   # T8
         return {'start': session['start'], 'open': overlay_stage.open_points(session), **({'guide': guide} if guide else {})}
     return _s2(conn, user, run_id, ('visuals', 'assembly'), body, fn)
 

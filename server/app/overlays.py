@@ -23,11 +23,67 @@ CARDS = {'dark': {'ground': '#141414', 'opacity': 55, 'text': '#ffffff', 'accent
          'bar': {'ground': '#141414', 'opacity': 0, 'text': '#ffffff', 'accent': None, 'corner': 'square', 'border': 'accent'}}
 CARD_KEYS = tuple(CARDS['dark']) + ('second_ground', 'second_text')   # ticket 72 (30 Nov 2026): the lines after the first on their own colours; a named card has neither
 CARD_FORM = '"card": {"ground": "#rrggbb", "opacity": 0-100, "text": "#rrggbb", "corner": "square|rounded|pill", "border": "#rrggbb", "second_ground": "#rrggbb", "second_text": "#rrggbb"}'
-LOOK = {'card': 'dark', 'motion': 'wipe', 'size': 'medium', 'weight': 'bold', 'font': None}   # font None: the film's own
-LOOK_KEYS = ('card', 'motion', 'size', 'weight', 'font')
+LOOK = {'card': 'dark', 'motion': 'wipe', 'size': 'medium', 'weight': 'bold', 'font': None, 'heading_case': 'caps'}   # font None: the film's own. heading_case: what a look with no choice draws (as before 4 Dec 2026); a new film is given 'title' at its start card
+LOOK_KEYS = ('card', 'motion', 'size', 'weight', 'font', 'heading_case')
 ROW_KEYS = ('kind', 'lines', 'heading', 'word', 'item_words', 'all_at_once', 'shot', 'start_s', 'end_s', 'place', 'shift', 'stress', 'icon', 'why') + LOOK_KEYS
 COLOUR = re.compile(r'^#[0-9a-fA-F]{6}$')
 READ_BASE_S, READ_WORD_S, READ_MIN_S, EARLY_MAX_S = 1.0, 0.4, 1.5, 2.0   # decision 2 (SK, 27 Nov 2026)
+
+
+# ---------- Set 4 (SK, 4 Dec 2026): the case of a heading is the film's choice ----------
+# A list's heading is the one text the application re-cases. (Until 4 Dec 2026 it was drawn in ALL CAPS whatever was written: on VW-27 the operator
+# asked for Title Case overlay by overlay, each a new render; design/35 row 525.) The heading is stored as written and cased where it is drawn or shown
+# (`heading`): the clip, the editable title, the card, Overlays.csv. A row with no choice (a film that answered the start card before this) is ALL CAPS.
+HEADING_CASES = ('title', 'title all', 'sentence', 'caps', 'as written')
+HEADING_WORDS = {'title': 'Title Case, small words lower', 'title all': 'Title Case, every word', 'sentence': 'Sentence case', 'caps': 'ALL CAPS', 'as written': 'As written'}
+SMALL_WORDS = frozenset('a an the and or but nor of in on at to for by with from as'.split())
+UNITS = frozenset('mm cm m km kg g mg ml l kn mpa kw kwh hz ha ft psi lb oz min sec hr hrs'.split())   # ponytail: the units seen in films so far; add one when a film needs it
+
+
+def _cap(word, parts=False):
+    """The word with its first letter a capital and the rest small; `parts`: each part of a hyphenated word."""
+    if parts and '-' in word:
+        return '-'.join(_cap(p) for p in word.split('-'))
+    i = next((k for k, ch in enumerate(word) if ch.isalpha()), None)
+    return word if i is None else word[:i] + word[i].upper() + word[i + 1:].lower()
+
+
+def heading_text(text, case):
+    """A heading as it is drawn. A word written with a capital after its first letter (AI, RCC, iPhone) keeps its form, and so does a unit after a
+    number; a heading written all in capitals is taken as plain words. Letters with no capitals (Hindi, Tamil) are never touched. Spacing is kept."""
+    text, case = str(text or ''), case or 'caps'
+    if case == 'as written' or not text.strip():
+        return text
+    if case == 'caps':
+        return text.upper()
+    words = re.findall(r'\S+', text)
+    cased = lambda w: any(ch.lower() != ch.upper() for ch in w)
+    lettered = [w for w in words if cased(w)]
+    shout = len(lettered) >= 2 and all(w == w.upper() for w in lettered)
+    last = max((k for k, w in enumerate(words) if any(ch.isalpha() for ch in w)), default=-1)
+    out, first, prev = [], True, ''
+    for k, w in enumerate(words):
+        start, first = first or prev.endswith(':'), first and not any(ch.isalpha() for ch in w)
+        if cased(w):
+            core = re.sub(r'^\W+|\W+$', '', w)
+            unit = bool(re.fullmatch(r'[\d.,]+', prev)) and core.lower() in UNITS
+            if not shout and (unit or any(ch.isupper() for ch in core[1:])):
+                pass   # written with its own capitals, or a unit: as written
+            elif case == 'sentence':
+                w = _cap(w) if start else w.lower()
+            elif case == 'title' and core.lower() in SMALL_WORDS and not start and k != last:
+                w = w.lower()
+            else:
+                w = _cap(w, parts=True)
+        out.append(w)
+        prev = w
+    it = iter(out)
+    return re.sub(r'\S+', lambda m: next(it), text)
+
+
+def heading(row):
+    """The heading of an overlay as drawn and shown; '' when it has none."""
+    return heading_text(row.get('heading'), row.get('heading_case')) if isinstance(row.get('heading'), str) else ''
 
 
 def _num(v):
@@ -76,7 +132,7 @@ def _look(given, base, film, where, keys=LOOK_KEYS):
             p = None if isinstance(v, str) and v in F.font_set() else f"{where}the font {v!r} is not in the application. The fonts are: {', '.join(F.font_set())}"
             out['font'] = v if not p else out['font']
         else:
-            p = _one_of(k, v, {'motion': MOTIONS, 'size': SIZES, 'weight': WEIGHTS}[k], where)
+            p = _one_of(k, v, {'motion': MOTIONS, 'size': SIZES, 'weight': WEIGHTS, 'heading_case': HEADING_CASES}[k], where)
             out[k] = v if not p else out[k]
         if p:
             problems.append(p)

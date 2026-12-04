@@ -4550,6 +4550,7 @@ def cmd_overlays(a):
         if out.get('font_picture'):   # SK, 2 Dec 2026: the fonts as a picture (a server from before sends none)
             shown.append(_download(m, out['font_picture'], 'work/chat/overlay-fonts.png'))
         emit({**out, 'show_files': shown}, 0, 'Show the operator this one card: the kinds, the sample pictures of the cards, the motions in words, the fonts (with their picture, when one is among the files), the defaults. '
+             'When the card holds `heading_cases`: ask how the headings are written, showing each choice with its example (`heading_note` says which is suggested), and say the heading colour and where it comes from (`heading_colour`). '
              'Everything on it is a suggestion; the operator decides. A reference picture of their own card: read it and write its settings in --look. '
              'Record their answer with `vw overlays start --answer defaults|change|none --quote "<their words>"`.')
     if not (a.quote or '').strip():
