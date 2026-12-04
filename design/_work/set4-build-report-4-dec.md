@@ -44,13 +44,23 @@ Older way: design/35 row 525.
 4. **R8 uses the existing rule:** after a changed choice every overlay goes back to "proposed" and is approved again; the step lists the ones that wait. There is no separate count sentence.
 5. **Units are a fixed list** (mm, cm, m, km, kg, g, mg, ml, l, kN, MPa, kW, kWh, Hz, ha, ft, psi, lb, oz, min, sec, hr, hrs). A word after a number that is not on the list is cased like any other ("Top 10 Reasons").
 
+6. **A colour that is not a colour is not refused.** The film's colours are free words by an older rule ("navy and orange"), so I did not add a refusal. Instead the start card says when the film's colours name no colour it can read, and how to write one.
+7. **A run with no choice recorded is not asked.** The requirements said two things (section 4: not asked; section 6: asked before the next overlay). I built "not asked, drawn in ALL CAPS", which is the rule for older runs. It can still choose a case by answering the start card with a change.
+
+## 3b. One round of self-review: what it found
+
+1. **The colour advice was wrong for the VK client.** The VK Nardep client's kept look (from VW-27) holds a card with its own accent, `#F0A060`. A card's own accent wins over the film's colours. My first text told the assistant to record the film's colours, which would have changed nothing. Fixed: when the card names its accent, the card says to change the accent in the look.
+2. The two changed lines in the server's routes had no test. I ran them once with a real-shaped run: they give the film's colours and category as expected. They still have no unit test.
+3. Three approved lines were missing from the differences above (points 6 and 7, and the language film below). Added.
+4. A language film reuses the base film's overlay clips (read in `language.py`), so it has the base film's case. Read from the code, not tested.
+
 ## 4. Edge cases covered by tests
 
 One-word heading; small word last; mixed capitals (iPhone, eBay); short forms (AI, RCC); a heading written all in capitals; a unit after a number; hyphenated words; an apostrophe; a colon; quotes and brackets; Hindi; Tamil with English words; an empty heading; odd spacing; the same answer again; a changed choice; a choice the application does not have (refused with the five); a film from before this release (stays ALL CAPS, its clip is not made again, answering the card again changes nothing, it can still choose a case); a client's kept look from before; one overlay with its own way.
 
 ## 5. Test results
 
-- New: `server/unit/test_set4_heading_case_pure.py`, 40 tests, all pass.
+- New: `server/unit/test_set4_heading_case_pure.py`, 40 tests, all pass (run again after the self-review fix, with the 364 overlay tests).
 - Older tests changed: 8 pins (the stored look now holds the choice; two fixtures with no choice are drawn in capitals as text, where the style sheet did it before).
 - Full server suite: 5,045 passed, 9 skipped, 3 failed. Two are the known old failures (`test_design221_p4_pure`, `test_review_page_browser`). The third, `test_design212_browser_pure::test_what_a_tick_means_on_vw24s_things` (a browser test of the references page, which this change does not touch), failed in that run only: run again on its own, its file passes (11 passed). The suite took 12 minutes in place of 8, so I take it as a timing failure under load; I did not prove that.
 - Plugin tests: 818 passed. Plugin grammar check for Python 3.9: passed.
@@ -62,7 +72,6 @@ One-word heading; small word last; mixed capitals (iPhone, eBay); short forms (A
 - A heading written all in capitals loses its short forms ("RCC" becomes "Rcc") because the words cannot be told apart. The way out is to write it in plain words.
 - Scripts with capitals other than Latin (Greek, Cyrillic) are cased too.
 - The heading's letter-spacing was chosen for capitals and is unchanged. I did not look at a still in Title Case.
-- A language film: I did not check where it takes its overlay look from.
 - Nothing was tried on a real run or a real front end. The plugin's start-card sentence is new and untried.
 - Body lines, labels, motion graphics text, the mascot: by decision.
 - The new frame areas (red and blue): parked.

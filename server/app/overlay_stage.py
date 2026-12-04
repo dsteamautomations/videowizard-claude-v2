@@ -68,6 +68,10 @@ HEADING_NOTE = ('Ask the operator how the headings are written, with the example
 COLOUR_ALSO = 'It also colours the ticks of a list, a stressed word and the bar of the "bar" card.'
 COLOUR_CHANGE = ('To change it for this film, record the film\'s colours with the new colour first, in the operator\'s words: `vw colours "#RRGGBB, <the colours recorded now>" --quote "..."`. '
                  'A card of your own that names an "accent" uses that one.')
+# VK Nardep, 4 Dec 2026: the client's kept card named its own accent, so recording the film's colours would have changed nothing
+COLOUR_CHANGE_CARD = ('This card names its own accent, so the film\'s colours do not change it. To change it, answer "change" and write the card in the look with the new colour as '
+                      'its "accent": "#RRGGBB"; the look is kept for this client\'s next film.')
+COLOUR_UNREAD = "the application's own orange (the film's colours name no colour it can read: write one as #RRGGBB or as a plain colour word)"
 
 
 def _named(words):
@@ -87,8 +91,9 @@ def heading_colour(film, kept, look):
     card = look.get('card') if isinstance(look.get('card'), dict) else {}
     named = _named(film.get('colours'))
     colour, source = ((card['accent'], f"the accent of the card kept from {(kept or {}).get('run') or 'the last film'}") if card.get('accent') else
-                      (named, "the film's colours (the first colour named)") if named else (ACCENT, "the application's own orange (the film's colours name none)"))
-    return {'colour': colour, 'from': source, 'also': COLOUR_ALSO, 'change': COLOUR_CHANGE}
+                      (named, "the film's colours (the first colour named)") if named else
+                      (ACCENT, COLOUR_UNREAD if str(film.get('colours') or '').strip() else "the application's own orange (the film's colours name none)"))
+    return {'colour': colour, 'from': source, 'also': COLOUR_ALSO, 'change': COLOUR_CHANGE_CARD if card.get('accent') else COLOUR_CHANGE}
 
 
 def start_card(film, kept=None):

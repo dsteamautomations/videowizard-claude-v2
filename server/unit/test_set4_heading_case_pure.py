@@ -185,6 +185,9 @@ def test_the_start_card_says_the_heading_colour_and_where_it_comes_from():
     assert named['colour'] == '#FF5500' and "film's colours" in named['from']
     kept = S.start_card(FILM, {'run': 'VW-27', 'kinds': ['list'], 'look': {'card': {'accent': '#D9792B'}}})['heading_colour']
     assert kept['colour'] == '#D9792B' and 'card' in kept['from'] and 'VW-27' in kept['from']
+    assert kept['change'] == S.COLOUR_CHANGE_CARD and '"accent"' in kept['change'] and 'vw colours' not in kept['change']   # VK Nardep, 4 Dec 2026: the kept card's accent wins over the film's colours
+    unread = S.start_card({**FILM, 'colours': 'FF5500 please'})['heading_colour']
+    assert unread['colour'] == S.ACCENT and 'no colour it can read' in unread['from'] and '#RRGGBB' in unread['from']
 
 
 # ---------- T8: the brief says the kept parts and the fields before the list is written ----------

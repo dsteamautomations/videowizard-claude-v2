@@ -92,7 +92,9 @@ Impact if not fixed: a wrong reading of the layout picture; a checker could fail
 - So the lighter orange the team saw is the tool's default, or VK's film colours name a light orange. I have not read VK's film record on the server (a read-only look; say if you want it).
 - `#FF5500` is stronger and brighter. On 3 Dec the VW-27 operator asked by hand for a darker, stronger orange (about `#D9792B`) on headings, card after card. Two films, the same complaint: the default is too pale.
 
-Two ways:
+**Correction, later on 4 Dec (read on the live server, read-only):** way A below is wrong for the VK client. The VK Nardep client's kept overlay look (from VW-27) holds a card with its own accent, `#F0A060`, and VW-27's film colours are empty. A card's own accent wins over the film's colours and over the tool's default. So the pale orange on VK films comes from that card, and recording the film's colours changes nothing. The right step for VK: at the overlays start card, answer "change" and write the kept card with `"accent": "#FF5500"`. That look is then kept for the client's next films.
+
+Two ways (as first written):
 
 - **A. This film only:** write `#FF5500` first in VK's film colours. No code. Every other film keeps the pale default.
 - **B. Tool default:** change `ACCENT` to `#FF5500`. One line and its test. Every film whose colours name none gets it, for overlays made after the deploy; made overlays keep their colour until made again.
