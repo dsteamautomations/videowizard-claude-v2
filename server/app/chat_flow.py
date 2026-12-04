@@ -2589,7 +2589,7 @@ def step_of(item):
     if item.get('_step'):
         return item['_step']
     if item.get('kind') == 'take':
-        return ('final videos' if line.get('final') else 'first videos') if line.get('kind') == 'take' else None
+        return line.get('step') if line.get('kind') == 'take' else None   # a corrected video has no lines: it is neither
     return STEP_OF.get(item.get('kind'))
 
 

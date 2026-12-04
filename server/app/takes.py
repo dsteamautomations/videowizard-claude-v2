@@ -23,11 +23,12 @@ GONE = ('failed', 'cancelled', 'rejected')
 CONTEXT_CHARS = 60   # the rest of a sentence shown in grey before and after a shot's own words, at most
 
 W = {
-    'step': 'AI video', 'kind': 'First video: small and quick, to check the action', 'ask': 'Is this first video right for the film?',
-    'kind_final': 'Final version: ' + SHARPER, 'kind_fixed': 'Corrected video',
-    # U3: the final version has its own question; the two buttons are named, so a bare yes or no is never the answer
-    'ask_final': 'This is the final version of the video you accepted: ' + SHARPER + '. Nothing else changed. Does anything look wrong? Accept it, or say what is wrong.',
-    'ask_fixed': 'This is the corrected video. Is it right for the film now?',
+    'step': 'AI video', 'kind': 'This is a first video: small and quick, to check the action.', 'ask': 'Is this first video right for the film?',
+    'kind_final': 'This is the final version of the video you accepted: ' + SHARPER + '. Nothing else changed.', 'kind_fixed': 'This is the corrected video.',
+    # U3: the final version has its own question; the two buttons are named, so a bare yes or no is never the answer. What the video is stands in the
+    # line above the question (`kind_words`): the question itself stays short, for the button panel and the page's heading
+    'ask_final': 'Does anything look wrong? Accept it, or say what is wrong.',
+    'ask_fixed': 'Is it right for the film now?',
     'count_of': 'Video {n} of {m}',   # U4: its place among the film's AI videos, in film order
     'take_label': 'Version {n}',
     'select': 'Accept', 'again': 'Say what is wrong', 'resend': 'Send it again', 'select_old': 'Use version {n} after all',
@@ -367,10 +368,11 @@ def say(lines, rows):
 
 
 def page_step(lines):
-    """Set 3, U1: the step the videos page is at, for its three opening lines (`chat_flow.STEP_LINES`): first videos while one of them waits, final
-    videos when only final versions and corrected videos wait. None when nothing waits."""
+    """Set 3, U1: the step the videos page is at, for its three opening lines (`chat_flow.STEP_LINES`): first videos while one of them waits, else
+    final videos while a final version waits. None when nothing waits or only corrected videos do."""
     open_ = [l for l in lines or [] if l.get('state') == 'open']
-    return None if not open_ else 'final videos' if all(l.get('final') for l in open_) else 'first videos'
+    steps = [l.get('step') for l in open_]
+    return next((s for s in ('first videos', 'final videos') if s in steps), None)   # only corrected videos wait: no lines
 
 
 def item_id(session, job):
@@ -523,7 +525,7 @@ def line(store, session, plan, gap, sh, n, of, take_rows, now=None):
     which = '' if not is_final else '_final' if copy else '_fixed'
     ids = [x[1]['id'] for x in video_shots(plan, session)]
     count = W['count_of'].format(n=ids.index(sh['id']) + 1, m=len(ids)) if len(ids) > 1 and sh['id'] in ids else ''   # one AI video in the film: no count
-    return {'kind': 'take', 'name': name_of(gap, sh, n, of), 'kind_words': ' · '.join(x for x in (count, W['kind' + which]) if x), 'ask': W['ask' + which], 'final': is_final, 'count': count, 'where': where, 'film_at': at, 'words': str(sh.get('narration') or ''),
+    return {'kind': 'take', 'name': name_of(gap, sh, n, of), 'kind_words': ' · '.join(x for x in (count, W['kind' + which]) if x), 'ask': W['ask' + which], 'final': is_final, 'step': 'final videos' if which == '_final' else None if which else 'first videos', 'count': count, 'where': where, 'film_at': at, 'words': str(sh.get('narration') or ''),
             'caption': caption(session, gap, sh), 'takes': takes, 'pics': [p for p in pics if p.get('_key')], 'buttons': buttons, 'details': [],
             **({'compare': {'from': was, 'new': cur['n'], 'play': W['play_both']}} if was and was != cur['n'] else {}),
             **({'failed': W['failed_new'].format(why=str(every[-1].get('error') or '')).strip()} if failed else {})}

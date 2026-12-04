@@ -6,6 +6,8 @@ import json
 import re
 
 from app import chat_flow as CF, corrections as C, guide, pictures as P, takes as T, visuals_stage as V
+from test_design222_critic2_pure import film, item, landed, on_page   # noqa: F401 (`film` is the fixture)
+from test_guide_route_pure import take_film   # noqa: F401
 from test_design223_take_process_pure import NOW, frames, held, job, plan, prices, session, shot, guide as a_guide   # noqa: F401 (fixtures)
 
 RETIRED = re.compile(r'full-size|360p|\btakes?\b', re.I)
@@ -32,7 +34,7 @@ def read_by_operator(ln):
 
 def test_a_first_video_is_called_a_first_video_and_accepting_it_says_what_the_final_version_is(held):
     ln = line_of(held, [job('j1')])
-    assert ln['final'] is False and ln['ask'] == T.W['ask'] and 'first video' in ln['ask'] and 'first video' in ln['kind_words'].lower()
+    assert ln['final'] is False and ln['step'] == 'first videos' and ln['ask'] == T.W['ask'] and 'first video' in ln['ask'] and 'first video' in ln['kind_words'].lower()
     say = ln['buttons'][0]['say']
     assert 'final version' in say and 'the same video, sharper' in say and C.VERSION_SIZE in say
     assert not RETIRED.search(read_by_operator(ln)), RETIRED.findall(read_by_operator(ln))
@@ -40,8 +42,8 @@ def test_a_first_video_is_called_a_first_video_and_accepting_it_says_what_the_fi
 
 def test_a_final_version_has_its_own_question(held):
     ln = line_of(held, [job('j1'), job('j2', size='720p', at='2026-11-22T11:00:00+00:00', from_job='j1', route='copy')])
-    assert ln['final'] is True and ln['ask'] == T.W['ask_final'] != T.W['ask']
-    assert 'final version of the video you accepted' in ln['ask'] and 'the same video, sharper' in ln['ask'] and C.VERSION_SIZE in ln['ask'] and 'Does anything look wrong?' in ln['ask']
+    assert ln['final'] is True and ln['step'] == 'final videos' and ln['ask'] == T.W['ask_final'] != T.W['ask']
+    assert 'final version of the video you accepted' in ln['kind_words'] and 'the same video, sharper' in ln['kind_words'] and C.VERSION_SIZE in ln['kind_words'] and ln['ask'].startswith('Does anything look wrong?')
     assert 'Accept it, or say what is wrong' in ln['ask']   # a bare yes or no is never the answer: the two buttons are named
     assert 'final version' in ln['kind_words'].lower() and [b['label'] for b in ln['buttons']][:2] == ['Accept', 'Say what is wrong']
     assert 'goes in the film' in ln['buttons'][0]['say']
@@ -50,7 +52,7 @@ def test_a_final_version_has_its_own_question(held):
 
 def test_a_corrected_video_is_neither(held):
     ln = line_of(held, [job('j1'), job('j2', size='720p', at='2026-11-22T11:00:00+00:00', from_job='j1', route='edit', version='edit')])
-    assert ln['ask'] == T.W['ask_fixed'] and 'corrected video' in ln['ask'] and 'corrected video' in ln['kind_words'].lower()
+    assert ln['step'] is None and ln['final'] is True and ln['ask'] == T.W['ask_fixed'] and 'corrected video' in ln['kind_words'].lower()
     assert not RETIRED.search(read_by_operator(ln)), RETIRED.findall(read_by_operator(ln))
 
 
@@ -70,7 +72,7 @@ def test_the_line_after_done_says_final_version():
 def test_a_video_says_its_place_among_the_films_ai_videos(held):
     shots = [shot('S1'), shot('S2', start=125, end=250), shot('S3', start=250, end=375)]
     ln = line_of(held, [job('j2', sid='S2')], shots, 'S2')
-    assert ln['count'] == 'Video 2 of 3' and ln['kind_words'].startswith('Video 2 of 3') and 'Video 2 of 3' in T.chat_text(ln)
+    assert ln['count'] == 'Video 2 of 3' and ln['kind_words'].startswith('Video 2 of 3 · This is a first video') and 'Video 2 of 3' in T.chat_text(ln)
 
 
 def test_a_film_with_one_ai_video_has_no_count(held):
@@ -93,7 +95,8 @@ def test_each_kind_of_item_has_its_step_and_a_side_question_has_none():
     step = lambda kind, **more: CF.step_of({'kind': kind, **more})
     assert [step(k) for k in ('treatment line', 'plan gap', 'plan shared', 'reference', 'reference set', 'reference set to make', 'drawing', 'picture', 'still end-frame')] == \
         ['treatment', 'plan', 'plan', 'references', 'references', 'references', 'references', 'pictures', 'pictures']
-    assert step('take', _line={'kind': 'take', 'final': False}) == 'first videos' and step('take', _line={'kind': 'take', 'final': True}) == 'final videos'
+    assert step('take', _line={'kind': 'take', 'step': 'first videos'}) == 'first videos' and step('take', _line={'kind': 'take', 'step': 'final videos'}) == 'final videos'
+    assert step('take', _line={'kind': 'take', 'step': None}) is None   # a corrected video is neither: no lines
     assert step('take', _step='motion graphics') == 'motion graphics'
     assert [step(k) for k in ('question', 'spares', 'record', 'font', 'icons', 'spec', 'parts', 'shoot', 'footage', 'held drawing')] == [None] * 10
 
@@ -143,7 +146,7 @@ def test_a_side_question_has_no_lines_and_does_not_end_the_kind(monkeypatch):
 
 
 def test_kinds_that_arrive_mixed_are_each_said_once(monkeypatch):
-    video = lambda n, final=False: {'id': f'take:j{n}', 'kind': 'take', 'buttons': [], '_line': {'kind': 'take', 'final': final}}
+    video = lambda n, final=False: {'id': f'take:j{n}', 'kind': 'take', 'buttons': [], '_line': {'kind': 'take', 'step': 'final videos' if final else 'first videos'}}
     session, saved, items = queue(monkeypatch, [pic(1), video(1), pic(2), video(2), video(3, True)])
     got = []
     while items:
@@ -171,9 +174,31 @@ def test_the_card_of_the_treatment_and_of_the_plan_opens_with_the_lines(monkeypa
 
 
 def test_the_videos_page_opens_with_the_lines_of_its_step():
-    first, final = {'state': 'open', 'final': False, 'name': 'A'}, {'state': 'open', 'final': True, 'name': 'B'}
+    first, final = {'state': 'open', 'step': 'first videos', 'name': 'A'}, {'state': 'open', 'step': 'final videos', 'name': 'B'}
     assert T.page_step([first, final]) == 'first videos' and T.page_step([final]) == 'final videos' and T.page_step([{**first, 'state': 'answered'}, final]) == 'final videos'
-    assert T.page_step([]) is None
+    assert T.page_step([]) is None and T.page_step([{'state': 'open', 'step': None}]) is None
     from app import page_flow as PF
     src = open(PF.__file__, encoding='utf-8').read()
     assert 'CF.step_block(T.page_step(lines))' in src   # the page's message and its help both carry them: one flow, two front ends
+
+
+# ---------- the real card of the chat, nothing replaced ----------
+
+def card_text(it):
+    pub = CF._public(it, '', 1)
+    return pub, ' | '.join([str(pub.get('position') or ''), pub['message'], pub['ask']] + [b['label'] + ' ' + str(b.get('description') or '') for b in pub['buttons']]).replace('Take it as it is', '')   # the verb, in the line under Accept of every kind
+
+
+def test_the_real_chat_card_of_a_first_video_and_of_its_final_version_hold_no_retired_name(film):
+    store, conn, job_id, wrote = film
+    _, it = item(store, conn)
+    pub, text = card_text(it)
+    assert 'first video' in pub['ask'] and CF.step_of(it) == 'first videos' and not RETIRED.search(text), text
+    on_page(store, conn, 'select')
+    from test_visuals_stage_pure import saved
+    c = saved(store)['guides']['VS1']['corrections'][0]
+    landed(conn, store, c['jobs'][0], 'sha-copy')
+    _, it = item(store, conn)
+    pub, text = card_text(it)
+    assert 'final version of the video you accepted' in pub['message'] and pub['ask'] == T.W['ask_final'] and CF.step_of(it) == 'final videos'
+    assert not RETIRED.search(text), text
