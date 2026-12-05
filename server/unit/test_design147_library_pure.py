@@ -216,6 +216,54 @@ def test_a_rejected_proposal_is_not_offered_again_and_older_films_have_no_round(
     assert 'no client' in B.library_round(conn, store, {**RUN, 'client_id': None}, [], session_for(), lambda pk: None)['note']
 
 
+class FilterConn(RowsConn):
+    """Answers the library queries as the database does: by `generic`, and by the column the query names (sha256 or name)."""
+    def execute(self, sql, args=()):
+        self.sql.append((sql, args))
+        rows = []
+        if 'from vw2_library' in sql and 'not generic' in sql:
+            col = 'sha256' if 'sha256 = any' in sql else 'name'
+            rows = [r for r in self.rows if not r['generic'] and r[col] in args[1]]
+        elif 'from vw2_library' in sql:
+            rows = [r for r in self.rows if r['generic']]
+        return type('R', (), {'fetchone': lambda s: rows[0] if rows else None, 'fetchall': lambda s: rows})()
+
+
+def skipped_case(in_package):
+    """Defect 93 (VW-30, 5 Dec 2026), shaped as the run was: this film's copy is named C0057_1.mp4, the library's same file (from VW-29) is
+    C0057.mp4, and another film's different file (VW-23) is named C0057_1.mp4."""
+    base = lib_rows()[0]
+    rows = [{**base, 'id': 7, 'generic': False, 'films': ['VW-29'], 'sha256': 's' * 64, 'name': 'C0057.mp4', 'media_key': 'r29/media/C0057.mp4', 'evidence_key': 'r29/analysis/s.evidence.json',
+             'description': {'descriptive_name': 'casting the channel'}},
+            {**base, 'id': 8, 'generic': False, 'films': ['VW-23', 'VW-24', 'VW-25'], 'sha256': 'v' * 64, 'name': 'C0057_1.mp4', 'media_key': 'r23/media/C0057_1.mp4',
+             'evidence_key': 'r23/analysis/v.evidence.json', 'description': {'descriptive_name': 'a filler slab'}}]
+    store = LibStore()
+    store.files.update({'r1/media/C0057_1.mp4': b'x', 'r29/media/C0057.mp4': b'x', 'r23/media/C0057_1.mp4': b'x',
+                        'r29/analysis/s.evidence.json': json.dumps({'log': synthetic_log('CAST', 'C0057.mp4', 25.0, 50)}).encode(),
+                        'r23/analysis/v.evidence.json': json.dumps({'log': synthetic_log('SLAB', 'C0057_1.mp4', 25.0, 50)}).encode()})
+    run = {**RUN, 'film': {'library_skipped': [{'kind': 'the same file', 'name': 'C0057_1.mp4', 'films': ['VW-29'], 'clip_id': 'k1', 'library_name': 'C0057.mp4'}]}}
+    mine = {'id': 'k1', 'name': 'C0057_1.mp4', 'sha256': 's' * 64}
+    session = session_for()
+    if in_package:
+        session['package']['clips']['k1'] = mine
+    media = [{'stage': 'media', 'unit': None, 'summary': {'clips': [mine]}}]
+    return FilterConn(rows), store, run, media, session
+
+
+@pytest.mark.parametrize('in_package', [True, False])
+def test_a_skipped_clip_is_found_by_its_file_not_by_this_films_name(in_package):
+    conn, store, run, media, session = skipped_case(in_package)
+    out = B.library_round(conn, store, run, media, session, lambda pk: None)
+    assert {(c['library_from'], c['descriptive_name']) for c in out['candidates']} == {('VW-29', 'casting the channel')}   # never VW-23's file of the same name
+    assert session['package']['clips']['s' * 16]['key'] == ('r1/media/C0057_1.mp4' if in_package else 'r29/media/C0057.mp4')   # this film's own copy when the package has it
+
+
+def test_a_skip_record_whose_clip_is_nowhere_offers_nothing_wrong():
+    conn, store, run, media, session = skipped_case(False)
+    out = B.library_round(conn, store, run, [], session, lambda pk: None)   # no media output, not in the package: the file is not known
+    assert out['candidates'] == []
+
+
 def test_the_check_takes_match_library_only_on_a_library_row_and_the_note_kind_exists():
     from app.stage2 import slides as SL, validator as V
     assert 'library' in SL.NOTE_KINDS

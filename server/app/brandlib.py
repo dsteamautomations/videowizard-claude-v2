@@ -217,8 +217,12 @@ def library_round(conn, store, run, outputs, session, save_package):
     own = {c.get('sha256') for cid, c in mine.items() if cid not in skipped_ids}
     here = {c.get('sha256'): c for cid, c in mine.items() if cid in skipped_ids}   # the skipped ones: their file is in this run's own media
     rejected = set(session.get('library_rejected') or [])
+    # Defect 93 (VW-30, 5 Dec 2026): a skipped clip is found by its file (sha256), as the skip found it. By this film's file name (the older way,
+    # removed) a copy named C0057_1.mp4 missed the library's C0057.mp4 and brought another film's different file that carried the name.
+    files = sorted({c.get('sha256') for c in here.values()} | {c.get('sha256') for o in outputs or [] if o.get('stage') == 'media'
+                                                                 for c in (o.get('summary') or {}).get('clips') or [] if c.get('id') in skipped_ids} - {None})
     rows = [r for r in generic_rows(conn, run['client_id'], 'clip-log-v1')] + [dict(r) for r in conn.execute(
-        'select * from vw2_library where client_id=%s and not generic and not missing and name = any(%s)', (run['client_id'], sorted(skipped))).fetchall()] if skipped else \
+        'select * from vw2_library where client_id=%s and not generic and not missing and sha256 = any(%s)', (run['client_id'], files)).fetchall()] if skipped else \
         generic_rows(conn, run['client_id'], 'clip-log-v1')
     policy, timeline = session['package'].get('policy') or {}, session['package'].get('timeline') or {}
     fps = timeline.get('fps') or 25
