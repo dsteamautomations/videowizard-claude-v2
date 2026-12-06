@@ -1453,17 +1453,22 @@ def _one_line(v):
 def direction_from(parts, who='The Direction'):
     """design/203: (the Direction as text, the parts given, the headings not given). The text is each given part as "Heading: text", one to a
     line, in the fixed order, so everything that reads `direction` (the plan's word-for-word check, the line's digest) works as before.
-    A part over its length, and an idea of more than one sentence, is refused; a part not given is named and does not stop the draft."""
+    A part over its length, and an idea of more than one sentence, is refused; a part not given is named and does not stop the draft.
+    Idle set of 5 Dec 2026 (item 16): one refusal names every part over its length, with its present length and what to cut (the older way,
+    the first part over and no count, is removed: VW-29 was refused four times for one part)."""
     parts = parts if isinstance(parts, dict) else {}
-    given, missing = {}, []
+    given, missing, over = {}, [], []
     for key, heading, limit in DIRECTION_PARTS:
         text = _one_line(parts.get(key))
-        need(len(text) <= limit, f'{who}: "{heading}" is at most {limit} characters.')
+        if len(text) > limit:
+            over.append(f'"{heading}" is {len(text)} characters, at most {limit} (cut {len(text) - limit})')
         if text:
             given[key] = text
         else:
             missing.append(heading)
-    need(len(re.findall(r'[.!?]', given.get('idea', ''))) <= 1, f'{who}: The idea is one sentence.')
+    faults = ([f"{len(over)} part{' is over its length' if len(over) == 1 else 's are over their length'}: {'; '.join(over)}."] if over else []) \
+        + (['The idea is one sentence.'] if len(re.findall(r'[.!?]', given.get('idea', ''))) > 1 else [])
+    need(not faults, f'{who}: ' + ' '.join(faults))
     return '\n'.join(f'{h}: {given[k]}' for k, h, _ in DIRECTION_PARTS if k in given), given, missing
 
 
@@ -8247,10 +8252,13 @@ HELD_LIMIT = ('{shot}: round {rnd} is past the last round ({top}): the drawing i
 HELD_MORE_USED = '{shot}: the one more round is used: select it anyway with a reason, or reject it.'
 
 
-def animation_round(session, shot_id, said):
+def animation_round(session, shot_id, said, sha=None):
     """Ticket 76: the round of the next check of a shot's animation, counted from its recorded animation checks: 1 for the first (and for the
     first after the operator rejected the held drawing); the round of the check before it when `said`, the number sent with it, is the same
-    (frames a "not seen" asked for, a check sent again); else one more. A still's rounds are its own and are never counted here."""
+    (frames a "not seen" asked for, a check sent again); else one more. A still's rounds are its own and are never counted here.
+    Idle set of 5 Dec 2026 (item 29): while the check before it holds a rule "not seen", a verdict on the same project `sha` is that check's
+    round whatever number is sent: nothing was rebuilt. The older way (a new number was a new round) is removed: the server's own next-step
+    line names its count, not the number sent, so following it used up a round, and after round 3 nothing could be sent and no card showed."""
     mine = [c for c in (session.get('motion_checks') or {}).get(shot_id) or [] if not c.get('still')]
     ans = (session.get('motion_held') or {}).get(shot_id) or {}
     if ans.get('answer') in ('reject', 'drop'):   # rebuilt from round 1: only the checks after the rejected one count
@@ -8259,6 +8267,8 @@ def animation_round(session, shot_id, said):
     if not mine:
         return 1
     last = int(mine[-1].get('round') or 1)
+    if sha and mine[-1].get('sha256') == sha and any(r.get('pass') == NOT_SEEN for r in mine[-1].get('rules') or []):
+        return last
     return last if int(mine[-1].get('round_said') or last) == said else last + 1
 
 
@@ -8436,7 +8446,7 @@ def motion_verdict(store, user, run, outputs, body, conn=None):
         # before the marks) keeps the hotfix of 19 Nov (VW-24): answered "not seen" on a still it is a rule left out, never a frame to fetch or "not seen twice"
         rules = [r for r in rules if marks.get(pictures.rule_id(r['rule'])) != 'motion' and (r['pass'] != NOT_SEEN or marks.get(pictures.rule_id(r['rule'])) == 'still')]
     sent = int(body.get('round') or 1)
-    rnd = sent if still else animation_round(session, shot['id'], sent)   # ticket 76: the animation's rounds are counted here, not taken from the number sent
+    rnd = sent if still else animation_round(session, shot['id'], sent, sha)   # ticket 76: the animation's rounds are counted here, not taken from the number sent
     top = HELD_ROUNDS + bool((session.get('motion_more') or {}).get(shot['id']))   # design/221 row 18: round 4 only after "One more round"
     need(still or rnd <= top, HELD_LIMIT.format(shot=shot['id'], rnd=rnd, top=top))
     prev = ((session.get('motion_checks') or {}).get(shot['id']) or [None])[-1]

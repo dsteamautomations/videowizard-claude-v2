@@ -386,9 +386,27 @@ def test_the_chat_item_of_each_line_has_the_same_question_text_and_buttons_as_th
 def test_in_the_chat_a_picture_is_answered_on_its_own_with_the_same_words(monkeypatch):
     film = Film(monkeypatch)
     trowel = next(i for i in film.items() if i['id'] == 'round1:TROWEL')
-    assert [(b['label'], b['choice']) for b in trowel['other_choices']] == [('Not this picture: side', 'not:f-trowel-side'), ('Not this picture: in the hand, lifting mortar', 'not:f-trowel-use')]
+    assert [(b['label'], b['choice']) for b in trowel['other_choices']] == [('Not this picture: side', 'not:f-trowel-side'), ('Not this picture: in the hand, lifting mortar', 'not:f-trowel-use'),
+                                                                            ('Use this one: side', 'use:f-trowel-side'), ('Use this one: in the hand, lifting mortar', 'use:f-trowel-use')]   # E (5 Dec 2026)
     fan = next(i for i in film.items() if i['id'] == 'round1:FAN')
     assert [(b['label'], b['choice']) for b in fan['other_choices']] == [('That is it: The closest: whole', 'use:t0000000000c1')]
+
+
+def test_use_this_one_takes_the_footage_picture_the_operator_names_and_leaves_the_others_unused(monkeypatch):
+    """E (SK, 5 Dec 2026; VW-29, the steel bars): the operator named the footage picture to use; the chat had only "Not this picture", and the
+    next best was shown three times. A picture that is not on the line is refused, and nothing is marked."""
+    film = Film(monkeypatch)
+    film.next()
+    film.decide('round1:all', 'each')
+    for eid in ('BRICK', 'STREET', 'T_LAY', 'TILE'):
+        film.decide(f'round1:{eid}', 'set')
+    with pytest.raises(ValueError) as exc:
+        film.decide('round1:TROWEL', 'use:f-brick-1', quote='use the brick one')
+    assert 'TROWEL' not in (film.session().get('chat_round') or {}) and 'Not an answer' in str(getattr(exc.value, 'message', '') or exc.value)
+    out = film.decide('round1:TROWEL', 'use:f-trowel-side', quote='use the side view')
+    kept = film.session()['chat_round']['TROWEL']
+    assert kept['verdict'] == 'approve' and kept['pics'] == {'f-trowel-use': 'off'} and kept['quote'] == 'use the side view'
+    assert film.called('not_this') == [] and out['item']['id'] != 'round1:TROWEL'   # nothing is rejected, and the line is answered
 
 
 def test_the_chat_asks_the_proposals_first_and_then_each_open_thing(monkeypatch):

@@ -6,7 +6,7 @@ import pytest
 
 from app import visuals_stage as VS
 from app.errors import Problem
-from test_design130_p1_pure import motion_store
+from test_design130_p1_pure import motion_store, project
 from test_design221_p1_pure import edit_session
 from test_design221_p2_pure import EVEN, LEAVES, SOLID, upload, verdict
 from test_design221_p4_pure import check
@@ -61,6 +61,58 @@ def test_frames_answered_in_the_same_round_stay_in_that_round():
     verdict(store, sha, {SOLID: 'not seen', EVEN: True, LEAVES: True}, rnd=4)
     verdict(store, sha, {SOLID: True}, rnd=4)   # the frame it asked for, answered with the same number
     assert rounds(store) == [(1, 4), (1, 4)] and saved(store)['motion_bound'] == {'MO1': sha}
+
+
+# ---------- idle set of 5 Dec 2026, item 29: while a rule is "not seen", a verdict on the same project is the same round, whatever number is sent ----------
+
+NOT_SEEN = {SOLID: 'not seen', EVEN: True, LEAVES: True}
+
+
+@pytest.mark.parametrize('said', [1, 4, 9])   # the server's own number (its next-step line names it), the assistant's last number, any other
+def test_frames_answered_under_any_number_stay_in_the_round_that_asked_for_them(said):
+    store, sha = after_stills()
+    out = verdict(store, sha, NOT_SEEN, rnd=4)
+    assert 'with the same round (1)' in out['next']   # the number the server names: sent back, it used to start round 2
+    verdict(store, sha, {SOLID: True}, rnd=said)
+    assert rounds(store) == [(1, 4), (1, said)] and saved(store)['motion_bound'] == {'MO1': sha}
+
+
+def test_not_seen_again_under_a_new_number_is_a_failed_must_of_the_same_round_not_a_round_used_up():
+    store, sha = after_stills()
+    verdict(store, sha, NOT_SEEN, rnd=4)
+    out = verdict(store, sha, {SOLID: 'not seen'}, rnd=5)
+    assert [r for r, _ in rounds(store)] == [1, 1] and out['failed'] == [SOLID] and 'round 2' in out['next']   # a redo, in round 2
+
+
+def test_not_seen_in_the_last_round_ends_on_the_card_not_in_a_refusal():
+    store, sha = after_stills()
+    for said in (4, 5):
+        verdict(store, sha, BAD, rnd=said)
+    verdict(store, sha, NOT_SEEN, rnd=6)   # round 3: the rule that failed is now not seen
+    assert VS.held_drawing(saved(store), 'MO1') is None
+    out = verdict(store, sha, {SOLID: 'not seen'}, rnd=7)   # before: "round 4 is past the last round (3)", and no card
+    assert out['next'].startswith('Held after round 3') and [r for r, _ in rounds(store)] == [1, 2, 3, 3]
+    assert VS.held_drawing(saved(store), 'MO1')['round'] == 3 and saved(store)['motion_bound'] == {'MO1': sha}
+
+
+def test_a_rebuilt_project_after_not_seen_is_the_next_round_as_before():
+    store, sha = after_stills()
+    verdict(store, sha, NOT_SEEN, rnd=4)
+    sha2 = upload(store, project(**{'style.css': 'body { margin: 0; }'}))
+    verdict(store, sha2, OK, rnd=5)
+    assert rounds(store) == [(1, 4), (2, 5)]
+    store, sha = after_stills()   # and the same number on the rebuilt project is the same round, as before
+    verdict(store, sha, NOT_SEEN, rnd=4)
+    verdict(store, upload(store, project(**{'style.css': 'body { margin: 0; }'})), OK, rnd=4)
+    assert rounds(store) == [(1, 4), (1, 4)]
+
+
+def test_with_nothing_not_seen_a_new_number_on_the_same_project_is_still_the_next_round():
+    store, sha = after_stills()
+    verdict(store, sha, NOT_SEEN, rnd=4)
+    verdict(store, sha, {SOLID: False}, rnd=4)   # answered: it fails
+    verdict(store, sha, BAD, rnd=5)
+    assert [r for r, _ in rounds(store)] == [1, 1, 2]
 
 
 def test_a_check_sent_twice_is_not_a_second_round():

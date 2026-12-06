@@ -18,6 +18,7 @@ SEGMENT_STAGE = {'voice': 'voice', 'analysis': 'analysis', 'options': 'options',
 PLAIN_KINDS = ('step', 'question', 'answer')   # design/192 (intake 8, brief 7): the prepare of a text stage, a question asked with the question tool, its answer
 HELPERS_WORDS = {'visuals/guide/verdict'}   # release 1 (20 Nov 2026): a step whose `notes` are a helper's finding, never the operator's words: logged as the assistant's
 SKIP = {'log', 'files'}   # the assistant's entries are written by their own endpoint; design/145 L4: upload signs and receipts (the media record says it)
+PLAN_READ = ('visuals', 'plan', 'Propose a visual plan first.')   # idle set of 5 Dec 2026 (item 14): the plugin reads the plan before each join; before the first proposal this answer is the one it expects
 log = logging.getLogger('vw2.runlog')
 
 
@@ -41,6 +42,8 @@ def entry_from(path, body, status, response, read=False):
     if read:
         m = PATH.match(path or '')
         if not m or m.group(2) in SKIP or status < 400 or status == 401 or response.get('code') == 'NOT_FOUND':   # not signed in, or a run this user does not hold: no run to write under
+            return None
+        if (m.group(2), m.group(3), response.get('message')) == PLAN_READ:   # no refusal: nothing was asked of the server that it held back (the older way, logged as one, removed)
             return None
         return _entry(m.group(1), stage_of(m.group(2), {}), f"read {m.group(2)}{('/' + m.group(3)) if m.group(3) else ''}", {}, status, response)
     page = PAGE.match(path or '')

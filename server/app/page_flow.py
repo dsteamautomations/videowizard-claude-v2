@@ -1298,6 +1298,12 @@ class _Visit:
         return getattr(self.inner, name)
 
 
+def _said_done(ctx, a):
+    """C (SK, 5 Dec 2026): an answer on the page is a decision on its thing: the words kept for it from a refused chat answer are done."""
+    if ctx['session'].get('said_early') and a.get('item'):
+        CF.said_clear(ctx, str(a['item']))
+
+
 def page_record(conn, store, user, run, outputs, answers):
     """Every answer the operator gave on the page, recorded in one call. The Direction first: when it is not simply accepted, the gap answers sent
     with it are dropped (every gap is written again from the new Direction). An answer to an item that is no longer open, or whose text changed,
@@ -1343,6 +1349,7 @@ def page_record(conn, store, user, run, outputs, answers):
                 if waits:
                     kept.append(key)
                     _log(conn, run, key, choice, said)
+                    _said_done(ctx, a)
                     continue
             elif _at_plan(ctx) and key.startswith('pic:'):   # design/217: a line of step 6
                 got = _pictures_answer(ctx, a, choice, words)
@@ -1395,6 +1402,7 @@ def page_record(conn, store, user, run, outputs, answers):
             continue
         recorded.append(key)
         _log(conn, run, key, choice, said or choice)
+        _said_done(ctx, a)
         if key == 'direction' and choice != 'accept':
             dropped = [str(x.get('key') or '') for x in answers[n + 1:]]
             break

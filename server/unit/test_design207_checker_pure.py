@@ -463,8 +463,8 @@ def test_the_new_plain_kinds_are_told_to_the_operator_and_accepted_as_answers():
     out, _ = check(plan([pic('IM1', 0, 1000, warning_answers=answers)]))
     w = VC.answer_warnings(out, [{'shot_id': 'IM1', 'kind': 'text_card', 'message': 'm'}])[0]
     assert w['answered'] and w['answer'] == 'answered'
-    with pytest.raises(ValueError, match="'crowd_note', which is no kind of warning"):
-        check(plan([pic('IM1', 0, 1000, warning_answers=[{'kind': 'crowd_note', 'answer': 'x'}])]))
+    _, warned = check(plan([pic('IM1', 0, 1000, warning_answers=[{'kind': 'crowd_note', 'answer': 'x'}])]))   # idle set of 5 Dec 2026 (item 12): said, not refused (the older way, removed)
+    assert [w['kind'] for w in warned if 'crowd_note' in w['message']] == ['answer_unknown']
 
 
 # ---------- A15: the messages fit every kind of film ----------

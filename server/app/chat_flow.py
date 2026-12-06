@@ -693,6 +693,7 @@ WORDS = {
             'A set you ask to change is made again, at most 3 times.',
     'not_this': 'Not this picture',
     'that_is_it': 'That is it',
+    'use_this': 'Use this one',
     'ask_footage': 'Use the footage picture as the reference?',
     'ask_footages': 'Use the footage pictures as the reference?',
     'ask_mine': 'Use your own picture as the reference?',
@@ -1227,6 +1228,10 @@ def _round_v2(ctx, every, step):
                     V.save_session(store, run, s)
                     out = None if every else round_close(conn, store, user, run, outputs, quote)
                     return out if out is not None else {'stored': eid}
+                if choice.startswith('use:') and choice[4:] in {p['ref'] for p in frames}:
+                    # E (SK, 5 Dec 2026; VW-29, the steel bars): "Use this one": the footage picture the operator names is the reference, the others are
+                    # not used. (Before: the chat could only say "Not this picture", and the server showed the next best, three times.)
+                    marks, choice = {p['ref']: 'on' if p['ref'] == choice[4:] else 'off' for p in frames}, 'use'
                 if choice.startswith(('not:', 'use:')):   # the chat: one picture answered on its own
                     marks, choice = {choice[4:]: 'not' if choice.startswith('not:') else 'use'}, 'pics'
                 new = choice in ('use', 'set', 'fix')   # design/212: the buttons say what the operator wants; the stored choice is found below
@@ -1277,7 +1282,8 @@ def _round_v2(ctx, every, step):
                                 **({'note': WORDS['set_hint']} if x[1] == 'set' and case == 'footage' and can_use else {}),   # only where a picture exists and may be used as it is
                                 **({'say': said[x[1]][0], **({'hint': said[x[1]][1]} if said[x[1]][1] else {})} if x[1] in said else {})}
             things.append(_v2_item(f'round1:{eid}', 'reference', '', names[eid], ask, run_, [button(x) for x in acts if not x[3]], line,
-                                   more=[button(x) for x in acts if x[3]] + [_button(f"{p['choice_label']}: {p['label']}", p['choice']) for p in pics],
+                                   more=[button(x) for x in acts if x[3]] + [_button(f"{p['choice_label']}: {p['label']}", p['choice']) for p in pics]
+                                   + ([_button(f"{WORDS['use_this']}: {p.get('view') or 'Footage picture'}", 'use:' + p['ref']) for p in frames] if can_use and len(frames) > 1 and not permit else []),   # E
                                    _key=f'ref:{eid}', _eid=eid, _person=person, _frames=[p['ref'] for p in frames], _makes=makes, _kept=held.get(eid), _does=does, _stamp=stamps[eid],
                                    _opts=opts, _off=start_off, _routine=None if doubt or auto else ref_sets.REC_VERDICT[rec]))
         items = sorted(things, key=lambda i: STEP1_GROUPS.index(i['_line']['group']))   # design/212: the five groups in their order; the plan's order inside
@@ -1902,7 +1908,7 @@ def _waiting_cards(ctx):
             briefs[sid] = V.motion_brief(store, run, outputs, sid, session=session)['lines']
         return briefs[sid]
     take_rows = V.take_jobs(conn, run)
-    rows = V.waiting(session, plan, run.get('code'), take_rows, V._set_budget(run, session, V.visuals_spend(conn, run)), **({'gate': False} if ctx.get('page') else {}))   # design/221: the page's answers are never held back
+    rows = V.waiting(session, plan, run.get('code'), take_rows, V._set_budget(run, session, V.visuals_spend(conn, run)), **({'gate': False} if ctx.get('page') or ctx.get('ungated') else {}))   # design/221: the page's answers are never held back
     frames = _round_frames(ctx)
     rows = [w for w in rows if w['kind'] not in ('set to judge', 'set to make') and w['item'] not in frames]   # the round's own items, above; the round's footage pictures, at its step 1
     shots = {sh['id']: sh for _, sh in V._accepted_shots(plan, session)}
@@ -2200,6 +2206,8 @@ def _guide_items(ctx):
                                                              f"The take is {g['seconds']} s and costs about ₹{price:.0f}. It is made on your approval, as soon as its words are written.",
                                                              ('Before you pay: ' + ' '.join(warn)) if warn else ''] + guide.layout_lines(g) if x), name=title,
                                head=P.heading_text(session, plan, [sid])))
+            if V.round_v2(session):   # B (5 Dec 2026): the same picture under another check mark is the same decision, as for a picture and a take
+                items[-1].update(zip(('_bare', '_against'), P.marked(f"still:{sid}:{still['id']}", P.look_view(still))[1:]))
             items[-1]['_typed'] = ('A typed answer that says what is wrong with the picture is recorded as `--choice reject` with their words as `--notes`, at once, without a further question. '
                                    'A typed answer that says not yet, or not to pay yet, is never a rejection: record it as `--choice later` with their words as `--quote` '
                                    '(the picture is approved and no take is ordered until they say so). ')
@@ -2520,6 +2528,43 @@ def _message(item, summary):
     return '\n\n'.join(x for x in parts if x)
 
 
+SHOW_FILES = 'The tool saved the files of `show` in the run folder: show them to the operator in this order (' + LOOK_ONLY + '). '
+# D (SK, 5 Dec 2026): a decision handed out again, unchanged, says so. (Before: it came as if new, and was shown and asked a second time.)
+SEEN_HOW = 'This decision was shown to the operator {ago} and still waits: say so in one line, and do not present it as new. '
+# the decision in front, returned in the same reply as an answer to an earlier one: it is on the operator's screen
+SEEN_SAME = ('This decision is already on the operator\'s screen and still waits: do not show its files again and do not post `message` again; ask only for its answer. ')
+SEEN_THEN = 'The decision in front is still the one in `item`: the operator has it on screen. Do not show it again; ask for its answer.'
+SEEN_GROUP = ' An entry with `shown_before` was shown to the operator that many minutes ago and still waits: say so in its line, do not present it as new.'
+# C: the words of a refused answer, shown back with the thing's next decision
+SAID_HOW = (' `said_before` is what the operator said about this earlier, when their answer could not be recorded; it is the first line of `message`. '
+            'Ask them whether it still holds for what they see now, and record only what they answer now: never record it by yourself.')
+SAID_LINE = 'Earlier you said about this: "{words}"'
+
+
+def _ago(minutes):
+    h, m = divmod(int(minutes), 60)
+    return ' '.join(f"{n} {w}{'' if n == 1 else 's'}" for n, w in ((h, 'hour'), (m, 'minute')) if n) + ' ago' if minutes else 'a moment ago'
+
+
+def _seen(session, group):
+    """D: for each item of `group` handed out before and still waiting with the same files, the whole minutes since; each one's first hand-out
+    is noted with what was shown (a code like `round1:<thing>` keeps its code when its pictures change: that is not "shown before"). The
+    record follows `chat_shown` (its limit, and an answered one leaves both). True as second value when the session changed."""
+    now, seen, keep = datetime.now(timezone.utc), session.get('chat_seen') or {}, set(session.get('chat_shown') or [])
+    sig = {i['id']: '|'.join([str(x.get('key')) for x in i.get('show') or []] + [str(i.get('_stamp') or '')]) for i in group}
+    def mins(at):
+        try:
+            return max(0, int((now - datetime.fromisoformat(at)).total_seconds() // 60))
+        except (TypeError, ValueError):
+            return 0
+    same = lambda i: isinstance(seen.get(i), dict) and seen[i].get('files') == sig[i]
+    before = {i: mins(seen[i].get('at')) for i in sig if same(i)}
+    new = {k: v for k, v in {**seen, **{i: seen[i] if same(i) else {'at': now.isoformat(), 'files': sig[i]} for i in sig}}.items() if k in keep}
+    if new != seen:
+        session['chat_seen'] = new
+    return before, new != seen
+
+
 def _public(item, summary, n_waiting, one=False):
     out = {k: v for k, v in item.items() if not k.startswith('_')}
     says = (lambda label: ('Use the ticked footage pictures as the reference; nothing is made' if item['id'].startswith('round1:') else 'Use this as the reference') if label == WORDS['approve'] else   # design/215 (W2)
@@ -2528,7 +2573,7 @@ def _public(item, summary, n_waiting, one=False):
     typed = _typed(item)
     return {**out, 'message': _message(item, summary), 'ask': item.get('_ask') or _split(item['question'], item.get('_name', ''))[1], **({'typed_answer': typed} if typed else {}),
             'waiting_after_this': max(0, n_waiting - 1), **({'summary': summary} if summary else {}), 'needed': True, 'say_last': NEEDED,
-            'how': ('The tool saved the files of `show` in the run folder: show them to the operator in this order (' + LOOK_ONLY + '). ' if item.get('show') else '')
+            'how': (SHOW_FILES if item.get('show') else '')
                    + 'Post `message` as your own text, exactly as it is laid out (its heading, its lines, its totals); add nothing to it. '
                    + 'Then ask with the question tool: the question is `ask` and nothing else (never the text of `message` again); each button is an option with its `label` and its '
                    + '`description`, in this order, and no others. The panel adds "Other" by itself: it is the operator\'s box for typing. '
@@ -2851,6 +2896,11 @@ def _next_item(conn, store, user, run, outputs, one=False, many=False):
     ctx = _ctx(conn, store, user, run, outputs)
     items, summary, with_assistant = _candidates(ctx)
     session = V.session_of(store, run, outputs)
+    if session.get('said_early') and ctx['plan']:   # C: words kept for a thing that left the plan
+        dropped = said_prune(session, ctx['plan'])
+        if dropped:
+            log.info('run %s: the words kept from a refused answer were dropped, their thing is no longer in the plan: %s', run.get('code') or run.get('id'), ', '.join(dropped))
+            V.save_session(store, run, session)
     # SK, 14 Nov 2026: the direction is asked first and alone; every gap line is written from it, so none is shown until it is accepted
     if items and not one and len(items) >= 2 and items[0]['kind'] in CARD_KINDS and not items[0]['id'].startswith('treatment:direction:'):
         on_card = items if len(items) <= CARD_ALL else items[:CARD_PART]
@@ -2879,16 +2929,25 @@ def _next_item(conn, store, user, run, outputs, one=False, many=False):
             session.pop('chat_card', None)   # one at a time now: a card shown before is not answered any more
             V.save_session(store, run, session)
         was, intro = session.get('step_said'), step_intro(session, user, item)   # Set 3, U1: the three lines of the step, with its first item
-        if session.get('step_said') != was:
+        before, changed = _seen(session, group)   # D
+        if changed or session.get('step_said') != was:
             V.save_session(store, run, session)
+        thing, early = _thing_of({**ctx, 'session': session}), session.get('said_early') or {}
+        said = lambda i: (early.get(thing(i)) or {}).get('words') if early else None   # C
         if len(group) > 1:
             kind, heading = next(v for p, v in TOGETHER.items() if item['id'].startswith(p))
             heading = (intro + '\n\n' if intro else '') + heading
-            return {'item': None, 'group': {'kind': kind, 'heading': heading.format(n=len(group)), 'items': [_entry(i) for i in group]},
-                    'waiting_after_this': len(items) - len(group), 'needed': True, 'say_last': NEEDED, 'how': GROUP_HOW}
+            entries = [{**e, **({'shown_before': before[e['id']]} if e['id'] in before else {}), **({'said_before': said(e['id'])} if said(e['id']) else {})} for e in map(_entry, group)]
+            return {'item': None, 'group': {'kind': kind, 'heading': heading.format(n=len(group)), 'items': entries},
+                    'waiting_after_this': len(items) - len(group), 'needed': True, 'say_last': NEEDED,
+                    'how': GROUP_HOW + (SEEN_GROUP if before else '') + (SAID_HOW.replace('it is the first line of `message`', 'say it with that entry') if any(e.get('said_before') for e in entries) else '')}
         pub = _public(item, summary, len(items), one)
+        if item['id'] in before:
+            pub['shown_before'], pub['how'] = before[item['id']], SEEN_HOW.format(ago=_ago(before[item['id']])) + pub['how']
         if intro and pub.get('message'):
             pub['message'] = intro + '\n\n' + pub['message']
+        if said(item['id']):
+            pub['said_before'], pub['message'], pub['how'] = said(item['id']), SAID_LINE.format(words=said(item['id'])) + '\n\n' + pub.get('message', ''), pub['how'] + SAID_HOW
         if item.get('_line') and P.complete(_step6(ctx)):   # design/221 row 18: everything of step 6 is made: the page offers it, in one visit
             pub['how'] = (T.W['page_now'] if item['_line'].get('kind') == 'take' else P.W['page_now']) + pub['how']   # design/222: a take is answered on the page of step 7
         return {'item': pub}
@@ -2923,13 +2982,136 @@ def _next_after(conn, store, user, run, outputs, one=False, many=False):
         return {'item': None, 'next_refused': str(getattr(exc, 'message', '') or exc)}
 
 
+# ---------- A to D (SK, 5 Dec 2026; design/_work/answer-any-shown-decision-requirements-5-dec.md): an answer is taken for the picture the operator looks at ----------
+
+def _every_step(ctx):
+    """A: every step's waiting decisions, in the steps' order, those the chat puts aside for the page included (`ungated`: no hold-back). Read only
+    for an answer that is not to the decision in front. [] while the treatment or the plan is open: no later step has started. A step whose
+    list cannot be read is skipped with a line in the log: the answer is then refused as before, never recorded wrongly."""
+    if _early(ctx):
+        return []
+    out = []
+    for step in (_drawing_items, _round_items, _waiting_items, _layout_items, _guide_items, _footage_items, _record_items):
+        try:
+            out += step({**ctx, 'ungated': True})   # not `page`: the chat's own cards (a spare's Set aside, a take's line of the amount) stay the chat's
+        except Exception as exc:   # any failure: this lookup only finds a decision or explains a refusal; without the list the answer is refused, as before
+            log.warning('answer to a shown decision: the list of %s was skipped: %s', step.__name__, getattr(exc, 'message', '') or repr(exc), exc_info=not isinstance(exc, (ValueError, V.Problem)))
+    return out
+
+
+def _early(ctx):
+    """A line of the treatment or of the plan is open (or with the assistant): it is answered first, and no later step's list is read, as `_candidates` does."""
+    t_items, _s, back = _treatment_items(ctx)
+    return bool(t_items or back or _plan_items(ctx)[0])
+
+
+def _match(items, item_id):
+    """The waiting decision an answer to `item_id` is for: the same code; or (B) the same thing with the same picture under another check mark,
+    while its check does not go against it (as the page of step 6 takes it). A remade picture has another code before the mark: never matched."""
+    bare = str(item_id).rsplit(':', 1)[0]
+    return next((i for i in items if i['id'] == item_id), None) or next((i for i in items if i.get('_bare') in (item_id, bare) and not i.get('_against')), None)   # a code shown before it had a mark is its own first part
+
+
+def _thing_of(ctx):
+    """The thing a decision is about, from its code: the shot or the set, not the picture, so that words kept for it come with its remade
+    picture. A shot's picture is found through its reference, a take through its job; the list of sets to make and the drawings' parts are one thing each."""
+    refs, jobs = ctx['session'].get('references') or {}, {}
+
+    def thing(item_id):
+        p = str(item_id).split(':')
+        if p[0] in ('rest', 'parts') or len(p) < 2:
+            return p[0]
+        if p[0] == 'picture':
+            ref = refs.get(p[1]) or {}
+            return str((V.made_for(ctx['session'], ref) if ref else None) or ref.get('element_id') or p[1])   # a fix takes its original's shot
+        if p[0] == 'take' and ctx.get('conn') is not None:
+            if not jobs:
+                jobs.update({str(r['id']): str(r['unit'] or '') for r in V.take_jobs(ctx['conn'], ctx['run'])}, **{'': ''})
+            return jobs.get(p[1]) or p[1]
+        return p[1]
+    return thing
+
+
+def said_clear(ctx, item_id):
+    """C: a decision on a thing was recorded on the page: the words kept for it from a refused answer are done."""
+    session = V.session_of(ctx['store'], ctx['run'], ctx['outputs'])
+    if (session.get('said_early') or {}).pop(_thing_of({**ctx, 'session': session})(item_id), None):
+        V.save_session(ctx['store'], ctx['run'], session)
+
+
+def _plan_things(plan):
+    """What words can be kept for: the plan's shots, gaps and things, the list of sets to make and the drawings' parts."""
+    live = {'rest', 'parts'} | {str(e.get('id')) for e in (plan or {}).get('elements') or []}
+    for g in (plan or {}).get('gaps') or []:
+        ways = [g.get('scenes') or []] + [c.get('scenes') or [] for c in g.get('choices') or []]   # a gap made one of several ways: every way's shots
+        live |= {str(g.get('gap_id'))} | {str(s.get('id')) for way in ways for sc in way for s in sc.get('shots') or []}
+    return live
+
+
+def said_prune(session, plan):
+    """C: the words kept for a thing that left the plan are dropped; returns the things dropped, for the log."""
+    live = _plan_things(plan)
+    gone = [k for k in session.get('said_early') or {} if k not in live]
+    for k in gone:
+        del session['said_early'][k]
+    return gone
+
+
+KEPT = (" The operator's words are kept: they come back with that decision when it is shown, for the operator to confirm or change. Nothing was recorded from them.")
+
+
+def _refuse(ctx, items, now, item_id, choice, quote, notes, shown):
+    """C: an answer that cannot be recorded is refused with what happened: a newer picture replaced it; its check changed after it was shown
+    and now goes against it; it waits but the server has not shown it; it does not wait (and, where the lists cannot tell why, no reason is
+    claimed); or a line of the plan is open. The order never changes (design/188).
+    The operator's own words are kept for the thing (never a bare button), to be shown back with its next decision; nothing is applied by itself.
+    (Before: one sentence for every case, "this one was not shown, or has changed since", and the words were dropped.)"""
+    thing = _thing_of(ctx)
+    exact = next((i for i in items if i['id'] == item_id), None)
+    early = not exact and _early(ctx)
+    wide = items if exact or early else [*items, *_every_step(ctx)]
+    exact = exact or next((i for i in wide if i['id'] == item_id), None)
+    bare, head = str(item_id).rsplit(':', 1)[0], str(item_id).split(':')[0]
+    twin = None if exact else next((i for i in wide if i.get('_bare') in (item_id, bare)), None)
+    newer = None if exact or twin else next((i for i in wide if i['id'].split(':')[0] == head and thing(i['id']) == thing(item_id)), None)
+    known = thing(item_id) in _plan_things(ctx['plan'])
+    paused = shown and known and not (exact or twin or newer)   # shown, its thing is in the plan, and no list holds it now
+    V.need(items or exact or twin or newer or paused, 'Nothing waits for an answer now: run `vw visuals next`.')
+    if early and shown:   # the later steps' lists are not read now: whether it still waits is not known, and nothing untrue is said
+        why = ' A line of the treatment or of the plan is open now, and it is answered first: the decisions of the later steps come back after it.'
+    elif exact or ((twin or newer) and not shown):   # it, or another decision of the same thing, waits; the server has not handed out the one answered
+        other = '' if exact else f" (what waits of it is {(twin or newer)['id']})"
+        why = (f" It was not shown to the operator by the server as a decision{other}: what waits comes in its turn. One decision at a time, in the server's order.")
+    elif twin:
+        why = f" Its check changed after it was shown and now goes against it: it waits as {twin['id']}, and the operator reads the check's new words before they answer."
+    elif newer:
+        why = f" A newer picture replaced the one this answer is about: {newer['id']} waits in its place, and it is not answered."
+    elif paused:   # being made or checked again, held back by its step, or recorded elsewhere: the lists cannot tell which, so none is claimed
+        why = (' It does not wait at this moment: it is being made or checked again, or its step holds it back, or it is recorded already. '
+               'Nothing was recorded now; if it still needs an answer it comes back with `vw visuals next`.')
+    else:
+        why = ' It does not wait: it is recorded already, or it is not a decision of this run. Nothing was recorded now.'
+    target = exact or twin or newer
+    words = str(notes or '').strip() or str(quote or '').strip()
+    labels = {str(choice).lower()} | {b['label'].lower() for b in (target['buttons'] + list(target.get('other_choices') or []) if target else [])}
+    # kept for a shot, a gap or a thing of the plan only (what `said_prune` can tell has left); never a bare button, never for what does not wait
+    kept = bool((target or paused or (early and shown)) and words and words.lower() not in labels and known)
+    if kept:   # by the thing, so a later answer's words replace these
+        session = V.session_of(ctx['store'], ctx['run'], ctx['outputs'])   # as it is now: the lists were built since it was read
+        session.setdefault('said_early', {})[thing(item_id)] = {'words': words, 'item': item_id, 'at': datetime.now(timezone.utc).isoformat()}
+        V.save_session(ctx['store'], ctx['run'], session)
+    front = (f" The open one is {now[0]['id']} ({now[0]['position']}): show it with `vw visuals next` and record the operator's answer to it." if now
+             else ' No decision is open in the chat now: run `vw visuals next`.')
+    V.need(False, f'{item_id} is not the decision that is open.{front}{why}{KEPT if kept else ""}')
+
+
 def answer(conn, store, user, run, outputs, item_id, choice, quote='', notes='', one=False, many=False):
     """The operator's answer to the item that was handed out, or to one item of the group that was handed out (release 2, B4: each on its own, in
     any order). Any other item is refused by name; so is the layout drawing's card, retired (A1, SK 25 Nov 2026)."""
     from . import guide
     V.need(not str(item_id).startswith('shot-drawing:'), guide.DRAWING_RETIRED + ' Run `vw visuals next`.')   # a card shown before the change, answered after it
     V.need(not str(item_id).startswith('layout-held:'), guide.HELD_RETIRED)   # release 1 of 27 Nov 2026, phase 4 part A
-    ctx = _ctx(conn, store, user, run, outputs)
+    ctx, asked = _ctx(conn, store, user, run, outputs), item_id
     items, _summary, _ = _candidates(ctx)
     handed = ctx['session'].get('chat_item') or {}
     open_ids = handed.get('group') or [handed.get('id')]   # a session of the older server holds the one id
@@ -2939,19 +3121,24 @@ def answer(conn, store, user, run, outputs, item_id, choice, quote='', notes='',
     kind = lambda i: next((p for p in TOGETHER if i['id'].startswith(p)), None)
     pool = [i for i in items if kind(i) == kind(now[0])] if now and len(open_ids) > 1 and kind(now[0]) else now
     current = next((i for i in pool if i['id'] == item_id and item_id in open_ids), None)
-    if not current and item_id in (ctx['session'].get('chat_shown') or []):
+    shown = item_id in (ctx['session'].get('chat_shown') or [])
+    if not current and shown:
         # B1.4 (SK, 3 Dec 2026; VW-27: eight refusals, about 16 minutes): a decision that was handed out before and still waits, as it was shown, is
         # answered in any order. One never handed out is refused as before: the operator has not seen it. (Before: only the one in front.)
-        current = next((i for i in items if i['id'] == item_id), None)
+        # A and B (SK, 5 Dec 2026): it is looked up in every step's list, not only the step in front, and the same picture under a changed check
+        # mark is the same decision. (Before: the front step's list only, by the whole code; VW-29's homes picture was refused three times.)
+        current = _match(items, item_id) or _match(_every_step(ctx), item_id)
     gone = None if current else V.set_gone(ctx['session'], ctx['plan'], item_id)   # VW-25 issue 13: an answer to a set's card that is recorded already, or of the pictures before
     V.need(not gone, gone[1] if gone else '')
-    V.need(items, 'Nothing waits for an answer now: run `vw visuals next`.')
-    V.need(current,
-           f"{item_id} is not the decision that is open. The open one is {now[0]['id']} ({now[0]['position']}): show it with `vw visuals next` and record the operator's answer to it. One decision at a time, in the server's order. (A decision that was shown before and still waits can be answered in any order; this one was not shown, or has changed since.)")
+    if not current:
+        _refuse(ctx, items, now, item_id, choice, quote, notes, shown)
+    item_id = current['id']   # B: the decision as it waits now
     choices = current['buttons'] + list(current.get('other_choices') or [])
     hint = current.get('_hint')
     if hint and choice == 'keep':   # the change hint: "Keep it": nothing changes, the same decision stays open
         _hint_log(ctx, item_id, 'change hint: the operator chose Keep it; nothing was changed', hint['say'])
+        if (ctx['session'].get('chat_seen') or {}).pop(item_id, None):   # D: it is shown again here, as `then` says: not "do not show it again"
+            V.save_session(store, run, ctx['session'])
         return {'kept': item_id, **_next_after(conn, store, user, run, outputs, one, many), 'then': 'Kept as it is: nothing was changed. The same decision is open: show it again and record the operator\'s answer to it.'}
     button = next((b for b in choices if b['choice'] == choice), None)
     if hint and button and button.get('reopens'):
@@ -2968,17 +3155,25 @@ def answer(conn, store, user, run, outputs, item_id, choice, quote='', notes='',
     session = V.session_of(store, run, outputs)
     if item_id in open_ids:
         session.pop('chat_item', None)   # B1.4: an answer to an earlier decision leaves the one in front open
-    if session.get('chat_shown'):
-        session['chat_shown'] = [i for i in session['chat_shown'] if i != item_id]
+    for k in ('chat_shown', 'chat_seen'):   # the code the assistant sent and the code it waits under now (B)
+        if session.get(k):
+            session[k] = [i for i in session[k] if i not in (item_id, asked)] if k == 'chat_shown' else {i: v for i, v in session[k].items() if i not in (item_id, asked)}
+    if session.get('said_early'):
+        session['said_early'].pop(_thing_of({**ctx, 'session': session})(item_id), None)   # C: a decision on the thing is recorded: the words kept for it are done
     V.save_session(store, run, session)
     out = out if isinstance(out, dict) else {}
     done = {k: out[k] for k in ('recorded', 'accepted', 'revise', 'for_the_assistant', 'held', 'pass', 'queued', 'errors') if k in out}
     said = out.get('tell') or (out.get('then') if V.round_v2(session) else None)   # design/211: an answer of a v2 round carries the server's own "what next" (the second go ordered, a set made)
     nxt = _next_after(conn, store, user, run, outputs, one, many)   # SK, 12 Nov 2026: record and fetch in one step, so the operator waits once per answer, not twice
+    again = isinstance(nxt.get('item'), dict) and nxt['item'].get('shown_before') is not None and asked not in open_ids   # D: an earlier decision was answered; the one in front returns
+    if again:
+        it = nxt['item']
+        it['how'] = SEEN_SAME + it['how'].replace(SEEN_HOW.format(ago=_ago(it['shown_before'])), '', 1).replace(SHOW_FILES, '', 1)
     return {'answered': item_id, 'choice': choice, **done, **nxt,
             'then': (str(said) + ' ' if said else '')
                     + ('If the operator answered other pictures of the same message, record those first; show only what the last record returns. ' if len(open_ids) > 1 else '')
                     + (NEXT_REFUSED.format(why=nxt['next_refused']) if nxt.get('next_refused')
+                       else SEEN_THEN if again
                        else 'The next decision is in `item`: show it now; do not run `vw visuals next` for it.' if nxt.get('item')
                        else 'What comes next is a card (`card`): show it now, as `how` says.' if nxt.get('card')
                        else 'What comes next is several pictures in one message (`group`): show them now, as `how` says.' if nxt.get('group')

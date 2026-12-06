@@ -1342,6 +1342,7 @@ def _validate_plan(document, source_gaps, fps=None, film_frames=None, frozen_lim
     if not result.get('images_not_used'):
         result.pop('images_not_used', None)
     warnings.extend(supplied_warnings(result))
+    warnings.extend(unknown_answers(result))   # idle set of 5 Dec 2026 (item 12): said here once, never by the later calls of answer_warnings
     answer_warnings(result, warnings)   # design/124 Change 7
     for key in ('sequence_overview', 'sequence_rules', 'visual_facts'):
         if key not in document: result.pop(key)
@@ -1598,7 +1599,9 @@ WARNING_TECHNICAL = ('activity_missing', 'ambient_missing', 'camera_reason_missi
                      'cue_late', 'cue_twice',   # release 1 of 27 Nov 2026, phase 3 parts E and F: raised by the visuals stage (`cue_warnings`)
                      'people_alike', 'palette_missing',   # raised by the visuals stage: every pair of people whose descriptions read alike, before the reference round refuses them
                      'camera_words', 'camera_on_video', 'nothing_moves', 'continues_apart', 'end_change_large',   # fix set M1, M2, M4 (19 Nov 2026): settled with the plan, not at the build
-                     'labels_missing')   # release 3, C4 (SK, 20 Nov 2026): a drawn shot that carries text and lists no labels, named at the plan
+                     'labels_missing',   # release 3, C4 (SK, 20 Nov 2026): a drawn shot that carries text and lists no labels, named at the plan
+                     'camera_flow', 'icon_kind', 'icons_painted',   # idle set of 5 Dec 2026 (item 12): raised by the visuals stage since 19 Nov and 2 Dec, and never listed, so an answer to them was refused
+                     'answer_unknown')   # the same set: an answer that names no warning (`unknown_answers`)
 
 
 def join_out_due(source_gaps, gap_id, film_frames):
@@ -1627,6 +1630,25 @@ def supplied_warnings(plan):
     return out
 
 
+def unknown_answers(plan):
+    """Idle set of 5 Dec 2026 (item 12; flags warn, do not block): one warning for each shot whose warning_answers name a kind that is no
+    warning's, with the nearest real name when one is close. The older way (the whole plan refused, one name a round) is removed: an answer is
+    optional, so a misspelt one is said and not counted."""
+    import difflib
+    known = list(WARNING_PLAIN) + list(WARNING_TECHNICAL)
+    out = []
+    for gap in plan['gaps']:
+        for scene in all_scenes(gap):
+            for shot in scene['shots']:
+                bad = list(dict.fromkeys(a['kind'] for a in shot.get('warning_answers') or [] if a['kind'] not in known))
+                if bad:
+                    names = ', '.join(repr(k) + (f' (nearest: {near[0]})' if (near := difflib.get_close_matches(k, known, 1, 0.6)) else '') for k in bad)
+                    out.append({'shot_id': shot['id'], 'kind': 'answer_unknown',
+                                'message': f"shot {shot['id']}: warning_answers names {names}: no kind of warning, so the answer is not counted. Answer a warning by the "
+                                           '`kind` this check returns with it, or take the answer out.'})
+    return out
+
+
 def answer_warnings(plan, warnings):
     """design/124 Change 7: a warning counts as answered when its shot (else its scene, its gap, else any shot of the plan) has a warning_answers entry of its kind."""
     where = {}
@@ -1635,8 +1657,8 @@ def answer_warnings(plan, warnings):
             for shot in scene['shots']:
                 answers = {}
                 for a in shot.get('warning_answers') or []:
-                    need(a['kind'] in WARNING_PLAIN or a['kind'] in WARNING_TECHNICAL, f"shot {shot['id']}: warning_answers names {a['kind']!r}, which is no kind of warning.")
-                    answers[a['kind']] = a['answer']
+                    if a['kind'] in WARNING_PLAIN or a['kind'] in WARNING_TECHNICAL:   # idle set of 5 Dec 2026 (item 12): a name that is no warning's answers nothing (`unknown_answers` says so)
+                        answers[a['kind']] = a['answer']
                 where[('shot', shot['id'])] = answers
                 for k in (('scene', scene['id']), ('gap', gap['gap_id']), ('plan',)):
                     where[k] = {**answers, **where.get(k, {})}

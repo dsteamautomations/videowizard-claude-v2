@@ -134,8 +134,10 @@ def test_a_warning_answered_in_warning_answers_counts_as_answered():
     assert out['gaps'][0]['scenes'][0]['shots'][1]['warning_answers'][0]['kind'] == 'camera_reason_missing'
     assert 'warning_answers' not in out['gaps'][0]['scenes'][0]['shots'][0]   # absent stays absent
     doc['gaps'][0]['scenes'][0]['shots'][1]['warning_answers'] = [{'kind': 'camera_reson_missing', 'answer': 'x'}]
-    with pytest.raises(ValueError, match='camera_reson_missing'):
-        VC.validate_plan(doc, GAPS, Fraction(25))
+    _, warns = VC.validate_plan(doc, GAPS, Fraction(25))   # idle set of 5 Dec 2026 (item 12): a misspelt name is said with the nearest real one, not refused (the older way, removed)
+    said = [w['message'] for w in warns if w['kind'] == 'answer_unknown']
+    assert len(said) == 1 and "'camera_reson_missing' (nearest: camera_reason_missing)" in said[0]
+    assert {(w.get('shot_id'), w['kind']): w for w in warns}[('VS1', 'camera_reason_missing')]['answered'] is False   # and it answers nothing
 
 
 def test_the_job_form_and_the_packet_carry_no_warning_answer():
