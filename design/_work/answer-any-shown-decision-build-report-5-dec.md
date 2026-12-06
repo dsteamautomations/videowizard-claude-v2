@@ -2,7 +2,7 @@
 
 For SK. Built from the approved requirement (`answer-any-shown-decision-requirements-5-dec.md`).
 
-**State: built on the builder PC, not committed, not deployed, nothing restarted.** Scope: global, server only. No plugin change, no instruction change, no worker code.
+**State: committed on 6 Dec 2026 as release 0.140.0, on SK's word; for the deploy see the memory file `vw2-live-6-dec-0140`.** (As written on 5 Dec: built on the builder PC, not committed.) Scope: global, server only. No plugin change, no instruction change, no worker code.
 
 Who ran what: Claude wrote the code and the tests and ran the unit tests on the builder PC. Nothing was run on the live server.
 
@@ -98,6 +98,12 @@ These are in the approved list and are **not** built or not proven.
 - **Steel bars (4 Dec 18:57 UTC): E as built covers it.** The operator named the "very close" footage picture. It was on the line and had never been marked "not this". The assistant sent "Not this picture" for two other pictures, then `use:<that picture>`, which the server refused as "Not an answer to this item". With E that answer is taken. Section 5 item 1 is not needed for this case.
 - **The list of sets to make (4 Dec 19:36 UTC): cause found, as read from the log.** The server handed the list out at 19:36:07. At 19:35 the operator had sent the channel set back to be made again; at 19:36:29 to 19:36:34 the assistant ran the round and its rewrite, which ordered that set. From then the list was held until the new channel set was back and judged (`chat_flow` shows the list only at step 2 or while a rewrite waits). The answer at 19:36:41 met a list that was held. It came back at 19:50 and was taken at 19:50:54. So it is the case "it is being made again": as built, refused with the true sentence and the words kept. It is not recorded at that moment; that would need the rule "the first sets are judged before the others are ordered" to change. I did not run the code on that session to confirm.
 - **Two more refusals of the same kind, not covered by E** (VW-29, 5 Dec): 02:13, a made set of one picture: the operator wanted the thing's approved footage picture as the reference in place of the made set, which the card did not offer (`use:<footage picture>` refused; read on the server: it is a footage frame, approved, never refused). 02:25, a set of three: the operator approved two pictures at once; the card takes one.
+
+## 6b. Dry run on real runs, 6 Dec (read-only; Claude's script, `vw2-archive/2026-12-06/release-0.140.0/dry.py`)
+
+- On VW-27, VW-28, VW-29 and VW-30 the new code hands out the same decision as the code before it, with no error.
+- Refused answers on VW-29 and VW-30 get the new sentences, and the real lists of all steps build on both (36 and 63 decisions).
+- **Timing on real runs, which corrects section 5 item 5:** reading every step's list takes 1.3 seconds on VW-30 and 6 seconds on VW-29, so a refused answer takes 2 to 9 seconds. One `vw visuals next` takes 4 to 14 seconds there.
 
 ## 7. Before a deploy
 

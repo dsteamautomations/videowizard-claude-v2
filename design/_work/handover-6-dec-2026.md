@@ -4,19 +4,18 @@ For the next thread and for SK. Written by Claude from the files named below, no
 
 "W329" in SK's request is read as **VW-29**.
 
-## 1. Start here: live and local are not the same
+## 1. Start here: what is live
 
 | | State |
 |---|---|
-| **Live** | Server 0.139.1, plugin 0.119.0. VM = `origin/main` = `b5b8f91` (hotfix, defect 93). |
-| **Local, uncommitted** | Worktree `C:\Coworkspace\Review Videobuilder Tool\vw2-look-labels`, branch `set1-3-dec`, at `b5b8f91` plus the changes in section 4. Nothing of it is on the VM. |
+| **Release 0.140.0** | Server 0.140.0, plugin 0.119.0 (unchanged). Changes A to E and the idle set, committed on 6 Dec on branch `set1-3-dec` (worktree `C:\Coworkspace\Review Videobuilder Tool\vw2-look-labels`). SK said to commit and deploy it on 6 Dec. |
+| **Is it live?** | The memory file `vw2-live-6-dec-0140` says whether the deploy went through, the commit on the VM and the rollback tag. Before it: 0.139.1, `b5b8f91`. Check with `/api/meta` on the live server. |
 
-**The new thread's first task (SK, 6 Dec): take the live version and build a fresh knowledge base from it.** Two things follow:
-
-- A knowledge base built from live (`b5b8f91`) will **not** contain changes A to E or the idle set. They exist only as uncommitted files in the worktree above.
-- **Do not reset, clean, check out over or delete that worktree.** Read live from a new worktree or from `origin/main`.
+**The new thread's first task (SK, 6 Dec): take the live version and build a fresh knowledge base from it.** Read live from `origin/main` once the memory file says the release is pushed there.
 
 I have not asked SK what form the knowledge base takes (what it covers, where it is kept). Ask that first, as one question.
+
+**The new thread's first build: "take back a refused picture"** (section 5, item 1): approved by SK on 6 Dec, no code written.
 
 ## 2. VW-29: the open points
 
@@ -64,24 +63,26 @@ Related notes: `pictures-shown-again-5-dec.md`, `answer-refused-and-shown-again-
 - 4 Dec, 0.139.0 / plugin 0.119.0: Set 3 (step lines, "first video" and "final version") and Set 4 (heading case).
 - 4 Dec, 0.138.0 / plugin 0.118.0: Set 1, defects 86 and 87.
 
-**Built locally, not committed, not deployed:**
+**Release 0.140.0 (6 Dec; server only, no worker code, no plugin change):**
 
 | Set | What | Files | Report |
 |---|---|---|---|
 | Changes A to E (approved 5 Dec) | An answer to any decision the server showed is taken; a true refusal with the operator's words kept; "shown before" said; "Use this one" for a footage picture | `server/app/chat_flow.py` (CRLF), `server/app/page_flow.py`, new `server/unit/test_shown_answer_5_dec_pure.py`, `server/unit/test_design211c_lines_pure.py` | `answer-any-shown-decision-build-report-5-dec.md` |
 | Idle set (items 12, 14, 16, 29) | Warning names, the plugin's read not logged as a refusal, the Direction's lengths, "not seen" and the round count | `server/app/runlog.py`, `visual_contract.py`, `visuals_stage.py`, three changed unit tests, new `server/unit/test_idle_set_5_dec_pure.py` | `idle-set-requirements-5-dec.md` |
 
-Tests (Claude ran them on the builder PC): full unit suite 5,113 passed, 5 failed, 9 skipped. The 5 fail on the live commit too. Database tests not run. Output: `vw2-archive/2026-12-05/unit-full-a-to-e-final3.txt`.
+Tests (Claude ran them on the builder PC): full unit suite 5,116 passed, 2 failed, 9 skipped. The 2 failed before this release too (`test_design221_p4_pure`, `test_review_page_browser`). Database tests not run. Output: `vw2-archive/2026-12-06/release-0.140.0/unit-full.txt`.
 
-**Owed on A to E** (report, sections 5 and 6a): three dependency pairs untested with real code; no real-shaped session with four steps waiting; timing only on a small film; nothing tried on a real run.
+Dry run before the restart (Claude's read-only script on the live server, `vw2-archive/2026-12-06/release-0.140.0/dry.py`): on VW-27, VW-28, VW-29 and VW-30 the new code hands out the same decision as the code before it, with no error; refused answers on VW-29 and VW-30 get the new sentences. Reading every step's list takes 1.3 seconds on VW-30 and 6 seconds on VW-29, so a refused answer takes 2 to 9 seconds there (one `vw visuals next` takes 4 to 14).
 
-**Owed at commit:** design/35 rows for the older ways (rows stand at 525; pin `range(490, 526)`), `SERVER_VERSION`, the day's log. Server restart only; no worker code changed.
+**Owed on A to E** (report, sections 5 and 6a): three dependency pairs untested with real code; nothing tried on an operator's run. **Watch the first operator run after the deploy.**
+
+design/35 rows stand at 534; the pin in `server/unit/test_rel3_housekeeping_pure.py` is `range(490, 535)`.
 
 ## 5. Waiting on SK
 
-1. **Take back a refused picture**: requirement written 6 Dec, not approved: `take-back-a-refused-picture-requirements-6-dec.md`. One point in it contradicts SK's decision of 22 Nov on takes; it is flagged there.
-2. Commit and deploy of changes A to E.
-3. The idle set: its two defaults (items 12 and 29) and its commit.
+1. **Take back a refused picture**: requirement approved by SK on 6 Dec as written (pictures and sets get one confirmation; takes stay one click): `take-back-a-refused-picture-requirements-6-dec.md`. Not built. To build in the new thread: tests first, run red before the code. Two parts of it are not read yet (the way back to an earlier set; how a refusal's reason is stored).
+2. The idle set went out with two choices of Claude's that SK has not confirmed (item 12: an unknown warning name is warned, not refused; item 29: the round count is fixed, the refusal's words are not). Both can be changed.
+3. Not in any requirement: a footage picture used in place of a made set (VW-29, 5 Dec 02:13).
 4. Small faces in AI video: four decisions (`small-face-rule-requirements-4-dec.md`).
 5. The rule questions of section 2.
 6. Carried over (E1 to E8 in `observations-and-requirements-4-dec.md`): laptops need plugin 0.119.0 at the next stable release; the cost shown is 28 to 37 % above real.
@@ -104,7 +105,7 @@ They are in the memory index (`MEMORY.md`) and the two `CLAUDE.md` files. The on
 
 ## 7. Where things are
 
-- Notes of 3 to 6 Dec: `vw2-look-labels\design\_work\` (all untracked).
+- Notes of 3 to 6 Dec: `vw2-look-labels\design\_work\` committed with release 0.140.0.
 - Evidence and scripts: `C:\Coworkspace\Review Videobuilder Tool\vw2-archive\<date>\`.
 - VW-29's run id: `e23b11f9-4964-4de8-b85c-d3e6f49fc848`.
 - Learnings log: `C:\Coworkspace\VW-Learnings`.
