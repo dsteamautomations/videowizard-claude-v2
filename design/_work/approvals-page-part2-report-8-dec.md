@@ -16,7 +16,7 @@ Built on the branch `approvals-page` in the worktree `vw2-approvals-page`. **Not
 | `77517f9`, `57b6600` | What the second look found (points 8 to 10 below); every route of the page gives the one plain sentence |
 | `e477c89` | SK's rule for reference pictures; the list for test S29 (section 18); one field kept apart (point 11) |
 | `592807e` | **Test S29, built on SK's word ("Yes, build S29")**: the operator's reference pictures go to the picture service with the request for the new try |
-| the commit after it | What the review of that build found (points 18 to 22 below); this report |
+| `3554d2f` | What the review of that build found (points 18 to 22 below); this report |
 
 Versions: server `0.142.0`, plugin `0.121.0`, `PLUGIN_MIN_VERSION` `0.121.0` (an older tool is told to update).
 
