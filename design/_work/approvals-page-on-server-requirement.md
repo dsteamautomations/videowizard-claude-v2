@@ -727,6 +727,8 @@ Before: the operator's reference pictures were kept with the rejection and hande
 
 ### As built (8 Dec): where the build differs from the list above, and why
 
+SK was asked about the three points that change what he approved (1, 2 and 10) and accepted all three as built on 8 Dec ("Yes, all three").
+
 1. **The job lines are worded differently (point 4 of "What will change").** No quote marks, and the operator's words once:
    - for each picture: `Image k is a guide the operator gave for this try: take from it only what the operator asks below.` With no words: `Image k is a guide the operator gave for this try: it shows the subject and the arrangement they want.`
    - once, when there are words: `What the operator asks of the guide pictures: <the operator's words>.`

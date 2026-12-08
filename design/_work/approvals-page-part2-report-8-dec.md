@@ -106,7 +106,7 @@ Where the tests of three lines of the list are, for a reader who looks for them:
 
 ## What needs SK's word
 
-1. Test S29 is approved and built. Three things in it differ from the approved list and are his to confirm or take out (section 18, "As built"): the wording of the job line (point 13 above), the remake that keeps the pictures (point 15), and a wish no longer joining "Not this" (point 18).
+1. Test S29 is approved and built. Three things in it differ from the approved list and are his to confirm or take out (section 18, "As built"): the wording of the job line (point 13 above), the remake that keeps the pictures (point 15), and a wish no longer joining "Not this" (point 18). SK accepted all three as built on 8 Dec ("Yes, all three").
 2. The deploy: server and plugin together. It is a stable release, because every operator's laptop needs the new plugin (an older tool is refused with "update"). It includes migration `016_page_drafts.sql` on the live database and a restart of the server and the workers.
 3. A look at the VM's proxy setting for the largest upload (read only).
 
