@@ -43,7 +43,11 @@ W = {
     'say_reject': 'Rejected. Claude\'s helpers rebuild it with your words: "{words}"', 'say_plain': 'It is made again without the {finish}. You see it again here.',
     'say_answer': 'Your answer: {choice}. Claude acts on it.',
     'hint_style': 'What should change?', 'hint_still': 'What should change in this picture?', 'hint_step': 'What should change in step {n}?', 'hint_reject': 'What is wrong with it?',
-    'go': 'Send these words',
+    'go': 'Save these words',   # section 16 R4 (SK, 8 Dec 2026): nothing is sent by this button; only "Send my answers" sends. Before: 'Send these words'
+    'hint_no': 'What should the new one show? You can leave this empty.', 'go_no': 'Make another',   # R1: "No, make another" opens the words box on the page; the words are optional
+    'hint_answer': 'Anything to add for Claude? You can leave this empty.',   # R2: the same box under a question's choice
+    'why_refs': ' With {n} reference {pictures}.',   # R3: the operator's reference pictures, named on the earlier try
+    'guides_tell': 'The operator gave {n} reference {pictures} for the new try of {name}: look at each file before you write the new request, and follow it for what the operator\'s words ask.',
     # release 1, B1 (SK, 20 Nov 2026): one click. The second box ("Use it all the same?", "Go back") and the typed reason of a held drawing are retired
     # (design/35 rows 275, 276): the warning is in view before the buttons, and Yes or Select records at once as approved against the check
     'against_note': "Used all the same: the operator's one click, with the warning in view.", 'log_against': 'approved against the check: {faults}',
@@ -1038,7 +1042,8 @@ def earlier_tries(session, ref):
 def _why(r):
     rej = r.get('rejection') or {}
     notes = str(rej.get('notes') or '').strip()
-    return W['why'].format(words=notes) if notes else rej['cause'] if rej.get('cause') else W['why_none']
+    n = len(rej.get('guides') or [])   # section 16 R3: the operator's reference pictures for the next try
+    return (W['why'].format(words=notes) if notes else rej['cause'] if rej.get('cause') else W['why_none']) + (W['why_refs'].format(n=n, pictures='picture' if n == 1 else 'pictures') if n else '')
 
 
 def _details(ref, made_from=None):
@@ -1064,7 +1069,7 @@ def _made_from(session, plan, ref):
 
 def _fix_button(which, hint, faults, say):
     return {'label': W['correct'] if which == 'correct' else which, 'choice': 'correct', 'act': 'fix', 'needs_words': True, 'hint': hint, 'go': W['go'],
-            'prefill': ' '.join(faults), 'say': say}
+            'prefill': ' '.join(faults), 'say': say, 'refs': True}   # section 16 R3: reference pictures may go with the words
 
 
 def picture_line(store, session, plan, ref, style=False, now=None):
@@ -1079,7 +1084,7 @@ def picture_line(store, session, plan, ref, style=False, now=None):
     which = ORDINAL.get(len(tries) + 1, 'a new') if tries else 'a new'
     yes = {'label': W['yes_' + kind], 'choice': 'yes', 'act': 'approve', 'needs_words': False, 'say': W['say_style'] if style else W['say_still'].format(at=w['at']),
            **({'against': True} if check['state'] == 'fail' else {})}   # release 1, B1: one click; the page and the log say it went against the check
-    no = {'label': W['no'], 'choice': 'no', 'act': 'again', 'needs_words': False,
+    no = {'label': W['no'], 'choice': 'no', 'act': 'again', 'needs_words': False, 'optional': True, 'refs': True, 'hint': W['hint_no'], 'go': W['go_no'],   # section 16 R1, R3: the page opens the words box; the words may be empty
           'say': W['say_no_style'] if style else (W['say_no_still_n'].format(which=which) if tries else W['say_no_still'].format(which=which))}
     fix = _fix_button('correct', W['hint_style' if style else 'hint_still'], check['faults'], W['say_fix_' + kind])
     line = {'kind': kind, 'name': W['style_name'] if style else name_of(session, plan, ref), 'kind_words': W['kind_' + kind], 'ask': W['ask_' + kind],
@@ -1162,7 +1167,7 @@ def drawn_line(store, session, plan, job, check, fin, motion_take, brief_now=Non
     pics = before + ([{'_key': sheet_key, '_mark': str(res.get('sha256') or ''), 'label': W['sheet'], 'role': 'sheet'}] if sheet_key else []) + after
     select = {'label': W['select'], 'choice': 'select', 'act': 'select', 'needs_words': False, 'say': W['say_select'].format(at=w['at']),
               **({'against': True} if held else {})}   # release 1, B1: one click, no typed reason; `held` says why above the buttons
-    buttons = [select, {'label': W['reject'], 'choice': 'reject', 'act': 'reject', 'needs_words': True, 'hint': W['hint_reject'], 'go': W['go'],
+    buttons = [select, {'label': W['reject'], 'choice': 'reject', 'act': 'reject', 'needs_words': True, 'hint': W['hint_reject'], 'go': W['go'], 'refs': True,
                         'prefill': ' '.join(view['faults']) if view['state'] == 'fail' else '', 'say': W['say_reject']}]
     if listed:
         buttons.append({'label': W['plain'], 'choice': 'plain', 'act': 'plain', 'needs_words': False, 'say': W['say_plain'].format(finish=listed)})
@@ -1183,7 +1188,8 @@ def question_line(session, plan, item, q, ref):
     labels = [plain(c)[:1].upper() + plain(c)[1:] for c in choices]
     return {'kind': 'question', 'name': (name_of(session, plan, ref) if ref else str(item)), 'kind_words': W['kind_question'], 'ask': plain(q.get('question')), 'from': W['q_from'],
             'pics': [_pic(ref, name_of(session, plan, ref), 'main')] if ref and ref.get('sha256') and ref.get('key') else [],
-            'buttons': [{'label': l[:60], 'choice': f'c{i}', 'act': 'answer', 'needs_words': False, 'say': W['say_answer'].format(choice=l)} for i, l in enumerate(labels, 1)][:4],
+            'buttons': [{'label': l[:60], 'choice': f'c{i}', 'act': 'answer', 'needs_words': False, 'optional': True, 'refs': True, 'hint': W['hint_answer'], 'go': l[:60],   # section 16 R2
+                         'say': W['say_answer'].format(choice=l)} for i, l in enumerate(labels, 1)][:4],
             'details': []}
 
 

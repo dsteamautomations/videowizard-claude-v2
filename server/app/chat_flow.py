@@ -1928,7 +1928,7 @@ def _waiting_cards(ctx):
             about = [x for x in V._holds(store, session, it) if x in shot_names] if plan else []   # part H: the shot, or the shots that show the thing
             seen = [_pic(run, it, f'question-{it}')] if ref and ref.get('sha256') else [x for x in (P.shot_picture(session, sid) for sid in about[:3]) if x]
             item = _item(f'question:{it}', 'question', where, line['ask'] if line else q['question'],
-                         lambda choice, quote, words, it=it, choices=choices: V.answer(store, user, run, outputs, it, words or choices[int(choice[1:]) - 1]), buttons[:4],
+                         lambda choice, quote, words, it=it, choices=choices, note='': V.answer(store, user, run, outputs, it, words or choices[int(choice[1:]) - 1], **({'note': note} if note else {})), buttons[:4],   # `note` (section 16 R2): words the page gives beside a choice
                          text='\n'.join(f'- {c}' for c in shown) if len(shown) > 4 or any(len(c) > 40 for c in shown) else '', more=buttons[4:],
                          show=seen, head=(f'{title(about[0])}\n' if len(about) == 1 else '') + P.heading_text(session, plan, about, most=3) if about else '')
             if line:   # design/217: a question about a made picture is a line of step 6; a size or fact question stays in the chat
@@ -1957,7 +1957,7 @@ def _waiting_cards(ctx):
                     s_['references'][ref['id']]['rejection'].update(cause=SPARE_CAUSE, quote=quote)
                     V.save_session(store, run, s_)
                     return {'tell': SPARE_TOLD}
-                return V.reject_reference(store, user, run, outputs, ref['id'], '' if choice == 'no' else words, quote, conn)   # design/217 (F4): a bare No carries no reason
+                return V.reject_reference(store, user, run, outputs, ref['id'], '' if choice == 'no' and words.lower().rstrip('.') in V.BARE_NO else words, quote, conn)   # section 16 R1 (SK, 8 Dec 2026): a No carries the operator's words when they gave some; a bare No still carries no reason (design/217 F4). Before: a No never carried words
             if line:   # design/217: the style sheet and a still say the page's words in the chat too (F1: the check from Claude's look and the program's lines)
                 faults = line['check']['faults'] if ref.get('parent_wanted') else None   # fix set A2.2: the card says plainly what its Yes carries
                 early = '' if faults is None else '- ' + (P._named(P.W['parent_card_failed'].format(lines=' '.join(faults)), line['check'].get('who')) if faults else P.W['parent_card']) + '\n'

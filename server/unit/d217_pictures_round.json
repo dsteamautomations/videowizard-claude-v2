@@ -53,8 +53,8 @@
    "from": "The server asks this about a picture already made. Nothing is made until you answer.",
    "pics": [{"code": "p13e339d10000", "label": "The first try of the kiln shot", "role": "main"}],
    "buttons": [
-    {"label": "Make a new picture", "choice": "c1", "act": "answer", "needs_words": false, "say": "Claude asks for a new picture that starts before the action."},
-    {"label": "Use this one anyway", "choice": "c2", "act": "answer", "needs_words": false, "say": "This picture is approved as it is."}
+    {"label": "Make a new picture", "choice": "c1", "act": "answer", "needs_words": false, "optional": true, "refs": true, "hint": "Anything to add for Claude? You can leave this empty.", "go": "Make a new picture", "say": "Claude asks for a new picture that starts before the action."},
+    {"label": "Use this one anyway", "choice": "c2", "act": "answer", "needs_words": false, "optional": true, "refs": true, "hint": "Anything to add for Claude? You can leave this empty.", "go": "Use this one anyway", "say": "This picture is approved as it is."}
    ],
    "details": []
   },
@@ -74,8 +74,8 @@
    },
    "buttons": [
     {"label": "Yes, use this look", "choice": "yes", "act": "approve", "needs_words": false, "say": "Approved. The first picture of every graphic is made from it."},
-    {"label": "No, make another", "choice": "no", "act": "again", "needs_words": false, "say": "Rejected. Claude asks for a new style sheet."},
-    {"label": "Correct it", "choice": "correct", "act": "fix", "needs_words": true, "hint": "What should change?", "go": "Send these words", "prefill": "", "say": "Rejected. Claude asks for a new one with your words: \"{words}\""}
+    {"label": "No, make another", "choice": "no", "act": "again", "needs_words": false, "optional": true, "refs": true, "hint": "What should the new one show? You can leave this empty.", "go": "Make another", "say": "Rejected. Claude asks for a new style sheet."},
+    {"label": "Correct it", "choice": "correct", "act": "fix", "needs_words": true, "hint": "What should change?", "go": "Save these words", "refs": true, "prefill": "", "say": "Rejected. Claude asks for a new one with your words: \"{words}\""}
    ],
    "details": [["How it was asked for", ["Asset: style sheet for every drawn graphic of a 16:9 documentary film, one flat illustration, no photograph, no panels, no borders."]], ["How it was made", ["Picture AI: a new picture", "Made from: nothing", "Size: 2752x1536"]]]
   },
@@ -103,8 +103,8 @@
    },
    "buttons": [
     {"label": "Yes, put it in the film", "choice": "yes", "act": "approve", "needs_words": false, "say": "Approved and placed in the film at 1:35.1."},
-    {"label": "No, make another", "choice": "no", "act": "again", "needs_words": false, "say": "Rejected. Claude asks for a new picture for this shot."},
-    {"label": "Correct it", "choice": "correct", "act": "fix", "needs_words": true, "hint": "What should change in this picture?", "go": "Send these words", "prefill": "", "say": "Rejected. Claude asks for a new picture with your words: \"{words}\""}
+    {"label": "No, make another", "choice": "no", "act": "again", "needs_words": false, "optional": true, "refs": true, "hint": "What should the new one show? You can leave this empty.", "go": "Make another", "say": "Rejected. Claude asks for a new picture for this shot."},
+    {"label": "Correct it", "choice": "correct", "act": "fix", "needs_words": true, "hint": "What should change in this picture?", "go": "Save these words", "refs": true, "prefill": "", "say": "Rejected. Claude asks for a new picture with your words: \"{words}\""}
    ],
    "details": [["How it was asked for", ["Asset: the still picture of a 16:9 documentary shot, a single real photograph, one view."]], ["The approved looks it was made from", ["The building", "The wall"]], ["How it was made", ["Picture AI: an edit of earlier pictures", "Size: 2752x1536"]]]
   },
@@ -134,8 +134,8 @@
    "buttons": [
     {"label": "Yes, put it in the film", "choice": "yes", "act": "approve", "needs_words": false, "say": "Approved and placed in the film at 1:40.6.",
      "sure": {"ask": "Claude's check found 4 problems in this picture. Use it all the same?", "go": "Use it all the same", "back": "Go back"}},
-    {"label": "No, make another", "choice": "no", "act": "again", "needs_words": false, "say": "Rejected. Claude asks for a third picture."},
-    {"label": "Correct it", "choice": "correct", "act": "fix", "needs_words": true, "hint": "What should change in this picture?", "go": "Send these words",
+    {"label": "No, make another", "choice": "no", "act": "again", "needs_words": false, "optional": true, "refs": true, "hint": "What should the new one show? You can leave this empty.", "go": "Make another", "say": "Rejected. Claude asks for a third picture."},
+    {"label": "Correct it", "choice": "correct", "act": "fix", "needs_words": true, "hint": "What should change in this picture?", "go": "Save these words", "refs": true,
      "prefill": "The pan should be on the worker's head, not on the ground. Two distant workers, not three. A face that is no one from the footage. Every distant worker in pale cream or white.",
      "say": "Rejected. Claude asks for a new picture with your words: \"{words}\""}
    ],
@@ -171,11 +171,11 @@
    "buttons": [
     {"label": "Yes, use all 3 steps", "choice": "yes", "act": "approve", "needs_words": false, "say": "All 3 steps approved and placed in the film at 1:44.8, played as a build.",
      "sure": {"ask": "Claude's check found 1 problem in step 3, and steps 2 and 3 look almost the same. Use all 3 steps all the same?", "go": "Use all 3 steps all the same", "back": "Go back"}},
-    {"label": "Correct 1", "choice": "correct:1", "act": "fix", "needs_words": true, "hint": "What should change in step 1?", "go": "Send these words", "prefill": "",
+    {"label": "Correct 1", "choice": "correct:1", "act": "fix", "needs_words": true, "hint": "What should change in step 1?", "go": "Save these words", "refs": true, "prefill": "",
      "say": "Step 1 is made again with your words: \"{words}\". Steps 2 and 3 are made again from it."},
-    {"label": "Correct 2", "choice": "correct:2", "act": "fix", "needs_words": true, "hint": "What should change in step 2?", "go": "Send these words", "prefill": "",
+    {"label": "Correct 2", "choice": "correct:2", "act": "fix", "needs_words": true, "hint": "What should change in step 2?", "go": "Save these words", "refs": true, "prefill": "",
      "say": "Step 2 is made again with your words: \"{words}\". Step 3 is made again from it."},
-    {"label": "Correct 3", "choice": "correct:3", "act": "fix", "needs_words": true, "hint": "What should change in step 3?", "go": "Send these words", "prefill": "The label should read 'Lower environmental footprint', letter for letter.",
+    {"label": "Correct 3", "choice": "correct:3", "act": "fix", "needs_words": true, "hint": "What should change in step 3?", "go": "Save these words", "refs": true, "prefill": "The label should read 'Lower environmental footprint', letter for letter.",
      "say": "Step 3 is made again from step 2 with your words: \"{words}\"."}
    ],
    "details": [["How step 1 was asked for", ["Image 1 is the film's approved style picture: take its palette, line weight, label style and flat cream background, nothing else."]], ["How it was made", ["Picture AI. Step 1 is made from the style sheet; each later step from the step before it."]]]
@@ -207,7 +207,7 @@
    },
    "buttons": [
     {"label": "Select: use it in the film", "choice": "select", "act": "select", "needs_words": false, "say": "Selected. It goes in the film at 0:38.2."},
-    {"label": "Reject", "choice": "reject", "act": "reject", "needs_words": true, "hint": "What is wrong with it?", "go": "Send these words", "prefill": "", "say": "Rejected. Claude's helpers rebuild it with your words: \"{words}\""},
+    {"label": "Reject", "choice": "reject", "act": "reject", "needs_words": true, "hint": "What is wrong with it?", "go": "Save these words", "refs": true, "prefill": "", "say": "Rejected. Claude's helpers rebuild it with your words: \"{words}\""},
     {"label": "Take the effect away", "choice": "plain", "act": "plain", "needs_words": false, "say": "It is made again without the soft grain and darker corners. You see it again here."}
    ],
    "details": [["How it was made", ["Built as a web animation by Claude helpers on the laptop, rendered to video by the server. No picture AI.", "Length: 6.88 s at 25 frames a second."]]]
@@ -241,7 +241,7 @@
     {"label": "Select: use it in the film", "choice": "select", "act": "select", "needs_words": true, "hint": "Why is it right for the film all the same?", "go": "Select it with this reason", "prefill": "",
      "need": "Write your reason first. It is kept with the film.",
      "say": "Selected. It goes in the film at 0:53.0. Your reason: \"{words}\""},
-    {"label": "Reject", "choice": "reject", "act": "reject", "needs_words": true, "hint": "What is wrong with it?", "go": "Send these words",
+    {"label": "Reject", "choice": "reject", "act": "reject", "needs_words": true, "hint": "What is wrong with it?", "go": "Save these words", "refs": true,
      "prefill": "The finished section should hold still at the end with four complete courses. Every full brick the same size, about 3 : 1.5 : 1.",
      "say": "Rejected. Claude's helpers rebuild it with your words: \"{words}\""}
    ],
@@ -268,8 +268,8 @@
    },
    "buttons": [
     {"label": "Yes, put it in the film", "choice": "yes", "act": "approve", "needs_words": false, "say": "Approved and placed in the film at 2:10.4."},
-    {"label": "No, make another", "choice": "no", "act": "again", "needs_words": false, "say": "Rejected. Claude asks for a new picture for this shot."},
-    {"label": "Correct it", "choice": "correct", "act": "fix", "needs_words": true, "hint": "What should change in this picture?", "go": "Send these words", "prefill": "", "say": "Rejected. Claude asks for a new picture with your words: \"{words}\""}
+    {"label": "No, make another", "choice": "no", "act": "again", "needs_words": false, "optional": true, "refs": true, "hint": "What should the new one show? You can leave this empty.", "go": "Make another", "say": "Rejected. Claude asks for a new picture for this shot."},
+    {"label": "Correct it", "choice": "correct", "act": "fix", "needs_words": true, "hint": "What should change in this picture?", "go": "Save these words", "refs": true, "prefill": "", "say": "Rejected. Claude asks for a new picture with your words: \"{words}\""}
    ],
    "details": [["How it was made", ["Picture AI: a new picture", "Size: 2752x1536"]]]
   }

@@ -3318,7 +3318,7 @@ def ask(store, user, run, outputs, item, question, choices, cost_inr=None, keeps
                          + f"nothing is made from {item} until a plan change proposed with `--answers {item}` applies it."}
 
 
-def answer(store, user, run, outputs, item, words):
+def answer(store, user, run, outputs, item, words, note=''):
     """The operator's answer closes the question; a server-raised one acts on it (fork 3 keeps one picture for the slot; fork 4 clears the parent)."""
     session = session_of(store, run, outputs)
     q = (session.get('questions') or {}).get(item)
@@ -3336,6 +3336,9 @@ def answer(store, user, run, outputs, item, words):
     if q.get('fork') == 'not_yet' and words == q['choices'][1]:   # F3: approved anyway, on the operator's word; the flaw is theirs to carry as a parent too
         session['references'][item].update(not_yet_ok=True, parent_ok=True)
     record = {**q, 'answer': words, 'answered_by': user['id'], 'answered_at': datetime.now(timezone.utc).isoformat()}
+    note = ' '.join(str(note or '').split())
+    if note:   # section 16 R2 (SK, 8 Dec 2026): the operator's words beside the choice they pressed on the page; the choice stays the answer
+        record['note'] = note
     if not q.get('fork'):   # release 1 of 27 Nov 2026, part F: the assistant's own question; its answer holds the item until it is applied
         record['holds'] = _holds(store, session, item)
         if q.get('keeps') and words == q['keeps']:

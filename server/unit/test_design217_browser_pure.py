@@ -235,7 +235,10 @@ def test_a_question_of_claude(browser):
     assert bar(pg) == [b['label'] + b['say'] for b in QUESTION['buttons']] and pg.locator('#pbar small').all_text_contents() == [b['say'] for b in QUESTION['buttons']]   # each button says what happens
     assert pg.locator('#pcheck').count() == 0
     assert pg.locator('#sbig figure').count() == 1 and pg.locator('#sfootage').count() == 0
-    pg.locator('#pbar [data-choice="c2"]').click()
+    pg.locator('#pbar [data-choice="c2"]').click()                                        # section 16 R2 (8 Dec 2026): a choice opens the words box; before, one click answered
+    c2 = btn(QUESTION, 'c2')
+    assert pg.locator('#spanel label[for="sfix"]').text_content() == c2['hint'] and pg.locator('#sfixsend').text_content() == c2['go'] and pg.locator('#sfix').input_value() == ''
+    pg.locator('#sfixsend').click()                                                       # the words may be left empty
     got = saved(pg, 'l01', 'c2')
     assert got['key'] == QUESTION['key'] and got['item'] == QUESTION['item'] and got['notes'] == '' and set(got) == {'key', 'item', 'choice', 'notes', 'at'}
     row = pg.locator('#srail .srow[data-line="l01"]')
@@ -267,7 +270,10 @@ def test_the_style_sheet(browser):
     assert heads == [STYLE['check']['passed_head'], STYLE['check']['advice_head']] + [d[0] for d in STYLE['details']] and pg.locator('.smore .sbody').count() == 0
     pg.locator('.smore [data-acc="d0"]').click()
     assert pg.locator('.smore .sbody li').all_text_contents() == STYLE['check']['passed']
-    pg.locator('#pbar [data-choice="no"]').click()                                        # D7: a bare No, no reason, no question
+    pg.locator('#pbar [data-choice="no"]').click()                                        # section 16 R1 (8 Dec 2026): No opens the words box; before (D7): a bare No, no reason, no question
+    no = btn(STYLE, 'no')
+    assert pg.locator('#spanel label[for="sfix"]').text_content() == no['hint'] and pg.locator('#sfixsend').text_content() == no['go'] == 'Make another'
+    pg.locator('#sfixsend').click()                                                       # the words may be left empty: a bare No still
     got = saved(pg, 'l02', 'no')
     assert got['notes'] == '' and pg.locator('#spanel').count() == 0
     assert btn(STYLE, 'no')['say'] in pg.locator('#sanswer').text_content()
@@ -486,7 +492,7 @@ def test_a_still_not_checked_and_with_no_footage_before(browser):
 
 def test_the_end_card_lists_what_will_happen(browser):
     pg = page(browser)
-    plan = [(QUESTION, 'c1', None), (STYLE, 'yes', None), (BUILDING, 'no', None), (KILN, 'yes', 'sure'), (STEPS, 'correct:1', 'Fewer icons.'), (CAVITIES, 'select', None), (WALL, 'reject', ''), (HOUSING, 'yes', None)]
+    plan = [(QUESTION, 'c1', ''), (STYLE, 'yes', None), (BUILDING, 'no', ''), (KILN, 'yes', 'sure'), (STEPS, 'correct:1', 'Fewer icons.'), (CAVITIES, 'select', None), (WALL, 'reject', ''), (HOUSING, 'yes', None)]
     for l, choice, more in plan:
         go(pg, l)
         pg.locator(f'#pbar [data-choice="{choice}"]').click()

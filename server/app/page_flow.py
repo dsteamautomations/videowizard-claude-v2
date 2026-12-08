@@ -1145,8 +1145,29 @@ def _pictures_answer(ctx, a, choice, words):
     button = next((b for b in buttons if b['choice'] == choice), None)
     V.need(button, f"Not an answer to this line: {choice!r}. Its answers are: " + ', '.join(b['label'] for b in buttons) + '.')
     V.need(not button['needs_words'] or words, button.get('need') or P.PAGE['words_need'])
+    V.need(not a.get('guides_error'), f"Your reference picture was not taken: {a.get('guides_error')}")
     CF.hint_on_page(ctx, item, button)
-    return button['label'] + (f': {words}' if words else ''), item['_run'](choice, button['label'], words)
+    was = {k for k, r in ctx['session']['references'].items() if r.get('status') == 'rejected'} if a.get('guides') else set()
+    if button.get('act') == 'answer':   # section 16 R2 (SK, 8 Dec 2026): a question's choice stays the answer; the operator's words go beside it
+        out = item['_run'](choice, button['label'], '', **({'note': words} if words else {}))
+    else:
+        out = item['_run'](choice, button['label'], words)
+    if a.get('guides'):
+        _keep_guides(ctx, item['_line'], a, words, was)
+    return button['label'] + (f': {words}' if words else ''), out
+
+
+def _keep_guides(ctx, line, a, words, was):
+    """Section 16 R3 (SK, 8 Dec 2026): the reference pictures the operator gave with an answer that has something made again. Kept with the film
+    under the line's key (`session['guides']`: the line in the operator's words, their words, each picture's file), and with the picture this answer
+    rejected, so the earlier try names them. They are a guide for the assistant; nothing sends them to the picture service by itself."""
+    session = V.session_of(ctx['store'], ctx['run'], ctx['outputs'])
+    session.setdefault('guides', {})[a['key']] = {'name': line['name'], 'words': words, 'files': [{'key': g['key'], 'name': g['name']} for g in a['guides']],
+                                                 'at': datetime.now(timezone.utc).isoformat(), 'by': ctx['user']['id']}
+    for k, r in session['references'].items():   # the picture rejected by this answer (a step corrected: that step, not the later ones made again with it)
+        if r.get('status') == 'rejected' and k not in was and not (r.get('rejection') or {}).get('cause'):
+            r['rejection']['guides'] = [dict(g) for g in a['guides']]
+    V.save_session(ctx['store'], ctx['run'], session)
 
 
 def _spec_answer(ctx, key, choice, words, item_id, items=None):

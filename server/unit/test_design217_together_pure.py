@@ -200,15 +200,16 @@ def test_the_round_drawn_by_the_page_answered_there_and_recorded_by_the_server(s
     q, sty, d1, d2 = doc['lines'][0], L['The look of the graphics'], L['What the cavities do (D1)'], L['The wall builds itself (D2)']
     s1, s2, g, s3 = L['The finished three-storey building'], L['The kiln worker with the clay pan'], L['Fewer bricks, fewer resources (G1)'], [l for l in doc['lines'] if l['kind'] == 'still'][-1]
     # answer every line on the page
-    plan_ = [(q, 'c2', None), (sty, 'yes', None), (d1, 'plain', None), (d2, 'select', None), (s1, 'no', None),   # release 1, B1: Select and Yes against the check are one click
+    plan_ = [(q, 'c2', ''), (sty, 'yes', None), (d1, 'plain', None), (d2, 'select', None), (s1, 'no', ''),   # section 16 (8 Dec 2026): a question's choice and No open the words box; left empty here   # release 1, B1: Select and Yes against the check are one click
              (s2, 'yes', None),(g, 'correct:2', 'The icons should turn green.'), (s3, 'correct', 'Two workers, not three.')]
     for l, choice, more in plan_:
         go(view, l)
         view.locator(f'#pbar [data-choice="{choice}"]').click()
         if more == 'sure':
             view.locator('#ssure').click()
-        elif more:
-            view.locator('#sfix').fill(more)
+        elif more is not None:
+            if more:
+                view.locator('#sfix').fill(more)
             view.locator('#sfixsend').click()
         saved(view, l['line'], choice)
     view.wait_for_selector('#send li')

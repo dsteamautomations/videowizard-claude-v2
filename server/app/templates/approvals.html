@@ -1491,7 +1491,7 @@ function pThing(l){
   side.push(mk('h3',{class:'sansh'+(l.kind==='question'?' pask':''),id:'sansh'},l.ask||''));
   const yes=l.check&&l.check.state==='pass';
   const bar=(l.buttons||[]).map((b,i)=>mk('button',{class:'sbtn'+(l.kind==='question'?' pq':'')+(yes&&(b.act==='approve'||b.act==='select')?' primary':'')+(b.act==='reject'?' danger':''),type:'button','data-act':b.act,'data-choice':b.choice,
-    'aria-expanded':b.sure||b.needs_words?String(S.panel==='b'+i):null,on:{click:()=>{ if(b.sure||b.needs_words) return hintGate(b,l.line+':b'+i,()=>sOpen(S.panel==='b'+i?null:'b'+i)); sAnswer(l,b.choice,''); }}},
+    'aria-expanded':b.sure||b.needs_words||b.optional?String(S.panel==='b'+i):null,on:{click:()=>{ if(b.sure||b.needs_words||b.optional) return hintGate(b,l.line+':b'+i,()=>sOpen(S.panel==='b'+i?null:'b'+i)); sAnswer(l,b.choice,''); }}},
     b.label,l.kind==='question'&&b.say?mk('small',{},b.say):null));
   if(pics.length) bar.forEach(b=>gate.push(b));
   side.push(mk('div',{class:l.kind==='question'?'pqbar':'sbar',id:'pbar',role:'group','aria-label':l.ask||''},bar));

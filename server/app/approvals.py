@@ -19,11 +19,13 @@ from datetime import datetime, timezone
 from psycopg.types.json import Json
 
 from . import page_flow as P, visuals_stage as V
+from .pictures import W as PW
 from .errors import Problem
 
 NOTES_MAX = 2000        # the words of one answer: the page's limit and `main.PageAnswer.notes`
 ANSWER_BYTES = 64_000   # one answer with its marks, as JSON
 KEEP_RESULTS = 20       # the results of the last Sends kept with the film
+GUIDES_MAX = 3          # section 16 R3: the reference pictures of one answer that has something made again
 HELD = 'visuals/page/held'   # the operator's pictures picked on the page, held until Send
 PICTURES = ((b'\x89PNG\r\n\x1a\n', '.png'), (b'\xff\xd8\xff', '.jpg'), (b'RIFF', '.webp'))
 NOT_VISUALS = 'Nothing to answer here now. Go back to the Claude chat and type: what is next for {code}'
@@ -185,6 +187,27 @@ def _brief(result):
             'stale': len(result.get('stale') or []) + len(result.get('dropped') or []), 'refused': result.get('refused') or [], 'handed': bool(result.get('handed'))}
 
 
+def _guides(store, run, a):
+    """Section 16 R3 (SK, 8 Dec 2026): the reference pictures of an answer that has something made again (`refs`: the held pictures' ids and names;
+    `refs_person` with the words of permission `refs_permission` when a real person is in them). At Send each becomes a file of the film in `guides`
+    for `page_flow`; what cannot be taken is said in `guides_error`, which refuses the line with that sentence (the draft stays, to answer again)."""
+    a = dict(a)
+    refs, person, words = a.pop('refs', None), bool(a.pop('refs_person', False)), ' '.join(str(a.pop('refs_permission', '') or '').split())[:300]
+    if not refs:
+        return a
+    pics, guides = [p for p in (refs if isinstance(refs, list) else []) if isinstance(p, dict)], []
+    if len(pics) > GUIDES_MAX or not pics:
+        return {**a, 'guides_error': 'Three reference pictures at most: remove one and save the answer again.' if pics else 'the page gave no picture with this answer'}
+    if person and not words:
+        return {**a, 'guides_error': 'a real person is in the picture: write the words of permission and save the answer again.'}
+    for p in pics:
+        name, key = ' '.join(str(p.get('name') or '').split())[:80] or 'picture', held_key(store, run, p.get('id'))
+        if not key:
+            return {**a, 'guides_error': f'{name} is no longer held on the server: choose it again.'}
+        guides.append({'key': key, 'name': name, 'person': person, **({'permission': words} if person else {})})
+    return {**a, 'guides': guides}
+
+
 # ---------- Send, and the hand-over to the assistant ----------
 
 def send(conn, store, user, run, outputs):
@@ -196,10 +219,14 @@ def send(conn, store, user, run, outputs):
     rows = _rows(conn, run['id'])
     if not rows:
         return {'id': '', 'answers': 0, 'nothing': True, 'recorded': [], 'kept': [], 'stale': [], 'refused': [], 'dropped': []}
-    answers = [_own(conn, store, user, run, outputs, {**r['answer'], 'key': r['key'], 'item': r['item']}) for r in rows]
+    answers = [_guides(store, run, _own(conn, store, user, run, outputs, {**r['answer'], 'key': r['key'], 'item': r['item']})) for r in rows]
     out = P.page_record(conn, store, user, run, outputs, answers)
     result = {**{k: v for k, v in out.items() if k != 'page'}, 'id': uuid.uuid4().hex[:12], 'at': datetime.now(timezone.utc).isoformat(), 'by': user['name'], 'answers': len(answers)}
     session = V.session_of(store, run, outputs)
+    given = [{k: g[k] for k in ('name', 'words', 'files')} for a in answers if a.get('guides') and a['key'] in (out.get('recorded') or []) for g in [(session.get('guides') or {}).get(a['key'])] if g]
+    if given:   # section 16 R3: the operator's reference pictures, for the assistant: which line, their words, each file
+        says = ' '.join(PW['guides_tell'].format(n=len(g['files']), pictures='picture' if len(g['files']) == 1 else 'pictures', name=g['name']) for g in given)
+        result.update(guides=given, tell=' '.join(x for x in (result.get('tell'), says) if x))
     session['page_sent'] = ((session.get('page_sent') or []) + [result])[-KEEP_RESULTS:]
     V.save_session(store, run, session)
     refused = {r.get('key') for r in out.get('refused') or []}
@@ -225,5 +252,6 @@ def hand_over(conn, store, user, run, outputs):
     for r in new:
         if r.get('tell') and r['tell'] not in tells:
             tells.append(r['tell'])
-    return {**{k: v for k, v in last.items() if k not in ('handed', 'id', 'at', 'by', 'answers')}, 'recorded': both('recorded'), 'stale': both('stale'), 'dropped': both('dropped'),
+    return {**{k: v for k, v in last.items() if k not in ('handed', 'id', 'at', 'by', 'answers', 'guides')}, 'recorded': both('recorded'), 'stale': both('stale'), 'dropped': both('dropped'),
+            **({'guides': both('guides')} if both('guides') else {}),
             'tell': ' '.join(tells), 'sent': len(new), 'answers': sum(r['answers'] for r in new), 'by': sorted({r['by'] for r in new})}

@@ -39,7 +39,7 @@ W = {
     'end_select': 'Version {n} accepted, in the film at {at}.', 'end_copy': 'First video accepted; its final version is made: ' + SHARPER + '.', 'end_again': 'Version {n} corrected: "{words}"',
     'end_resend': 'The same request sent once more.',
     'hint_again': ('What is wrong with it? Say what you see, where, and what should be there instead. A correction can change things in the picture and what happens; '
-                   'it cannot change the camera (no zoom, no pan, no steadier camera).'), 'go_again': 'Send these words', 'need_words': 'Write what is wrong first. The correction is made from these words.',
+                   'it cannot change the camera (no zoom, no pan, no steadier camera).'), 'go_again': 'Save these words', 'need_words': 'Write what is wrong first. The correction is made from these words.',
     'paid': 'A new video is paid. Its price is said in the chat when you say done; nothing is ordered before that.',
     'log_short': ', shorter than its place in the film',
     'said': 'You said: {words}',
