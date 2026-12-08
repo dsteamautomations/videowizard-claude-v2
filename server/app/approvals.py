@@ -1,0 +1,229 @@
+"""The approvals page of the visuals step, served by the server (design/_work/approvals-page-on-server-requirement.md; SK, 8 Dec 2026).
+
+The page (`templates/approvals.html`, at /runs/<code>/approvals) saves each answer here at the click: a DRAFT, one row per film and line in
+`vw2_page_drafts`. A draft records nothing and makes nothing. "Send my answers" (`send`) records every draft in ONE call of
+`page_flow.page_record`, the call `vw visuals page --record` made with the answers it had read back from the artifact page. The result is kept
+with the film (`page_sent` in its session) and handed to the assistant once (`hand_over`), when the operator says done in the chat. One flow, two
+front ends: "done" without Send sends through the same `send`.
+
+The older way (design/204 to 222, retired): the page was a Claude artifact the assistant published; the answers were drafts in the artifact's
+store, the pictures were fetched and uploaded by the tool, and the operator's own pictures were fetched from the page's file store by the tool.
+
+The drafts are a table and not a part of the film's session, because the session is one file in storage saved under the film's lock: a click
+must never wait for a helper that holds it."""
+import hashlib
+import json
+import uuid
+from datetime import datetime, timezone
+
+from psycopg.types.json import Json
+
+from . import page_flow as P, visuals_stage as V
+from .errors import Problem
+
+NOTES_MAX = 2000        # the words of one answer: the page's limit and `main.PageAnswer.notes`
+ANSWER_BYTES = 64_000   # one answer with its marks, as JSON
+KEEP_RESULTS = 20       # the results of the last Sends kept with the film
+HELD = 'visuals/page/held'   # the operator's pictures picked on the page, held until Send
+PICTURES = ((b'\x89PNG\r\n\x1a\n', '.png'), (b'\xff\xd8\xff', '.jpg'), (b'RIFF', '.webp'))
+NOT_VISUALS = 'Nothing to answer here now. Go back to the Claude chat and type: what is next for {code}'
+NOT_SAVED = 'This answer could not be saved: the page sent no line or no choice. Reload the page and answer again.'
+TOO_LONG = f'Your words are longer than {NOTES_MAX:,} letters. Nothing was saved: shorten them and save again.'
+TOO_LARGE = 'This answer is too large to save (too many marks). Nothing was saved: take some marks away and save again.'
+NOT_A_PICTURE = 'This file is not a PNG, JPEG or WebP picture. Choose a picture of one of these kinds.'
+PICTURE_TOO_LARGE = 'The picture is larger than 15 MB: choose a smaller file.'
+
+
+def need(ok, message, status=422, code='PAGE_ANSWER'):
+    if not ok:
+        raise Problem(status, code, message)
+
+
+# ---------- the drafts table (the only SQL of this file; migration 016) ----------
+
+def _rows(conn, run_id):
+    return list(conn.execute('select key, item, answer, user_id, user_name, at from vw2_page_drafts where run_id = %s order by at, key', (run_id,)))
+
+
+def _put(conn, run_id, key, item, answer, user):
+    conn.execute('insert into vw2_page_drafts(run_id, key, item, answer, user_id, user_name) values (%s,%s,%s,%s,%s,%s) '
+                 'on conflict (run_id, key) do update set item = excluded.item, answer = excluded.answer, user_id = excluded.user_id, '
+                 'user_name = excluded.user_name, at = now()', (run_id, key, item, Json(answer), user['id'], user['name']))
+
+
+def _drop(conn, run_id, keys):
+    keys = list(keys)
+    if keys:
+        conn.execute('delete from vw2_page_drafts where run_id = %s and key = any(%s)', (run_id, keys))
+
+
+def news(conn, run_id):
+    """A short mark that changes when anything the page shows may have changed: a draft saved or taken away, a write on the film (every write step
+    is a line of its log), a job that moved. One read of the database: no lock, no write, no read of storage.
+    ponytail: a change that is neither a logged write nor a job is not seen here; the page reads its data again once a minute all the same."""
+    row = conn.execute("select (select coalesce(max(id), 0) from vw2_log where run_id = %s) as log, "
+                       "(select coalesce(max(updated_at)::text, '') from vw2_jobs where run_id = %s) as jobs, "
+                       "(select coalesce(max(at)::text, '') || ':' || count(*) from vw2_page_drafts where run_id = %s) as drafts", (run_id, run_id, run_id)).fetchone()
+    return hashlib.sha1(f"{row['log']}|{row['jobs']}|{row['drafts']}".encode()).hexdigest()[:16]
+
+
+# ---------- one answer ----------
+
+def save(conn, user, run, body):
+    """One answer, saved at the click. The last click on a line wins. Refused whole, never cut, when it is over a limit.
+    Returns the answer as it is held, so the page shows the operator what the server has."""
+    body = body if isinstance(body, dict) else {}
+    key, choice, item, notes = str(body.get('key') or '').strip(), str(body.get('choice') or '').strip(), str(body.get('item') or ''), body.get('notes') or ''
+    need(key and len(key) <= 120 and choice and len(choice) <= 120 and len(item) <= 200 and isinstance(notes, str), NOT_SAVED)
+    need(len(notes) <= NOTES_MAX, TOO_LONG)
+    answer = {k: v for k, v in body.items() if k not in ('key', 'item', 'line', 'at', 'by', 'act', 'request_id')}
+    answer.update(choice=choice, notes=notes)
+    need(len(json.dumps(answer, ensure_ascii=False).encode('utf-8')) <= ANSWER_BYTES, TOO_LARGE)
+    _put(conn, run['id'], key, item, answer, user)
+    return {**answer, 'key': key, 'item': item}
+
+
+def undo(conn, user, run, key):
+    _drop(conn, run['id'], [str(key or '')])
+    return {'key': str(key or '')}
+
+
+# ---------- the operator's own picture, held until Send ----------
+
+def hold(store, run, content, name):
+    """A picture picked on the page: stored once (by its content) under the film's folder, NOT yet a reference of anything. `visuals_stage.supply_own`
+    approves a picture at once, so it is called only at Send (`_own`)."""
+    content = content or b''
+    ext = next((e for magic, e in PICTURES if content.startswith(magic) and (e != '.webp' or content[8:12] == b'WEBP')), None)
+    need(ext, NOT_A_PICTURE, 415, 'NOT_A_PICTURE')
+    need(len(content) <= V.OWN_PICTURE_MAX, PICTURE_TOO_LARGE, 413, 'PICTURE_TOO_LARGE')
+    held = hashlib.sha256(content).hexdigest()[:32]
+    key = f"{run['id']}/{HELD}/{held}{ext}"
+    if not store.exists(key):
+        store.put(key, content, {'.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp'}[ext])
+    return {'id': held, 'name': ' '.join(str(name or '').split())[:80], 'key': key}
+
+
+def held_key(store, run, held):
+    """The storage key of a held picture by its id, or None."""
+    if len(str(held)) != 32 or any(c not in '0123456789abcdef' for c in str(held)):
+        return None
+    return next((k for k in (f"{run['id']}/{HELD}/{held}{e}" for _, e in PICTURES) if store.exists(k)), None)
+
+
+def _own(conn, store, user, run, outputs, a):
+    """An answer "Use my own picture" at Send: each held picture is handed to `visuals_stage.supply_own` (a person's words of permission first,
+    once, through `likeness`), and the answer then carries `own_refs`, the pictures' ids on the server; whatever cannot be handed over is said in
+    `own_error`, which the server shows on the line. This is what the tool's `page_own` did from the laptop (design/210 part 2, VW-25 issue 10).
+    ponytail: handed over before the line is recorded, as before; a Send cut off between the two leaves the picture approved for the thing, as
+    `vw visuals own` would; given again it is taken once."""
+    a = dict(a)
+    own, words = a.pop('own', None), ' '.join(str(a.pop('permission', '') or '').split())
+    if a.get('choice') != 'own':
+        return a
+    pics = [p for p in (own if isinstance(own, list) else [own]) if isinstance(p, dict)]
+    eid, refs, errors, asked, mine = str(a.get('key') or '').split(':', 1)[-1], [], [], not words, {}
+    for p in pics:
+        name, key = str(p.get('name') or '')[:80], held_key(store, run, p.get('id'))
+        try:
+            V.need(key, 'the picture is no longer held on the server: choose it again')
+            if not asked:
+                V.likeness(store, user, run, outputs, eid, words, conn=conn, stand_in=False)
+                asked = True   # a person's permission is recorded once, before the first picture
+            refs.append(str(V.supply_own(conn, store, user, run, outputs, eid, content=store.get(key), name=name).get('id') or ''))
+            mine[str(p.get('id'))] = refs[-1]
+        except (ValueError, Problem) as exc:
+            error = str(getattr(exc, 'message', '') or exc)[:500]
+            errors.append(f'{name}: {error}' if len(pics) > 1 and name else error)   # one of several is named
+    if not pics:
+        errors.append('the page gave no picture with this answer')
+    if refs:
+        a['own_refs'] = refs
+    if isinstance(a.get('marks'), dict):   # the page names a mark by the held picture's id; the server by its own
+        a['marks'] = {mine[k]: v for k, v in a['marks'].items() if k in mine}
+    if errors:
+        a['own_error'] = '; '.join(errors)[:600]   # the server's limit of the field
+    return a
+
+
+# ---------- what the page shows ----------
+
+def data(conn, store, user, run, outputs, locked, at_visuals=True):
+    """The round to show (`page_flow.page`, the tool's own call), the saved answers by line, and the answers to something that changed since.
+    `locked`: this call holds the film's lock (`core.try_lock`); without it the round is not built and the page keeps its screen (it never waits).
+    `page` gives a new round number at each call, so the page compares `lines_mark`."""
+    if not at_visuals:
+        return {'state': 'closed', 'note': NOT_VISUALS.format(code=run.get('code') or '')}
+    if not locked:
+        return {'state': 'busy'}
+    try:
+        page = V.guarded(lambda: P.page(conn, store, user, run, outputs))
+    except Problem as exc:
+        return {'state': 'closed', 'note': exc.message}
+    for k in ('how', 'capabilities', 'say', 'preparing', 'loading', 'then'):   # the assistant's instructions, and the notes of the retired upload
+        page.pop(k, None)
+    by_key, answers, stale = {l['key']: l for l in page['lines']}, {}, []
+    for r in _rows(conn, run['id']):
+        line = by_key.get(r['key'])
+        if not line:
+            continue   # a line the round no longer has: the next Send names it stale
+        if r['item'] and line.get('item') and r['item'] != line['item']:
+            stale.append(line['line'])
+            continue
+        answers[line['line']] = {**r['answer'], 'key': r['key'], 'item': r['item'], 'at': r['at'].astimezone(timezone.utc).isoformat(),
+                                 **({'by': r['user_name']} if r['user_id'] != user['id'] else {})}
+    sent = [s for s in V.session_of(store, run, outputs).get('page_sent') or []]
+    mark = hashlib.sha1(json.dumps([page.get('step'), page.get('open'), page.get('closed'), page.get('note'), page.get('summary'),
+                                    [(l['key'], l.get('item'), l['state'], l.get('refused'), l.get('kept')) for l in page['lines']]], default=str).encode()).hexdigest()[:16]
+    return {'state': 'round', 'round': page, 'answers': answers, 'stale': stale, 'who': user['name'], 'lines_mark': mark,
+            'sent': _brief(sent[-1]) if sent else None}
+
+
+def _brief(result):
+    """A Send's result as the page says it: counts and the refusals, never the assistant's instructions."""
+    return {'id': result.get('id') or '', 'at': result.get('at') or '', 'by': result.get('by') or '', 'answers': result.get('answers') or 0, 'recorded': len(result.get('recorded') or []) + len(result.get('kept') or []),
+            'stale': len(result.get('stale') or []) + len(result.get('dropped') or []), 'refused': result.get('refused') or [], 'handed': bool(result.get('handed'))}
+
+
+# ---------- Send, and the hand-over to the assistant ----------
+
+def send(conn, store, user, run, outputs):
+    """"Send my answers": every saved answer of the film recorded in ONE call of `page_flow.page_record` (its order of answers, the Direction's
+    rule and the close of the references step need the whole sitting), whoever saved them. The drafts are removed after the record, all but the
+    refused ones, which stay with their words to be answered again; the result is kept with the film for the assistant.
+    A Send is not one indivisible change (the session is a file in storage): cut off after the record and pressed again, the answers of the lines
+    already recorded come back as stale and change nothing, and the film ends as after one clean Send (test S7)."""
+    rows = _rows(conn, run['id'])
+    if not rows:
+        return {'id': '', 'answers': 0, 'nothing': True, 'recorded': [], 'kept': [], 'stale': [], 'refused': [], 'dropped': []}
+    answers = [_own(conn, store, user, run, outputs, {**r['answer'], 'key': r['key'], 'item': r['item']}) for r in rows]
+    out = P.page_record(conn, store, user, run, outputs, answers)
+    result = {**{k: v for k, v in out.items() if k != 'page'}, 'id': uuid.uuid4().hex[:12], 'at': datetime.now(timezone.utc).isoformat(), 'by': user['name'], 'answers': len(answers)}
+    session = V.session_of(store, run, outputs)
+    session['page_sent'] = ((session.get('page_sent') or []) + [result])[-KEEP_RESULTS:]
+    V.save_session(store, run, session)
+    refused = {r.get('key') for r in out.get('refused') or []}
+    _drop(conn, run['id'], [r['key'] for r in rows if r['key'] not in refused])
+    return result
+
+
+def hand_over(conn, store, user, run, outputs):
+    """`vw visuals page --record`, when the operator says done in the chat: what was sent from the page since the assistant last asked, handed over
+    once. Answers saved and not sent are sent first (the same `send`). With nothing new it answers as the record of no answers did before."""
+    if _rows(conn, run['id']):
+        send(conn, store, user, run, outputs)
+    session = V.session_of(store, run, outputs)
+    new = [r for r in session.get('page_sent') or [] if not r.get('handed')]
+    if not new:
+        return {**P.page_record(conn, store, user, run, outputs, []), 'sent': 0}
+    for r in new:
+        r['handed'] = True
+    V.save_session(store, run, session)
+    last = new[-1]   # the latest "what next" is the one to act on; an earlier Send's may be out of date
+    both = lambda k: [x for r in new for x in r.get(k) or []]
+    tells = []
+    for r in new:
+        if r.get('tell') and r['tell'] not in tells:
+            tells.append(r['tell'])
+    return {**{k: v for k, v in last.items() if k not in ('handed', 'id', 'at', 'by', 'answers')}, 'recorded': both('recorded'), 'stale': both('stale'), 'dropped': both('dropped'),
+            'tell': ' '.join(tells), 'sent': len(new), 'answers': sum(r['answers'] for r in new), 'by': sorted({r['by'] for r in new})}

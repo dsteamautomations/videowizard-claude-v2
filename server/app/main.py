@@ -1672,6 +1672,12 @@ def visuals_page_record(run_id: UUID, body: PageAnswers, user=User, conn=DB):   
     return _visuals_call(conn, user, run_id, body, lambda run, outputs: page_flow.page_record(conn, storage(), user, run, outputs, [a.model_dump() for a in body.answers]))
 
 
+@app.post('/api/runs/{run_id}/visuals/page/sent')
+def visuals_page_sent(run_id: UUID, body: Write, user=User, conn=DB):   # SK, 8 Dec 2026: `vw visuals page --record`: what the operator sent from the server's approvals page, handed over once; answers saved and not sent are sent first
+    from . import approvals
+    return _visuals_call(conn, user, run_id, body, lambda run, outputs: approvals.hand_over(conn, storage(), user, run, outputs))
+
+
 @app.post('/api/runs/{run_id}/visuals/chat/answer')
 def visuals_chat_answer(run_id: UUID, body: ChatAnswer, user=User, conn=DB):
     from . import chat_flow

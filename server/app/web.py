@@ -498,6 +498,126 @@ def _visuals_act(code, vw2_session, body):
         return JSONResponse(core.jsonable({**{k: v for k, v in out.items() if k != 'view'}, 'view': _visuals_payload(conn, store, run)}))
 
 
+# ---------- the approvals page of the visuals step (SK, 8 Dec 2026; design/_work/approvals-page-on-server-requirement.md) ----------
+# One address a film; the server says which screen is next. Every route calls `app.approvals`, whose Send is the record `vw visuals page --record`
+# made (one flow, two front ends). The older way: a Claude artifact the assistant published (design/204), read back by the tool.
+
+APPROVALS_PAGE = Path(__file__).resolve().parent / 'templates' / 'approvals.html'   # sent as it is (its scripts are not a template)
+
+
+def _file_link(code, key):
+    from urllib.parse import quote
+    return f'/runs/{code}/file/{quote(str(key))}'
+
+
+@router.get('/runs/{code}/approvals', response_class=HTMLResponse)
+def approvals_page(request: Request, code: str, vw2_session: str | None = Cookie(default=None)):
+    user = page_user(vw2_session)
+    if not user:
+        return login_redirect(request)
+    with db_connect() as conn:
+        _run_by_code(conn, user, code)
+    return HTMLResponse(APPROVALS_PAGE.read_text(encoding='utf-8'), headers={'Cache-Control': 'no-store'})
+
+
+@router.get('/runs/{code}/approvals/news')
+def approvals_news(code: str, vw2_session: str | None = Cookie(default=None)):
+    """Asked every few seconds by an open page: one read of the database, no lock, no write."""
+    from fastapi.responses import JSONResponse
+    from . import approvals
+    user = page_user(vw2_session)
+    if not user:
+        raise Problem(401, 'SIGN_IN', 'Sign in first.')
+    with db_connect() as conn:
+        return JSONResponse({'mark': approvals.news(conn, _run_by_code(conn, user, code)['id'])})
+
+
+@router.get('/runs/{code}/approvals/data')
+def approvals_data(code: str, vw2_session: str | None = Cookie(default=None)):
+    """The round, the saved answers and the links of its pictures and videos. It never waits for the film's lock (design/92)."""
+    from fastapi.responses import JSONResponse
+    from . import approvals
+    from .storage import storage
+    user = page_user(vw2_session)
+    if not user:
+        raise Problem(401, 'SIGN_IN', 'Sign in first.')
+    with db_connect() as conn:
+        run = _run_by_code(conn, user, code)
+        at_visuals = run['status'] != 'closed' and core.next_for(conn, run)['stage'] == 'visuals'
+        out = _page_call(lambda: approvals.data(conn, storage(), user, run, core.current_outputs(conn, run['id']), at_visuals and core.try_lock(conn, run['id']), at_visuals), 'approvals data')
+        out['mark'] = approvals.news(conn, run['id'])
+    if out.get('round'):   # the pictures and the videos are links of this server (before: fetched and uploaded to the artifact page by the tool)
+        out['pictures'] = {p['code']: {'thumb': _file_link(code, p['thumb']), 'zoom': _file_link(code, p['zoom'])} for p in out['round'].pop('pictures', None) or []}
+        out['videos'] = {v['code']: _file_link(code, v['key']) for v in out['round'].pop('videos', None) or []}
+    return JSONResponse(core.jsonable(out))
+
+
+@router.post('/runs/{code}/approvals/act')
+async def approvals_act(request: Request, code: str, vw2_session: str | None = Cookie(default=None)):
+    from starlette.concurrency import run_in_threadpool
+    body = await request.json()
+    return await run_in_threadpool(_approvals_act, code, vw2_session, body if isinstance(body, dict) else {})
+
+
+def _approvals_act(code, vw2_session, body):
+    """`save` and `undo`: one answer, at the click, without the film's lock (a click never waits). `send`: every saved answer recorded in one call,
+    behind the gate of the visuals step and a receipt (pressed twice, or sent again after a lost connection, it is recorded once)."""
+    import uuid
+    from fastapi.responses import JSONResponse
+    from . import approvals, visuals_stage as V
+    from .storage import storage
+    user = page_user(vw2_session)
+    if not user:
+        raise Problem(401, 'SIGN_IN', 'Sign in first.')
+    act = body.get('act')
+    with db_connect() as conn:
+        if act == 'save':
+            run = _run_by_code(conn, user, code)
+            out = {'answer': approvals.save(conn, user, run, body.get('answer'))}
+        elif act == 'undo':
+            run = _run_by_code(conn, user, code)
+            out = approvals.undo(conn, user, run, body.get('key'))
+        elif act == 'send':
+            try:
+                rid = str(uuid.UUID(str(body.get('request_id'))))
+            except ValueError:
+                raise Problem(400, 'BAD_REQUEST', 'The page sent no request id. Reload the page and press Send again.')
+            run = _run_at(conn, user, code, 'visuals')
+            store = storage()
+            V.need_free(conn, store, run, [])
+            sent = lambda: approvals._brief(approvals.send(conn, store, user, run, core.current_outputs(conn, run['id'])))
+            out = core.with_receipt(conn, user, {'request_id': rid, 'page': 'approvals', 'run': str(run['id'])}, lambda: (200, _page_call(sent, 'approvals send')))[1]
+        else:
+            raise Problem(400, 'BAD_REQUEST', 'Unknown action.')
+        out = {**out, 'mark': approvals.news(conn, run['id'])}
+    return JSONResponse(core.jsonable(out))
+
+
+@router.post('/runs/{code}/approvals/own')
+async def approvals_own(request: Request, code: str, vw2_session: str | None = Cookie(default=None), x_file_name: str | None = Header(default=None)):
+    """One picture of the operator's, as the file's own bytes: held on the server until Send (`approvals.hold`); nothing takes effect here."""
+    from urllib.parse import unquote
+    from starlette.concurrency import run_in_threadpool
+    from . import approvals, visuals_stage as V
+    if int(request.headers.get('content-length') or 0) > V.OWN_PICTURE_MAX:
+        raise Problem(413, 'PICTURE_TOO_LARGE', approvals.PICTURE_TOO_LARGE)
+    content = await request.body()
+    return await run_in_threadpool(_approvals_own, code, vw2_session, content, unquote(x_file_name or ''))
+
+
+def _approvals_own(code, vw2_session, content, name):
+    from fastapi.responses import JSONResponse
+    from . import approvals
+    from .storage import storage
+    user = page_user(vw2_session)
+    if not user:
+        raise Problem(401, 'SIGN_IN', 'Sign in first.')
+    with db_connect() as conn:
+        run = _run_by_code(conn, user, code)
+    held = approvals.hold(storage(), run, content, name)
+    return JSONResponse({'id': held['id'], 'name': held['name'], 'url': _file_link(code, held['key'])})
+
+
 @router.get('/runs/{code}/review', response_class=HTMLResponse)
 def review_page(request: Request, code: str, vw2_session: str | None = Cookie(default=None)):
     user = page_user(vw2_session)
