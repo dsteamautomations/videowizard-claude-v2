@@ -3724,9 +3724,11 @@ def waiting(session, plan, code, take_rows, budget=None, gate=True):
                 add(sh['start_frame'], f"Held drawing · {j['unit']}{title(sh)}", 'takes', j['unit'], str(j['id']), 'held drawing')
             else:
                 add(sh['start_frame'], f"Take · {j['unit']}{title(sh)}", 'takes', j['unit'], str(j['id']), 'take to select')
-    if gate and round_v2(session) and not pictures.complete(pictures.expected(session, plan, take_rows, now)):   # design/221 row 18: step 6 is shown at the end, on the page (gate False: an answer given on the page that opened)
+    six = pictures.expected(session, plan, take_rows, now) if gate and round_v2(session) else []
+    if not pictures.complete(six):   # design/221 row 18: step 6 is shown at the end, on the page (gate False: an answer given on the page that opened)
+        late = pictures.waited(six)   # fix set, section 19.2: a thing made and checked that waited 30 minutes for the rest is given now
         early = lambda i: (session['references'].get(i['item']) or {}).get('parent_wanted')   # fix set A2.2: a picture another picture is made from is an early decision: its card, by rule
-        items = [(a, i) for a, i in items if not (i['kind'] == 'graphics to approve' or (i['kind'] == 'picture to answer' and i['step'] == 'pictures' and not early(i))
+        items = [(a, i) for a, i in items if i['group'] in late or not (i['kind'] == 'graphics to approve' or (i['kind'] == 'picture to answer' and i['step'] == 'pictures' and not early(i))
                                                    or (i['kind'] == 'take to select' and route_of(shots.get(i['group']) or {'visual_type': ''}) == 'drawn'))]
     if gate and round_v2(session) and any(i['kind'] == 'take to select' and route_of(shots.get(i['group']) or {'visual_type': ''}) == 'video' for _, i in items):
         from . import takes   # design/222: step 7 is shown at the end, on the page: a ready AI video take is not asked one by one (gate False: an answer given on the page that opened)

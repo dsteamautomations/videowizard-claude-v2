@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -244,7 +245,16 @@ def test_a_finished_drawing_is_shown_once_in_the_chat_with_its_line_and_no_quest
 
 # ---------- point 3: the page only when complete (the film of design/217's test) ----------
 
+def fresh_k3(server):
+    """Fix set, section 19.2 (SK, 8 Dec 2026): in the fixture k3 was offered with no look, 31 minutes after it was asked, so its shot has waited 30
+    minutes and its card is given while other things are made. With a look of this minute nothing of the film has waited, and the tests below keep
+    what they say: nothing young is shown while something is still being made."""
+    k3 = server['s']['references']['k3']
+    k3['look'] = {'who': 'assistant', 'at': datetime.now(timezone.utc).isoformat(), 'sha256': k3['sha256'], 'lines': []}
+
+
 def unlooked_k4(server):
+    fresh_k3(server)
     server['s']['references']['k4'].update(status='candidate', sha256='d' * 64)
     server['s']['references']['k4'].pop('look', None)
 
@@ -255,7 +265,7 @@ def test_the_page_stays_closed_until_everything_is_made_and_says_the_line_of_cou
     line = ('Drawn graphics: 2 made and checked. Stills: 3 made and checked, 1 being checked by Claude, 1 could not be made. '
             'Graphics in steps: 1 made and checked.')
     assert pg['closed'] and not pg['open'] and pg['lines'] == [] and pg['say'] == line
-    assert pg['then'] == line + ' ' + P.W['page_later'] and P.W['page_later'] == 'The page opens when everything of step 6 is made.'
+    assert pg['then'] == line + ' ' + P.W['page_later'] and P.W['page_later'] == 'The page opens when everything of step 6 is made, or with what has waited 30 minutes for the rest.'   # fix set 19.2 (8 Dec 2026)
     assert pg['how'] == PF.PICTURES_CLOSED and 'do not publish' in pg['how']
     server['s']['references']['k4']['look'] = {'sha256': 'd' * 64, 'lines': []}
     assert emit(server)['open'] and not emit(server).get('closed')   # made while the operator was away: the page opens
@@ -276,6 +286,7 @@ def test_asking_for_the_page_early_answers_with_the_line_of_counts_not_a_refusal
 
 
 def test_every_answer_of_a_page_visit_is_recorded_though_the_first_makes_a_still_again(server):
+    fresh_k3(server)
     L = {l['name']: l for l in emit(server)['lines']}
     first, second = L['The finished three-storey building'], L['The kiln worker with the clay pan']
     out = PF.page_record(None, server['store'], USER217, RUN217, [], [{'line': 'l1', 'key': first['key'], 'item': first['item'], 'choice': 'no', 'notes': ''},

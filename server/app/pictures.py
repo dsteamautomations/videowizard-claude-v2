@@ -102,9 +102,9 @@ W = {
     'help': ['Each line on the left needs one answer. Answer them in any order, then say done in the chat.',
              'A still is a picture that fills one shot of the film. A graphic in steps is shown as it plays: step 1, then step 2. A drawn graphic is a short video; its frames are one click away.',
              'Your footage before and after the shot is shown so you can judge whether the new picture fits between them. It needs no answer.',
-             'This page opens when everything of the step is made. Claude checked each picture and drawing first.'],
+             'This page opens when everything of the step is made, or with what has waited 30 minutes for the rest. Claude checked each picture and drawing first.'],
     # design/221 phase 4 (rows 18, 19): what step 6 must make, each thing's state, the line of counts, the page at the end
-    'page_later': 'The page opens when everything of step 6 is made.',
+    'page_later': 'The page opens when everything of step 6 is made, or with what has waited 30 minutes for the rest.',   # fix set 19.2: the 30 is STUCK_MINUTES
     'page_now': ('Everything of step 6 is made: the operator answers it on the page, in one visit: run `vw visuals page` instead; ask here only where the page '
                  'cannot be shown. '),
     'shown': '{name}: made and checked, {notes}. You judge it on the page with the others.',
@@ -1386,13 +1386,16 @@ def expected(session, plan, take_rows, now=None):
             wait = V.parts_wait(plan, session) if wait is None else wait
             if wait and not turn[0].startswith('check'):   # F11: the shared parts are not the approved ones: no builder is named, and the line says what is waited for
                 turn, due = ('', ''), ' '.join(x for x in (due, wait if turn[0] else '') if x)
-        stuck = None
+        stuck, late = None, False
         if STATE[state] not in COMPLETE:   # phase 4 part D (SK's second decision): the 30 minutes hold for step 6 too
             made = [r for r in refs if V.made_for(session, r) == sid]
             busy = any(r.get('status') == 'generating' for r in made) or any(j.get('unit') == sid and j.get('status') in JOB_OPEN for j in take_rows or [])
             stuck = stuck_of(session, sid, STUCK['supplied' if kind == 'still' and sh.get('supplied') and state == 'none' else 'refs' if held and state == 'none' else state], made,
                              [j for j in take_rows or [] if j.get('unit') == sid], busy, now)
+        else:   # fix set, section 19.2 (SK, 8 Dec 2026; VW-29: 36 ready cards behind six things): a thing made and checked waits STUCK_MINUTES for the rest, by the same clock
+            late = STATE[state] == STATE['done'] and bool(stuck_of(session, sid, '', [r for r in refs if V.made_for(session, r) == sid], [j for j in take_rows or [] if j.get('unit') == sid], False, now))
         out.append({'kind': kind, 'id': sid, 'name': V.coded(names, sid), 'state': STATE[state], **({'job': job} if job else {}), **({'due': due} if due else {}), **({'stuck': stuck} if stuck else {}),
+                    **({'waited': True} if late else {}),
                     **({'supplied': sh['supplied']} if kind == 'still' and sh.get('supplied') else {}),   # release 3 (N4): it waits for the operator's own picture
                     **({'waits_for': [e.get('name') or e['id'] for e in held]} if held else {}),   # phase 2 part C: the things whose approved reference it waits for
                     **({'turn': turn[0]} if turn[0] else {}), **({'waits_on': turn[1]} if turn[1] else {})})
@@ -1469,6 +1472,13 @@ def complete(items):
     """The page of step 6 opens: every thing is made and checked, answered, or could not be made (a held drawing waits for its card).
     Part D: a stuck thing does not keep it closed; with a stuck thing the page opens only when something waits for an answer on it."""
     return settled(items) and (not any(i.get('stuck') for i in items) or any(i['state'] == STATE['done'] for i in items))
+
+
+def waited(items):
+    """Fix set, section 19.2 (SK, 8 Dec 2026): the things made and checked STUCK_MINUTES ago or more: each one's card is given while the rest of
+    step 6 is still being made (in the chat and on the page). Retired: nothing of step 6 was shown while anything of it was still being made and
+    moving (design/221 row 18; VW-29, 7 Dec: 36 ready cards held by six things, and held again each time the assistant touched one)."""
+    return {i['id'] for i in items if i.get('waited')}
 
 
 def stuck_due(items):
