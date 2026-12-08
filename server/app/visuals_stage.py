@@ -8087,9 +8087,15 @@ MOTION_BRIEF_CHANGED = ('{shot}: the brief changed after these rules were writte
                         '(`vw motion brief --shot {shot}`), then upload again with the rules (`vw motion upload --shot {shot}`).')   # design/221 S3
 
 
+BRIEF_LISTS = ('Look at',)   # fix set, section 19.1 (SK, 8 Dec 2026): a list of pictures to open is not a rule of the drawing
+
+
 def brief_changed(was, now):
-    """design/221 S3: the labels of the brief's lines that differ between the brief the rules were written from and the brief now, in the brief's order."""
-    return [k for k in list(now) + [k for k in was if k not in now] if was.get(k) != now.get(k)]
+    """design/221 S3: the labels of the brief's lines that differ between the brief the rules were written from and the brief now, in the brief's order.
+    Fix set 19.1 (VW-29, VW-30, 7 Dec 2026: twelve passed drawings read as not passed after stills of the same things were approved): the line
+    "Look at" lists every approved picture of each thing the drawing shows, so each approval changed it; it no longer counts. The pictures a drawing
+    is built from are the line "Pictures", which counts. Retired: any difference in "Look at" refused the verdict and undid a stored pass."""
+    return [k for k in list(now) + [k for k in was if k not in now] if was.get(k) != now.get(k) and k not in BRIEF_LISTS]
 
 
 def stale_brief(store, run, outputs, session, sha, shot_id, now=None):

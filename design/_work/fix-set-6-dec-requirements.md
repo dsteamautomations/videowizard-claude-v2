@@ -522,3 +522,62 @@ One per row of the first table and per edge case, on the real server functions, 
 ### Size
 
 Server: `drawn_turn`, the still's verdict, the upload gate, one card in `chat_flow` and its place in the waiting list. Instruction text: one sentence swapped, no words added (the visuals text is at its cap). No new tool command. No database change.
+
+## 19. Two faults of step 6: "the brief changed … Look at", and ready cards held by one slow thing (SK, 8 Dec: "i want these two to be fixed and ready for deploy when i ask"). Built on SK's instruction; the rule of 19.2 and its number wait for SK's word before any deploy.
+
+Global: both concern every film with motion graphics (HyperFrames) drawings or stills. Server only; no worker code, no plugin, no instruction text.
+
+### 19.1 "The brief changed … in the line(s): Look at" undoes a passed fact check (K066, K065)
+
+**What is asked, restated.** A drawing that passed its fact check must keep that pass when the only thing that happened is that another picture of a thing it shows was approved.
+
+**Cause (read from the code, proven by a test that fails on live 0.141.1).** The brief line "Look at" lists every approved picture of each thing the drawing shows (`look_pictures`). A still of the same thing approved at step 6 is such a picture. So each approval changes the line for every drawing that shows that thing; the server then calls the rules "written from an older brief": the verdict is refused, and a stored pass no longer counts (VW-29 and VW-30: six drawings each on 7 Dec, each selected "against the check").
+
+**The rule.** The line "Look at" does not count as a change of the brief. It is a list of pictures to open before drawing, not a rule of the drawing. Every other line counts as today. One place decides it (`brief_changed`), so all four users follow: the verdict, the selection of a drawing, "is this drawing held", and the check shown on the card and the page.
+
+**Why not "only a picture taken back counts" (my first draft).** The server keeps one fingerprint per brief line, not the list of pictures. So for the drawings already stored on VW-29, VW-30 and VW-31 it cannot tell an added picture from a removed one. The pictures a drawing is built from (the thing's chosen reference, its sheets and components, the style picture) are the line "Pictures", and that line still counts.
+
+**Older way (design/35):** any difference in the "Look at" line refused the verdict and made a stored pass count as failed.
+
+| Edge case | Expected |
+|---|---|
+| A picture of the thing is approved after the pass | The pass stands; the verdict is taken; the drawing is selected without `--notes`; the card and the page show "passed". |
+| A picture listed under "Look at" is taken back after the pass | The pass stands (new with this fix; said to SK). |
+| A picture the drawing places (its component, sheet, the thing's chosen reference, the style picture) is taken back or replaced | A change, as today: the line "Pictures" is named. |
+| The brief had no "Look at" line and now has one, or the other way round | No change. |
+| Another line changed as well (Framing, Palette, Use these parts, Pictures) | That line is named alone. |
+| A project stored before this release | Compared by the same rule; nothing stored is rewritten. |
+
+**Not covered.** The stored mark `brief_at` (a fingerprint of all brief lines, kept with each check): a drawing uploaded again after a picture was added still starts its passes and its count of failed checks afresh, as any new upload with another brief does. Changing that mark would undo stored passes on the films now running, so it is left. The line "Pictures you may place" is unchanged.
+
+### 19.2 One slow thing holds every ready card of step 6 (K080)
+
+**What is asked, restated.** Cards that are ready must reach the operator even when one drawing or picture of step 6 is slow.
+
+**Cause (read from the code and the log of VW-29, 7 Dec).** The cards of step 6 are given only when everything of step 6 is made, or when what is left has not moved for 30 minutes. A thing that keeps moving (redone, checked again, touched by the assistant) never counts as "not moving", so it holds every ready card with no limit. On 7 Dec 36 ready cards waited behind six things; each time the assistant touched one of the six, the cards closed again.
+
+**The rule (my proposal; SK's decision).** A thing of step 6 that is made and checked waits **at most 30 minutes** for the rest. After that its card is given, in the chat and on the page, while the other things are still being made. The 30 minutes are the one number SK set on 27 Nov (`STUCK_MINUTES`); no new number. The clock is the newest time recorded on that thing, the same clock the "not moving" rule uses. Things made later follow by the same rule, so cards come in groups at most 30 minutes apart, not one by one as each is made. When everything is made, everything is shown at once, as today.
+
+**Older way (design/35):** nothing of step 6 was shown while anything of it was still being made and moving (design/35 row 217, design/221 row 18; the 30 minutes of 27 Nov applied only to things that had stopped).
+
+**This changes an earlier decision** ("step 6 is shown together at the end"), and it leans against rule R1 of the sittings proposal of today (a group is shown only when all of it is ready). It is the smallest rule that ends the fault; the sittings work can replace it.
+
+| Edge case | Expected |
+|---|---|
+| 36 ready cards, six things still being redone, the ready ones older than 30 minutes | The 36 cards are given; the six are listed as still being made. |
+| The assistant touches one of the six | The ready cards stay open. |
+| A thing made and checked 29 minutes ago, others being made | Its card waits (as today). At 30 minutes it is given. |
+| Everything is made | Everything is shown at once, whatever its age (as today). |
+| A picture made but not yet checked by Claude, older than 30 minutes | Not given: only a thing that is made and checked. |
+| A card answered | It leaves the list; the others are not disturbed. |
+| A thing ready for 30 minutes is sent back and made again | It is no longer "made and checked": no card until its new picture is checked, and its clock starts again. |
+| The page | Opens with the lines of the things that have waited; the others are listed under "still being made", as the page already does after an answer. |
+| A picture another picture is made from, a held drawing, a held still, a question | Unchanged: early cards, never held back. |
+| AI videos of step 7 | Unchanged (K059): not asked for; they still wait for step 6 to be made or to stop moving. |
+
+| Failure | Handling |
+|---|---|
+| A thing has no time recorded at all | It counts from the plan's last version, as the "not moving" rule does; with no time anywhere it waits for the rest. |
+| The server's clock and a recorded time disagree (a time in the future) | The thing has not waited: its card comes when everything is made. Nothing breaks. |
+
+**Not covered.** The video step's gate (K059). The instruction text still says "once everything of step 6 is made"; the server's own lines say the new rule (the text is at its word cap). No "come back at" line (the sittings proposal). Not tried on a live film; unit tests only.
