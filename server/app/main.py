@@ -2607,7 +2607,7 @@ def mascot_start_answer(run_id: UUID, body: MascotStart, user=User, conn=DB):
         if body.answer == 'yes':   # the advice, the client's mascot and the film's shots with their numbered words: what the list is written from
             guide = (Path(__file__).resolve().parents[1] / 'procedures' / 'mascot-guide.md').read_text(encoding='utf-8') + mascot_stage.library_part(lib)
             try:
-                film_, _page, events, _keys, _overlays, _lib = mascot_stage.context(store, run, outputs)
+                film_, _page, events, _keys, _overlays, _lib = mascot_stage.context(store, run, outputs, conn)
             except Problem:
                 film_, events = None, ()
             out['guide'] = guide + overlay_stage.film_part(film_, events, overlay_stage.drawn_ids(store, run, outputs))
@@ -2621,7 +2621,7 @@ def mascot_show(run_id: UUID, user=User, conn=DB):
     from . import mascot_stage
     run = core.load_run(conn, user, run_id, lock=True)   # the workers' results are taken into the record here, so under the run's lock
     store = storage()
-    film_, page, events, keys, overlays, lib = mascot_stage.context(store, run, core.current_outputs(conn, run['id']))
+    film_, page, events, keys, overlays, lib = mascot_stage.context(store, run, core.current_outputs(conn, run['id']), conn)
     return Response(mascot_stage.after(conn, store, run, mascot_stage.session_of(store, run), film_, page, events, keys, lib, (), overlays))
 
 
@@ -2631,7 +2631,7 @@ def mascot_list(run_id: UUID, body: MascotList, user=User, conn=DB):
 
     def fn(run, outputs):
         store = storage()
-        film_, page, events, keys, overlays, lib = mascot_stage.context(store, run, outputs)
+        film_, page, events, keys, overlays, lib = mascot_stage.context(store, run, outputs, conn)
         session = mascot_stage.session_of(store, run)
         out = mascot_stage.propose(store, run, session, body.document, film_, lib, overlays)
         if out['problems']:
@@ -2657,7 +2657,7 @@ def mascot_new_clip(run_id: UUID, body: MascotNew, user=User, conn=DB):
 
     def fn(run, outputs):
         store = storage()
-        film_, page, events, keys, overlays, lib = mascot_stage.context(store, run, outputs)
+        film_, page, events, keys, overlays, lib = mascot_stage.context(store, run, outputs, conn)
         session = mascot_stage.session_of(store, run)
         if (session.get('start') or {}).get('answer') != 'yes':
             raise Problem(409, 'MASCOT_NEW', 'This film has no mascot step open (`vw mascot start`).')
@@ -2681,7 +2681,7 @@ def mascot_decide(run_id: UUID, body: MascotDecision, user=User, conn=DB):
 
     def fn(run, outputs):
         store = storage()
-        film_, page, events, keys, overlays, lib = mascot_stage.context(store, run, outputs)
+        film_, page, events, keys, overlays, lib = mascot_stage.context(store, run, outputs, conn)
         session = mascot_stage.session_of(store, run)
         out = mascot_stage.decide(store, run, session, body.moment, body.decision, film_, lib, body.row, overlays)
         if out['problems']:

@@ -542,7 +542,7 @@ def film_rows(session):
 
 # ---------- the film, read from the run (the part that needs the run's outputs) ----------
 
-def context(store, run, outputs):
+def context(store, run, outputs, conn=None):
     """(film, page, events, keys, overlays, library) of a run whose visuals are all recorded and whose text overlays are settled: what the moment list is
     checked against and what the worker draws on. Each cut carries its kind (the package's own note), each text overlay its place and time."""
     from . import overlay_stage as OS
@@ -551,6 +551,8 @@ def context(store, run, outputs):
     except Problem as e:
         raise Problem(e.status, e.code, e.message.replace('The text overlays come after the visuals', 'The mascot comes after the visuals'))
     o = OS.session_of(store, run)
+    if conn is not None:   # defect 96 (VW-29, 8 Dec 2026): the finished overlay clips are read first, as the package does (B1.3)
+        OS.take_in(conn, store, run, outputs, o)
     points = OS.open_points(o)
     if points:
         raise Problem(409, 'NOT_ALLOWED', f"The mascot comes after the text overlays: {'; '.join(points)}.")

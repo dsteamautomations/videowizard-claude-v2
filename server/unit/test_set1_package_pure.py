@@ -103,3 +103,43 @@ def test_the_mascot_says_the_same_three_things():
 def test_the_package_takes_the_results_in_before_each_gate():
     src = inspect.getsource(delivery.bundle_early)
     assert src.index('overlay_stage.take_in(') < src.index('overlay_stage.gate(') and src.index('mascot_stage.take_in(') < src.index('mascot_stage.gate(')
+
+
+# ---------- defect 96 (VW-29, 8 Dec 2026): the mascot list was refused four times for "O03 has no clip yet" to O11 while all eleven clips were ready ----------
+def mascot_ready(monkeypatch, s):
+    monkeypatch.setattr(OS, 'session_of', lambda store, run: s)
+    monkeypatch.setattr(MS, 'shot_kinds', lambda outputs: {})
+    monkeypatch.setattr(MS.M, 'library', lambda store, client: {'name': 'Crane'})
+    monkeypatch.setattr(OS, 'context', lambda store, run, outputs: ({'cuts': []}, PAGE, (), {}))
+
+
+def vw29(i):
+    return row(i, row={'text': f'Text {i}', 'place': 'bottom', 'kind': 'label', 'start_frame': i * 100, 'end_frame': i * 100 + 50})
+
+
+def test_the_mascot_takes_the_finished_overlay_clips_in_before_it_refuses(wired, monkeypatch):
+    saved, jobs = wired
+    s = session(*[vw29(i) for i in range(1, 12)])                                   # VW-29: O01 to O11 approved
+    jobs[:] = [job(OS, r, 'ready') for r in s['rows']]                              # all eleven clips made by the worker
+    for r in s['rows'][:2]:
+        r['clip'] = {'key': f"clips/{r['id']}.mov"}                                 # the record had read two of them
+    mascot_ready(monkeypatch, s)
+    out = MS.context(None, RUN, [], conn='conn')
+    assert all(r['clip']['key'] == f"clips/{r['id']}.mov" for r in s['rows']) and saved == [1]
+    assert [o['id'] for o in out[4]] == [r['id'] for r in s['rows']]
+
+
+def test_the_mascot_still_waits_for_a_clip_being_made_and_says_so(wired, monkeypatch):
+    saved, jobs = wired
+    s = session(vw29(1), vw29(2), vw29(3))
+    jobs[:] = [job(OS, s['rows'][0], 'ready'), job(OS, s['rows'][1], 'running'), job(OS, s['rows'][2], 'failed', error='the render timed out')]
+    mascot_ready(monkeypatch, s)
+    with pytest.raises(Problem) as e:
+        MS.context(None, RUN, [], conn='conn')
+    assert e.value.message == "The mascot comes after the text overlays: O2's clip is still being made; O3's clip could not be made (the render timed out)."
+
+
+def test_every_mascot_command_hands_the_database_to_the_check():
+    from app import main
+    src = inspect.getsource(main)
+    assert src.count('mascot_stage.context(') == 5 and src.count('mascot_stage.context(store, run, outputs, conn)') + src.count("mascot_stage.context(store, run, core.current_outputs(conn, run['id']), conn)") == 5
