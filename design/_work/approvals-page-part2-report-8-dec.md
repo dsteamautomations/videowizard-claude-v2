@@ -12,7 +12,8 @@ Built on the branch `approvals-page` in the worktree `vw2-approvals-page`. **Not
 | `def016e` | The tool (`vw visuals page` gives the link, `--record` hands over; the artifact options are refused), the guard, the words (the instruction text lost words and gained none), versions, design/35 rows 546 to 558 |
 | `ef2d858` | `set1-3-dec` merged again (one requirement note there; no clash of versions or rows) |
 | `5a7dba6` | What the review round found (below) |
-| `f88ec75` and the commit after it | This report; then what the second look found (points 8 to 10 below) |
+| `f88ec75` | This report |
+| `77517f9`, `57b6600` | What the second look found (points 8 to 10 below); every route of the page gives the one plain sentence |
 
 Versions: server `0.142.0`, plugin `0.121.0`, `PLUGIN_MIN_VERSION` `0.121.0` (an older tool is told to update).
 
