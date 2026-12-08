@@ -41,7 +41,9 @@ All were checked by reading the code in this worktree (commit `69c0825`). Two di
 | The page route `/runs/<code>/visuals` is for the admin only | True since design/188. It is not touched. |
 | Stored files reach a page by a redirect to a storage link, and a video can seek | True: `web._stored_file`. |
 | A page round is kept under 200,000 bytes | True: `ROUND_BYTES` in `page_flow.py`, because of the artifact's 256 KiB limit. Lines over it are held back. |
-| The tool waits up to 300 seconds on a page call | True: `PAGE_WAIT = 300`. One visit of 30 answers took 286 seconds on VW-25. |
+| The tool waits up to 300 seconds on a page call | True: `PAGE_WAIT = 300`. One visit of 30 answers took 286 seconds on VW-25. The time goes into making the two sizes of each picture, which the server does inside the page call (`_with_pictures`). |
+| (found while checking) Where the film's visuals session is kept | In storage, as one file (`session.json`, `visuals_stage.save_session`), not in the database. So a record is not one database change (4.2). |
+| (found while checking) What a read of the page does | `page_flow.page` gives a new round number at each call and may write (`flush_sets`). So the page cannot simply call it every few seconds (4.4). |
 
 ## 3. Requirements nobody stated but everybody expects
 
@@ -89,7 +91,8 @@ Routes (all behind the browser sign-in):
 **Rule: every answer is saved on the server at the click, in a small new table. The browser keeps nothing that matters.**
 
 - New table `vw2_page_drafts`: one row per film and line (`run_id`, `key`, `item`, the answer, who, when). The last click on a line wins. `item` is the server's id of what the line showed (it holds a digest of the text), so an answer to something that changed since is found and never recorded by mistake.
-- Why a table and not the film's session: saving the session needs the film's lock. While a helper holds the lock (making pictures), a click would wait or fail. A draft must never wait.
+- Why a table and not the film's session: the session is one file in storage (`session.json`), saved whole by `save_session` under the film's lock. While a helper holds the lock (making pictures), a click would wait or fail. A draft must never wait.
+- Weighed and not chosen: one small file in storage per answer (no migration). A look at the page would then read 58 files, and there would be no single mark of "what changed".
 - This is one new migration (`016_page_drafts.sql`, it only adds a table). **A migration is a write on the live database at deploy, so it needs SK's word at deploy.** Nothing touches the live database before that.
 
 | Case | What happens |
@@ -98,9 +101,9 @@ Routes (all behind the browser sign-in):
 | The tab is closed with words typed but no button pressed | The browser asks "Leave the page?" (the browser's own warning). On a reload in the same tab, the typed words come back (kept in the tab's own memory). After a real close they are gone: they were never an answer. |
 | A second tab | Both tabs show the same answers within 5 seconds. The last click on a line wins in both. |
 | Sign-in ended (after 168 hours) | The click is refused. The line says "Not saved". A card says: "Your sign-in has ended. Your answers so far are saved. In the Claude chat type: page link. Open the new link in this browser." After that the old tab saves by itself and the card goes. |
-| Connection lost | The bar turns to "No connection. Your answers so far are saved. Trying again." An answer clicked meanwhile stays on screen marked "Not saved" and is saved by itself when the connection is back. Send is switched off until then. |
+| Connection lost | The bar turns to "No connection. Your last answer is not saved yet. The page tries again by itself; your earlier answers are safe." An answer clicked meanwhile stays on screen marked "Not saved" and is saved by itself when the connection is back. Send is switched off until then. |
 | The server restarts | The drafts are in the database: nothing is lost. The page shows "No connection" for the seconds of the restart and goes on. |
-| The server restarts while a Send runs | Send is one database change: the record, its result and the removal of the sent drafts land together or not at all. The page asks for the result when the server is back and shows either "Sent" or "Not sent. Your answers are saved. Press Send again." |
+| The server restarts while a Send runs | A Send is **not** one indivisible change: `page_record` saves the film's session file in storage as it does today, and the receipt and the drafts are in the database. What keeps it safe: the film's lock (one Send at a time); the drafts are removed only after the record finished; a Send cut off and pressed again sends the same answers, and `page_record` does not record a line twice (a line already recorded is no longer open, so its answer comes back as kept or stale). The page then shows "Sent" with what was recorded in the second run, and the lines recorded in the first run show "Answered earlier". Test S7 proves that the film ends in the same state as after one clean Send. This is the same risk and the same protection as the tool's call today. |
 | Send pressed twice, or tried again | Each Send carries one request id (`core.with_receipt`). The second gives the first's result. Nothing is recorded twice. |
 | Two people on one film | Each sees the other's answers within 5 seconds, with the name ("Answered by Meera"). The last click on a line wins. Send sends all saved answers of the film; the Send card lists each with its name. While one Send runs, the other person sees "Being sent by Meera" and cannot send. |
 | The round changed after an answer (the assistant made a thing again) | The line says "This changed after you answered. Please look again." Its old answer is not sent. |
@@ -121,23 +124,24 @@ Routes (all behind the browser sign-in):
 
 ### 4.4 How the page learns of news, and how the assistant learns the operator answered
 
-**The page asks the server.** Every 5 seconds while the tab is in front (not while it is hidden; once at the moment it comes back), the page reads `/approvals/news`: a short mark, no lock, no write. Only when the mark changed does it read `/approvals/data` and draw again.
+**The page asks the server.** Every 5 seconds while the tab is in front (not while it is hidden; once at the moment it comes back), the page reads `/approvals/news`: a short mark, no lock, no write. Only when the mark changed does it read `/approvals/data` and draw again. The mark is made from what is cheap to read: the newest draft of the film, and the time the film's session was last saved. (The session is a file in storage. If the store cannot tell a file's time without reading it, `save_session` also stamps the film's row in the database. Part 2 settles this with test S9.)
 
 - `/approvals/data` goes through the film's lock without waiting (`core.try_lock`, as `visuals_data` does). When a helper holds the lock, the page keeps its screen and asks again. It never hangs.
-- `page_flow.page` gives a new round number at every call and may write. So the page does not compare round numbers: it compares the lines (key, item, state). A screen that did not change is not drawn again. An idle page makes no write (test S9).
+- `page_flow.page` gives a new round number at every call, and it may write: it records an answer kept on a set (`flush_sets`), as `vw visuals next` does, and it makes the picture sizes that are missing. That is today's behaviour of the tool's call and is kept. So the page does not compare round numbers: it compares the lines (key, item, state). A screen that did not change is not drawn again. `/news` never writes; `/data` is read only when the mark changed (test S9).
 - A new drawing waits while a words box has the cursor or the marking control is open.
 - While a step is being made, the page shows "Nothing for you now" with the server's line of counts. Never a half-filled screen (SK, 19 Nov: page only when complete).
 
 **The assistant learns it from the server, when the operator types `done`.**
 
-- At Send the server keeps the result of `page_record` with the film (what was recorded, kept, refused, stale; `then`, `tell`; the notices about paid work). It is written in the same database change as the record.
+- At Send the server keeps the result of `page_record` with the film (what was recorded, kept, refused, stale; `then`, `tell`; the notices about paid work): in the film's session file, written by the same save as the record's last write. It stays there, through a restart, until the assistant has it.
 - The "Sent" card says: "Now go to the Claude chat and type: done" with a Copy button. This is the voice page's pattern ("Done here. Go back to the Claude chat and type: …").
 - The assistant runs `vw visuals page --record` (as today when the operator says done). The tool gets every result not handed over yet, oldest first, prints them exactly as today, and the server marks them handed. The latest `then` is the one to act on. A second `done` prints "nothing new".
 - Not built: a tool call that waits for the Send so the chat moves by itself. A waiting call ends after 10 minutes at most, a long review takes longer, so the operator would sometimes have to type `done` and sometimes not. One rule that is always true is less confusing. It can be added later (section 13).
 
 ### 4.5 Pictures, the operator's own pictures, marks, large pictures, videos
 
-- **Pictures and videos** are links to the server: `/runs/<code>/file/<key>` of the keys the round already carries (`thumb`, `zoom`, the `.page.mp4` copy). The assistant fetches and uploads nothing. The browser loads a picture when it comes into view (the browser's own lazy loading), so a round of 95 pictures opens at once.
+- **Pictures and videos** are links to the server: `/runs/<code>/file/<key>` of the keys the round already carries (`thumb`, `zoom`, the `.page.mp4` copy). The assistant fetches and uploads nothing. The browser loads a picture when it comes into view (the browser's own lazy loading).
+- **Who makes the small and large sizes**: the server, inside `page_flow.page` (`_with_pictures`, `sized`), once per picture, kept in storage. This is why the tool's page call may take minutes on a round with many new pictures (`PAGE_WAIT = 300`; 286 seconds once on VW-25). It stays so: `vw visuals page` still makes that call first and prints the link when the round is ready, so the operator opens a page whose pictures are made ("page only when complete"). When the page later reads `/data` for news, only pictures new since then are made; the page keeps its screen until the new one is ready.
 - **Large picture**: the `zoom` key (1600 px) in the same overlay as today.
 - **Videos**: the page copy plays from the storage link; seeking works there (needed for "Go to N s" and for Safari). A link that ran out during a long sitting gives "This video did not load. Reload it." with a button.
 - **The 256 KiB limit is gone.** No line is held back for size any more (`ROUND_BYTES`).
@@ -149,13 +153,28 @@ Routes (all behind the browser sign-in):
 
 ### 4.6 What `vw visuals page` does now, and what is removed
 
-**Now:** `vw visuals page` asks the server for the film's page link, signs it (`signed_link`, as the voice page), and prints the link with the server's sentence for the operator. It publishes nothing, uploads nothing, reads no page. `vw visuals page --record` hands over what was sent (4.4).
+**Now:** `vw visuals page` makes the server's page call as today (`POST /api/runs/<id>/visuals/page`: the round is built and its picture sizes are made on the server), then signs the film's page link (`signed_link`, as the voice page) and prints it with the server's sentence for the operator. It writes no round file, publishes nothing, uploads nothing, reads no page. `vw visuals page --record` hands over what was sent (4.4).
 
 **Removed from the tool (`plugin/scripts/vw.py`):** `--url`, `--new-page`, `--pictures-again`, `--fetch`, `--uploaded`, `--shown`; the fetching of pictures into `work/page/`; the upload lists; the fetch of own pictures (`page_own`); the publish-again logic (`republish_now`, `page_unconfirmed`, `REPUBLISH`, `AFTER_ROUND`, `_artifact_id`, `_page_text`); the page file in the plugin (`plugin/pages/decisions.html`).
 
 **Removed from the guard (`plugin/hooks/guard.py`):** the `Artifact` rules, the `ArtifactData` rules, the read exception for `decisions.html`. After that the artifact tools are refused by the guard's default rule, which is right: the operator's chat has no use for them.
 
-**Removed from the server's text:** the artifact steps in `page_flow.HOW`; `CAPABILITIES`; the sentences that tell the operator to "say done in the chat" on the page (about 46 in `page_flow.py`, `chat_flow.py`, `pictures.py`, `takes.py`; they become "press Send my answers", never longer than before); the artifact words in `plugin/commands/vw.md` and in `server/procedures/v3.json` ("publish the page": 3 places).
+**Removed from the server's text:** the artifact steps in `page_flow.HOW`; `CAPABILITIES`; the sentences that tell the operator to "say done in the chat" on the page (they become "press Send my answers", never longer than before); the artifact words in `plugin/commands/vw.md` and in `server/procedures/v3.json`.
+
+The size of this, counted by Claude's script on 8 Dec (occurrences of the words; Part 2 reads each one: a sentence about the page changes, a sentence of the chat cards stays):
+
+| File | "say done" | "Artifact" / "artifact" | "publish" | removed options (`--fetch`, `--uploaded`, `--shown`, `--new-page`, `--pictures-again`, `--url`) | "visuals page" (the command stays; each mention is read) |
+|---|---|---|---|---|---|
+| `server/procedures/v3.json` | 5 | 0 | 10 | 4 | 53 |
+| `plugin/commands/vw.md` | 2 | 4 | 5 | 2 | 12 |
+| `server/app/page_flow.py` | 18 | 11 | 9 | 5 | 19 |
+| `server/app/chat_flow.py` | 10 | 0 | 0 | 0 | 3 |
+| `server/app/pictures.py` | 7 | 0 | 0 | 0 | 1 |
+| `server/app/takes.py` | 15 | 0 | 0 | 0 | 3 |
+| `plugin/scripts/vw.py` | 0 | 22 | 29 | 24 | 28 |
+| `plugin/hooks/guard.py` | 0 | 2 | 7 | 0 | 5 |
+
+Also removed with them: the server's `preparing` and `loading` notes (they say how long the assistant's upload of the pictures will take).
 
 **The word count:** every changed sentence is the same length or shorter. Each change goes through a wording script chained in `scripts/c1_split_v3.py --check`, which fails if the count rises. Each replaced sentence goes into `server/retired-sentences.json`.
 
@@ -204,7 +223,7 @@ Each has a stated outcome and a test (section 11).
 | `/data` cannot get the lock | The page keeps its screen and asks again. No error is shown. |
 | `/data` fails | The bar says "No connection…" and the last screen stays. |
 | Send fails before the record | "Not sent. Your answers are saved. Press Send again." |
-| Send fails after the record | Cannot be half done: one database change (4.2). Proved with a forced failure. |
+| Send is cut off after the record began | Pressed again, it ends in the same state as one clean Send (4.2, test S7). An own picture already handed over in the cut-off run stays an approved reference; its answer is sent again with it. |
 | Send is refused in part | The refused lines stay with the server's sentence; the rest is sent; the Sent card says how many of each. |
 | The result is never fetched by the assistant | It waits on the server. The Sent card keeps saying "type: done". |
 | Something unexpected in a route | One plain sentence to the operator, the trace in the server log (`web._page_call`). |
@@ -230,8 +249,8 @@ Words for a line's state, the same on every screen: no word (to answer) · "Save
 
 | # | Screen | What is on it | What is NOT on it | The one thing |
 |---|---|---|---|---|
-| 1 | Treatment (text) | The Direction, the motion style with its samples, each gap with its idea. Per line: the assistant's reason, a words box, the buttons | Shots, sizes, pictures of the film, costs | Accept or change each line |
-| 2 | Detailed plan (text) | Each gap with its table of shots (route, length, what is seen) | The treatment's lines again (closed rows at most), pictures | Accept or change each gap's plan |
+| 1 | Treatment (text) | The motion style with its samples. The Direction, alone at first. After it is accepted: each gap with its words, its time in the film and its shots as the operator reads them (how each is made and for how long, what the viewer sees, why). For a film with no camera footage: the look boards. Per line: a words box, the buttons | The plan's tables with totals and warnings, sizes, references, pictures of the film | Accept or change each line |
+| 2 | Detailed plan (text) | The shared rules first. Then each gap in the film's order: its shots as a table, its totals, what changed, the warnings to read first; a gap offered two ways shows both | The treatment's reasons, references, pictures of the film | Accept or change each gap's plan |
 | 3 | Sizes, materials, graphic specs (text) | Each spec as a small table; the warning lines | Shots, pictures | Accept or change each spec |
 | 4 | Reference drawings (text and pictures) | Each drawing with its picture, large on a click; the check lines | Other references, videos | Accept or change each drawing |
 | 5 | References, step 1: what to use (pictures) | Left: the list of things, with the filters and "Accept all" for proposals. Right: one thing, its pictures, the buttons, the box for an own picture | The sets, marks, videos | Say for each thing which picture to use |
@@ -257,7 +276,7 @@ Only these seven changes. Everything else is kept as it is.
 
 | # | Confusing today | Change |
 |---|---|---|
-| C1 | The answer is given on the page but takes effect by a word typed in another window ("say done in the chat"). The rule is said in about 46 different server sentences and under every answered line | One button on the page, "Send my answers", and one sentence. The chat word only moves the assistant on |
+| C1 | The answer is given on the page but takes effect by a word typed in another window ("say done in the chat"). The rule is said in about 50 server sentences and under every answered line | One button on the page, "Send my answers", and one sentence. The chat word only moves the assistant on |
 | C2 | Three count designs: dots and a message (text), a progress bar and "Next to answer" (things), a count sentence in the rail (sets) | One bar at the bottom with one count, the same on all screens. The dots, the rail and "Next to answer" stay as ways to move |
 | C3 | "Saved on this page. It is recorded in VideoWizard when you say done in the chat." under every answered line | "Saved." |
 | C4 | Lines that need no answer (answered earlier, with the assistant) are drawn at full height among those that do | One closed row each; opens on a click |
@@ -338,7 +357,8 @@ Same = works as today, same code. Changed = works, in a new way. Dropped = gone,
 | 39 | Narrow window | Same | |
 | 40 | The failure line "Could not save (code)…" | Changed | Plain states (C6) |
 | 41 | A round over the size limit shows fewer lines | Dropped | No limit any more (4.5) |
-| 42 | "Loading" and "preparing" notes while the assistant uploads pictures | Dropped | Nothing is uploaded. A picture still loading shows its own placeholder |
+| 42 | "Loading" and "preparing" notes while the assistant uploads pictures (`loading`, `preparing`) | Dropped | Nothing is uploaded. A picture still loading shows its own placeholder |
+| 42b | A picture the server could not read is marked on its line and named (`missing`, `pictures_failed`) | Same | |
 | 43 | Screen for nothing to do, sent, signed out, offline | New | 7.3 |
 | 44 | Another person's answer shown with a name | New | 4.2 |
 
@@ -370,7 +390,7 @@ Every field of `PageAnswer` is sent by the new page, unchanged in meaning.
 | The page shared by the operator's Claude account only | Anyone who may open the film on VW2 |
 | Theme of the app | The computer's light or dark setting |
 
-Nothing the operator uses is dropped. The two dropped rows (41, 42) are faults of the old way.
+Nothing the operator uses is dropped. The two dropped rows (41, 42) are faults of the old way. One thing is worse and is said plainly: the page is no longer inside the Claude app, so the operator changes window (9.3).
 
 ## 10. The operator's comments reach the server exactly (SK, 8 Dec)
 
@@ -415,9 +435,9 @@ Real-shaped data: a **reference round of 58 things and 95 pictures** (built with
 | S4 Send with 58 answers | One `page_record` call, the same recorded result as the tool's call with the same answers (one flow) |
 | S5 Send with 120 answers | E13 |
 | S6 Send twice with one request id; Send while a Send runs | 4.2: recorded once; "being sent" |
-| S7 Send with a forced failure after the record | 4.2, section 6: nothing half done |
+| S7 a Send cut off after the record began (forced failure), then Send again; with an own picture among the answers | 4.2, section 6: the film ends in the same state as after one clean Send; no line recorded twice; no picture handed over twice |
 | S8 a draft whose item changed | 4.2: stale, not sent, said on the line |
-| S9 `/news` and `/data` on an idle film, 20 times | 4.4: no write, the same mark, the same lines |
+| S9 `/news` on an idle film, 20 times; then `/data` twice | 4.4: `/news` makes no write to the database or to storage and gives the same mark; `/data` gives the same lines (key, item, state) both times; the mark changes after a save, a Send, and a save of the session |
 | S10 `/data` while the lock is held | 4.4: answers at once with "busy" |
 | S11 the result handed over: once, oldest first, second ask gives "nothing new" | 4.4 |
 | S12 `done` in the chat with drafts and no Send | 4.3: sent through the same function |
@@ -425,13 +445,15 @@ Real-shaped data: a **reference round of 58 things and 95 pictures** (built with
 | S14 comments: 2,000 letters; 2,001; Hindi, Tamil, emoji, quotes, `<script>`, backslashes, three lines; through save, Send and the handed result | Section 10, E7, E8 |
 | S15 who may open: not signed in, another person's film, admin, sign-in ended | Section 3 point 3, E17, E18 |
 | S16 two people: both drafts, names, last wins, Send lists both | 4.2 |
-| S17 the round has pictures and videos as server links, and no line is held back at 95 pictures | 4.5 |
+| S17 the round has pictures and videos as server links; no line is held back at 95 pictures; with the sizes already made, `/data` of that round makes no picture again | 4.5 |
 | S18 nothing to answer, not in visuals, visuals done | E1, E2 |
-| S19 the tool: `vw visuals page` prints a signed link and makes no other call; the removed options are refused in plain words | 4.6 |
+| S19 the tool: `vw visuals page` makes the page call and the link call and nothing else, writes no file under `work/page/`, prints the signed link; the removed options are refused in plain words | 4.6 |
 | S20 the guard: every artifact tool call is refused | 4.6 |
 | S21 the words: the count did not rise (`c1_split_v3.py --check`); every replaced sentence is in `retired-sentences.json`; no "say done in the chat" left on a page sentence | 4.6 |
 | S22 an older tool is told to update | Section 3 point 15 |
 | S23 chat cards record while drafts exist | E20 |
+| S24 a Send the server refuses in part: the refused lines keep their draft and carry the server's sentence; the rest is recorded; the result counts both | Section 6 |
+| S25 a draft row's time is stored in UTC; the round and the page data carry no local time | E16 |
 
 ### Browser tests (`server/unit/*_browser_pure.py`, Playwright, the page file against a stand-in server with frozen rounds)
 
@@ -448,8 +470,30 @@ Real-shaped data: a **reference round of 58 things and 95 pictures** (built with
 | B16 a second tab: the other tab's answer shows within one news round | 4.2 |
 | B17 comments: typed, saved, shown back from the server; a reload keeps typed words; the leave warning is armed | Section 10 |
 | B18 own picture: pick, shown, held, refused ones in plain words | 4.5 |
-| B19 narrow window and dark | E19 |
+| B19 narrow window (900 px and 600 px) and dark | E19 |
+| B20 a picture that fails to load: "Not available" with Reload; the line can still be answered | E15 |
+| B21 an empty round, a round of one line, a line with no buttons | E21 |
 | B-C the comparison of section 9, one check per row | SK, 8 Dec |
+
+### Every edge case and failure against its test
+
+| Row | Test | Row | Test |
+|---|---|---|---|
+| E1, E2 | S18, B13 | E12 | S13 |
+| E3 | S4, S17, B9 | E13 | S5 |
+| E4 | B10 | E14 | B13 (sending), S6 |
+| E5, E6 | S1 | E15 | B20 |
+| E7, E8 | S14, B17 | E16 | S25 |
+| E9, E10 | B-C rows 16, 17 | E17, E18 | S15 |
+| E11 | S13, B18 | E19 | B19 |
+| E20 | S23 | E21 | B21 |
+| A save fails | B14 | A save refused (401) | S15, B13 |
+| A save refused by a rule | S1, B14 | `/data` cannot get the lock | S10 |
+| `/data` fails | B13 (no connection) | Send fails before the record | S6, B14 |
+| Send cut off after the record began | S7 | Send refused in part | S24 |
+| The result never fetched | S11 (it stays, also after the session is loaded again) | Something unexpected in a route | S15 (one plain sentence, no key name) |
+| A script error in the page file | B1 to B8 | An older tool | S22 |
+| The page cannot be used | S23 | Section 4.2's table | S1, S2, S6, S7, S8, S15, S16, B15, B16, B17 |
 
 The browser tests run in Chromium on the builder PC. Firefox and WebKit (Safari's engine) run the same tests if Playwright's builds of them are on the PC; if not, they are listed under "not covered" in Part 2.
 
@@ -457,7 +501,7 @@ The browser tests run in Chromium on the builder PC. Firefox and WebKit (Safari'
 
 1. The migration `016_page_drafts.sql` reaching the live database: at deploy.
 2. The deploy itself (server and plugin together; the operator's laptops need the new plugin, so it is a stable release).
-3. The measure of the largest upload the live server lets through (one read-only test post of a made-up file; Part 2 asks before it runs).
+3. Finding the largest upload the live server's front door lets through: by reading its proxy setting on the VM (a look, no write, no test post). Part 2 asks SK before it looks.
 
 ## 13. Not covered
 
@@ -478,14 +522,29 @@ The browser tests run in Chromium on the builder PC. Firefox and WebKit (Safari'
 
 - The code was read by Claude in this worktree. No test was run; no server or worker was started.
 - The sample was built by Claude's script from the real page file and checked by Claude's script in a local browser (Playwright, Chromium) on the builder PC. It was published by Claude as a private page of SK's Claude account.
+- The counts in 4.6 were made by Claude's script over the files of this worktree.
+- The published page itself was not opened in a browser by Claude: it needs SK's sign-in to Claude (Chrome was not connected; the app's own browser showed "Sign in to view this page"). The published file is the same file, byte for byte (same checksum), as the local one that was driven in the local browser. Whether it draws inside the Claude app is seen first by SK.
 - No person has looked at the sample yet. SK's look is the review.
 
-## 15. Self-review (one round) and what it found
+## 15. Self-review (one round, done on the written file) and what it found
 
-1. **Recording at the click was wrong.** The first idea was to record each answer when clicked. `page_record` needs all answers of a sitting in one call (order, the Direction rule, the close of the references step). Changed to: save at the click, record at Send.
-2. **The page could not simply call `page()` every few seconds.** It gives a new round number each time, may write, and takes the film's lock. Added the cheap `/news` read and the compare by lines.
-3. **An own picture would have taken effect too early.** `supply_own` approves at once. Changed to: held until Send.
-4. **The result of a Send had nowhere to go.** The assistant would never have learnt of `then`. Added: kept with the film, handed over once.
-5. **The sample said "If the chat does not move within a minute, type: done".** That promised a chat that moves by itself, which is not built. The sentence is now "Now go to the Claude chat and type: done".
-6. **Two given facts were not as the code is** (section 2).
-7. **Not settled here, settled by the Part 2 tests:** the exact content of the `/news` mark; whether held own pictures are kept in the drafts row or beside it; the largest upload the live front door allows.
+Found while the design was formed, before the file was written:
+
+1. **Recording at the click was wrong.** `page_record` needs all answers of a sitting in one call (order, the Direction rule, the close of the references step). Changed to: save at the click, record at Send.
+2. **An own picture would have taken effect too early.** `supply_own` approves at once. Changed to: held until Send.
+3. **The result of a Send had nowhere to go.** The assistant would never have learnt of `then`. Added: kept with the film, handed over once.
+
+Found by the review of the written file (first commit `a1ff9b2`), and corrected in this version:
+
+4. **"Send is one database change" was false.** The film's session is a file in storage. The file now says what really protects a Send (the lock, the receipt, the drafts removed last, `page_record` not recording a line twice) and what test S7 must prove.
+5. **"A round of 95 pictures opens at once" was not earned.** The picture sizes are made inside the page call. The file now keeps that call in the tool, before the link is printed.
+6. **Test S9 contradicted section 4.4** (it asked for "no write" from a call that may write). S9 now asks it of `/news` only.
+7. **Screen 1 was described wrongly.** The treatment does show each gap's shots (design/202), and the sample shows them. The table's rows 1 and 2 are corrected.
+8. **The sample disagreed with the file in two sentences**: the Sent card still said "The assistant continues in the chat" above "type: done", and the first version said "If the chat does not move within a minute". Both are corrected in the sample; the file's "No connection" sentence now is the sample's.
+9. **Five rows had no test** (E15, E16, E21, "refused in part", "result never fetched"). Tests B20, B21, S24, S25 were added and a table now names the test of every row.
+10. **Row 42 of the comparison** hid something kept: a picture the server could not read is still marked on its line (row 42b).
+11. **The size of the wording work was understated** ("3 places"). The counts per file are now in 4.6.
+12. **A test post to the live server was called "read-only".** It is a write under the standing rule. Changed to a look at the proxy setting, on SK's word.
+13. **Two given facts were not as the code is** (section 2), and two more facts were found while checking (the session file; what a read of the page does).
+
+Not settled here, settled by the Part 2 tests: the exact content of the `/news` mark; whether a held own picture is kept in the drafts row or beside it; how a second person is told "being sent by …" while the film's lock is held; the largest upload the live front door allows.
