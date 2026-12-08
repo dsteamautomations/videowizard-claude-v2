@@ -339,7 +339,7 @@ def test_a_request_that_failed_for_another_reason_does_not_end_the_try():
     VW.apply_image_result(None, 'run-1', s['references'][out['reference_id']], 'rejected', {'failure': 'upstream', 'http_status': 429}, VW.given_error(request, 'HTTP 429 from the picture service.'), None)
     put(store, s)
     out2, request2, _ = order(store, 'q2')
-    assert [p['name'] for p in given(request2)] == ['dusk.jpg'] and 'went to the picture service with this request' in said(out2)
+    assert [p['name'] for p in given(request2)] == ['dusk.jpg'] and 'went to the picture service with this request' in said(out2) and 'refused' not in said(out2)
     assert saved(store)['references']['X1']['rejection']['guides_used']['by'] == [out2['reference_id']]
 
 
