@@ -124,6 +124,17 @@ W = {
     'stills_wait': '{n} still{s} wait{w} for the approved reference{r} of: {names}. {it} ordered when {that} approved; no order is taken before.',
     'supplied_due': ("{n} still shot{s} wait for the operator's own picture: {rows}. Place each now: `vw upload --stage visuals --file in/<name>`, then `vw visuals asset --shot S "
                      "--file in/<name> --kind still --made \"the operator's own picture\" --quote \"<their words>\"`. No picture is made for these shots."),
+    # SK, 8 Dec 2026 (VW-31: four corrected stills waited 3 to 6 hours): a still the operator sent back: the whole order, said each time until a new
+    # picture is ordered. Before: no line named it; the chat's reply said only "make only that change, send it again", with no command
+    'still_again': ('{name}: the operator sent its still back ({ref}, `{refname}`). {words} No new picture is ordered for it yet, and no command sends a picture '
+                    'back: order a new picture of the shot now, from the request of that picture written again with only this changed, the rest word for word '
+                    '(`vw visuals image --shot {shot} --element {element} --kind keyframe --role start{parents} --name <a new name> --prompt "…"`). '
+                    "Name the parents of that picture's order again (`--parents`), if it had any.{gold} "
+                    'The picture sent back is never a parent.{given} Tell the operator it is ordered; made and checked, it returns to the operator in its turn.'),
+    'still_again_words': "The operator's words: {words}.",
+    'still_again_bare': 'The operator gave no words: make it differently from the picture sent back.',
+    'still_again_gold': ' {thing} has its starting picture: it is the first parent, as the command has it, and the others follow it; the request names it as Image 1 and changes one thing.',
+    'still_again_given': " The server sends the operator's {n} reference picture{s} with the order by itself: attach nothing.",
     'stills_due_one': ('1 still shot has no picture asked for yet ({ids}): order it now, beside the drawn graphics (`vw visuals image --shot S --element E '
                        '--kind keyframe --prompt "…"`); it needs nothing from the drawings.'),
     # design/221 (the critic's points 3, 4): a failed or stale render, said in the next step
@@ -1527,6 +1538,30 @@ def stills_due(items, hold=()):
     The critic's point 10c: `hold` (`ask_shots`): the shots whose person the operator must be asked about first are not named."""
     ids = [i['id'] for i in items if i['kind'] == 'still' and i['state'] == STATE['none'] and i['id'] not in hold and not i.get('supplied') and not i.get('waits_for')]   # phase 2 part C: only the stills that are due
     return (W['stills_due_one'] if len(ids) == 1 else W['stills_due']).format(n=len(ids), ids=', '.join(ids)) if ids else ''
+
+
+def stills_again(session, plan, items):
+    """SK, 8 Dec 2026 (VW-31): each still the operator sent back for which nothing is ordered yet (only rejected tries, the last one rejected), said
+    to the assistant with the whole order: the shot, the picture sent back, the operator's words, the command, the thing's starting picture as
+    the first parent (with `--role start`: without a role the server takes a start picture among the parents for the start of an end image).
+    It stops when a new picture is ordered. Before: nothing named such a still, and the assistant looked for a command to "send it back"."""
+    refs, out = session.get('references') or {}, []
+    for i in items:
+        mine = [r for r in refs.values() if r.get('kind') in ('keyframe', 'isolated') and not r.get('set') and V.made_for(session, r) == i['id']] if i['kind'] == 'still' and i['state'] == STATE['redo'] and not i.get('supplied') else []   # a shot that waits for the operator's own picture: none is made
+        if not mine or mine[-1].get('status') != 'rejected' or not mine[-1].get('element_id') or any(r.get('status') in ('generating', 'candidate', 'approved') for r in mine):
+            continue
+        last, eid = mine[-1], mine[-1]['element_id']
+        rej = last.get('rejection') or {}
+        words = ' '.join(str(rej.get('notes') or rej.get('guides_words') or '').split()).rstrip('.')
+        gold = refs.get(V.golden_of(session, eid) or '') or {}
+        gold = gold if gold.get('status') == 'approved' else {}   # a rejected picture is never a parent
+        n = len(rej.get('guides') or [])
+        out.append(W['still_again'].format(
+            name=i['name'], ref=last['id'], refname=last.get('name') or last['id'], shot=i['id'], element=eid,
+            words=W['still_again_words'].format(words=words) if words else W['still_again_bare'], parents=f" --parents {gold['id']}" if gold else '',
+            gold=W['still_again_gold'].format(thing=next((e.get('name') or eid for e in (plan or {}).get('elements') or [] if e['id'] == eid), eid)) if gold else '',
+            given=W['still_again_given'].format(n=n, s='' if n == 1 else 's') if n else ''))
+    return ' '.join(out)
 
 
 def stills_wait(items):

@@ -232,3 +232,7 @@ def test_the_round_drawn_by_the_page_answered_there_and_recorded_by_the_server(s
     assert s['selections']['D2'] == {'job_id': 'j2', 'notes': P.W['against_note']}                                             # held: release 1, B1: selected with one click, no reason asked; the note says so
     assert out['page']['step'] == P.W['step'] and out['page']['closed'] and out['page']['lines'] == []   # design/221 phase 4: three stills and a step are made again: the page waits
     assert out['then'].endswith(P.W['page_later']) and 'Stills: 1 answered, 2 being redone, 2 could not be made.' in out['then']
+    # SK, 8 Dec 2026 (VW-31): each still sent back is named to the assistant with its new order (`pictures.stills_again`); before, no line named it
+    assert out['then'].count('--kind keyframe --role start --name <a new name>') == 2
+    assert '--shot S1 --element WORKER ' in out['then'] and 'The operator gave no words' in out['then']                       # the bare No
+    assert '--shot S3 --element WORKER ' in out['then'] and "The operator's words: Two workers, not three." in out['then']     # "Correct it" with words

@@ -2861,7 +2861,7 @@ def next_item(conn, store, user, run, outputs, one=False, many=False):
         if more:
             out['then'] = more + (' ' + out['then'] if out.get('then') else '')
         six = P.expected(session, plan, rows)
-        due = ' '.join(x for x in (P.drawn_due(six), P.starts(six), P.stills_due(six, P.ask_shots(session, plan)), P.stills_wait(six), P.supplied_due(six), P.stuck_due(six), V.footage_due(store, run, session, plan, outputs)) if x)   # design/221 row 19: the stills are ordered at the start of step 6; a failed or stale render is said; fix set A1.4: what can start now
+        due = ' '.join(x for x in (P.drawn_due(six), P.starts(six), P.stills_due(six, P.ask_shots(session, plan)), P.stills_again(session, plan, six), P.stills_wait(six), P.supplied_due(six), P.stuck_due(six), V.footage_due(store, run, session, plan, outputs)) if x)   # design/221 row 19: the stills are ordered at the start of step 6; a failed or stale render is said; fix set A1.4: what can start now
         if due:
             out['then'] = (out['then'] + ' ' if out.get('then') else '') + due
         from . import core
@@ -3196,7 +3196,20 @@ def answer(conn, store, user, run, outputs, item_id, choice, quote='', notes='',
                        else 'What comes next is several pictures in one message (`group`): show them now, as `how` says.' if nxt.get('group')
                        else 'No decision waits now: give the `working` lines and the last line.')
                     + (' ' + nxt['then'] if nxt.get('then') and nxt['then'] != said else '')
-                    + (' The operator asked for a change: make only that change, send it again, and it returns in its turn.' if button.get('needs_words') else '')}
+                    + _sent_back_said(button, out, session, nxt.get('then') or '')}
+
+
+SENT_BACK = ' The operator asked for a change: make only that change, send it again, and it returns in its turn.'
+
+
+def _sent_back_said(button, out, session, then):
+    """The closing sentence of an answer that asked for a change. SK, 8 Dec 2026 (VW-31): not for a still whose new order the next-step line names
+    (`pictures.stills_again`: the shot, the words, the command): "send it again" beside it sent the assistant looking for a command that sends a
+    picture back. Before: said after every answer with words, a still's too."""
+    if not button.get('needs_words'):
+        return ''
+    row = (session.get('references') or {}).get(out.get('id') or '') if out.get('status') == 'rejected' else None
+    return '' if row and f"--shot {V.made_for(session, row)} " in then else SENT_BACK
 
 # ---------- the change hint (SK, 2 Dec 2026): every builder of items a change can be asked on hands them out with their hint ----------
 

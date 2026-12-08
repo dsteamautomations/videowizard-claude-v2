@@ -1469,6 +1469,7 @@ def page_record(conn, store, user, run, outputs, answers):
             V.save_session(store, run, here['session'])
         looks = P.waits_words(here['session'], here['plan'])
         then = ' '.join(x for x in ('Nothing was answered on the page.' if not answers else '', ROUND_REFUSED if refused else '', looks,
+                                    P.stills_again(here['session'], here['plan'], CF._step6(here)),   # SK, 8 Dec 2026 (VW-31): a still sent back on the page: its new order, named
                                     PICTURES_LEFT.format(n=left) if now['step'] == P.W['step'] and left else (ROUND_NEXT + ' ' if was != 'pictures' else '') + now['then'] if now.get('closed') else
                                     PICTURES_DONE if was == 'pictures' or any(k.startswith('pic:') for k in recorded + stale + [r['key'] for r in refused]) else ROUND_NEXT) if x)   # hotfix: the round just ended, nothing of step 6 is made yet
     if was == 'takes' or now['step'] == T.W['step']:   # design/222: step 7's own "what next": Claude's check, a take ordered on the page (its one line, said and not asked), what is left
