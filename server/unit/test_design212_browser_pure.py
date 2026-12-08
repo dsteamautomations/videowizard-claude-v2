@@ -20,29 +20,9 @@ sync_api = pytest.importorskip('playwright.sync_api')
 import d211_fixture as F
 from test_design211c_kit_pure import Film
 
-PAGE = Path(__file__).resolve().parents[2] / 'plugin' / 'pages' / 'decisions.html'
+PAGE = Path(__file__).resolve().parents[1] / 'app' / 'templates' / 'approvals.html'
 SIZES = {'1366': {'width': 1366, 'height': 768}, '1920': {'width': 1920, 'height': 1080}, '1000': {'width': 1000, 'height': 700}}
-STUB = """
-window.__answers = {};
-(function(){
-  let cb = null;
-  const fire = () => { if (cb) cb({docs: Object.keys(window.__answers).map(k => ({id: k, data: () => window.__answers[k]}))}); };
-  const db = {
-    collection(path){
-      if (path === 'rounds') return {orderBy(){ return this; }, limit(){ return this; }, onSnapshot(f){ f({docs: [{data: () => window.__round}]}); return () => {}; }};
-      return {onSnapshot(f){ cb = f; fire(); return () => { cb = null; }; }};
-    },
-    doc(path){
-      const parts = path.split('/'), id = parts[parts.length - 1];
-      if (parts[0] === 'pics') return {get: async () => ({exists: true, data: () => ({data: window.__pic})})};
-      if (parts[0] === 'zoom') return {get: async () => ({exists: false})};
-      return {set: async d => { window.__answers[id] = JSON.parse(JSON.stringify(d)); fire(); }, delete: async () => { delete window.__answers[id]; fire(); }};
-    }
-  };
-  const assets = {upload: async f => ({id: 'a'.repeat(32), url: window.__pic, contentType: f.type, sizeBytes: f.size})};
-  window.claude = {use: async name => { if (name === 'db') return db; if (name === 'assets') return assets; throw new Error('not here'); }};
-})();
-"""
+from approvals_stand_in import STUB, news, settle   # the stand-in for the VW2 server (8 Dec 2026; before: a stand-in for the Claude app's database and file store)
 
 
 def picture():
@@ -87,6 +67,7 @@ def show(browser, round_doc, size='1366', scheme='light', wait='#tmain .thead'):
                    f"<script>window.__round = {data}; window.__pic = 'data:image/png;base64,{base64.b64encode(picture()).decode()}';{STUB}</script>"
                    + PAGE.read_text(encoding='utf-8') + '</body></html>')
     pg.wait_for_selector(wait, state='attached')
+    settle(pg)
     return pg
 
 
@@ -360,14 +341,14 @@ def test_at_1000_px_the_layout_holds_and_the_name_keeps_its_room(monkeypatch, br
     pg.close()
 
 
-def test_every_thing_answered_says_go_back_to_the_chat(monkeypatch, browser):
+def test_every_thing_answered_says_press_send(monkeypatch, browser):   # 8 Dec 2026: before, "Go back to the chat and say done."
     film = Film(monkeypatch)
     page = film.page()
     for line in page['lines']:
         line['kept'] = line.get('kept') or 'Make a set'
     page['lines'] = [x for x in page['lines'] if x['key'] != 'refs:proposals']
     pg = show(browser, doc(page), wait='#tmain .talldone')
-    assert pg.locator('#tmain .talldone').text_content() == 'All answered.Go back to the chat and say done.' and pg.locator('#tprogt').text_content() == '7 of 7 answered'
+    assert pg.locator('#tmain .talldone').text_content() == 'All answered.Press “Send my answers”.' and pg.locator('#tprogt').text_content() == '7 of 7 answered'
     pg.close()
 
 

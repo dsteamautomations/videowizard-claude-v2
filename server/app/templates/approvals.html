@@ -1,9 +1,11 @@
-<title>VideoWizard Decisions</title>
-<meta name="claude:viewport-fit-sides" content="cover">
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VideoWizard approvals</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
 <style>
 /* design/204. Layout: a sticky progress bar, then one block per line of the step; the Direction first and alone, the gaps after it.
-   The page is a form: the lines come from the newest document of `rounds`; the operator's answers are written under that round. */
+   The page is a form: the lines come from the VW2 server that serves it (8 Dec 2026; before: the Claude app's database, filled by the assistant);
+   each answer is saved on the server at the click and takes effect at "Send my answers". */
 :root{
   --bg:#f5f7f8; --surface:#ffffff; --fg:#17212b; --muted:#566574; --line:#d6dde3;
   --accent:#0f6e8c; --accent-soft:#e2f1f5;
@@ -442,13 +444,35 @@ table.loss td:nth-child(1){width:36%;color:var(--fg)} table.loss td:nth-child(3)
 .kdl ul{margin:0;padding-left:18px} .kdl li{margin:2px 0} .kdl p{overflow-wrap:anywhere} .kdl .kpic{width:260px;max-width:100%}
 .scard.kend{max-width:1180px;margin:2vh auto 0;padding:12px 24px;max-height:100%;min-height:0;display:flex;flex-direction:column}   /* the list scrolls inside the card: its head, the count of new takes and its last line stay in view */
 .kend ul{margin:6px 0;padding-left:20px;display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:3px 36px;font-size:13px;line-height:1.4;max-width:none;overflow:auto;min-height:0} .kend p{font-size:13px}
-</style>
 
+/* 8 Dec 2026: the one bar at the bottom of every screen, the Send card, the cards between the screens, a closed row for a line that needs no answer,
+   the reference pictures of an answer that has something made again */
+#things,#sets{bottom:56px} .nobar #things,.nobar #sets{bottom:0} .wrap{padding-bottom:120px} .bar .msg,#sfoot,.tprog{display:none}
+#sendbar{position:fixed;left:0;right:0;bottom:0;height:56px;box-sizing:border-box;z-index:15;display:flex;gap:16px;align-items:center;padding:0 20px;background:var(--surface);border-top:1px solid var(--line);font:14px var(--body)}
+#sendbar[hidden],#between[hidden]{display:none}
+#sendbar b{font:600 15px var(--display);white-space:nowrap} #sendbar span{color:var(--muted);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} #sendbar button{padding:9px 20px;font-size:15px;white-space:nowrap}
+#sendbar.warn{background:var(--stop-soft)} #sendbar.warn b,#sendbar.warn span{color:var(--stop)}
+@media (max-height:700px){ #sendbar{height:38px} #sendbar button{padding:3px 14px;font-size:14px} #things,#sets{bottom:38px} }   /* a low window: the bar is as high as the foot it replaced, so a set still fits with no scrolling */
+@media (max-width:760px){ #sendbar{gap:10px;padding:0 12px} #sendbar span{display:none} #sendbar b{flex:1;white-space:normal;font-size:14px;line-height:1.2} }
+#sendcard{position:fixed;inset:0;z-index:30;background:rgba(10,14,20,.55);display:grid;place-items:center;padding:16px;font:15px/1.5 var(--body)}
+.sendin{background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:14px;padding:22px 26px;width:min(680px,100%);max-height:86vh;overflow:auto}
+.sendin h2{font:600 22px/1.2 var(--display)} .sendin ul{margin:8px 0 12px;padding-left:20px} .sendin li{margin:4px 0;overflow-wrap:anywhere} .sendsub{color:var(--muted);margin-top:6px}
+#between{position:fixed;inset:0;z-index:14;background:var(--bg);display:grid;place-items:start center;padding:10vh 16px;font:16px/1.5 var(--body);overflow:auto}
+.bcard{width:min(620px,100%);background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:30px 32px;display:flex;flex-direction:column;gap:10px;box-sizing:border-box}
+.bcard.ok{border-color:var(--ok);background:var(--ok-soft)} .bcard.ok h2{color:var(--ok)} .bcard h2{font:600 24px/1.2 var(--display)} .bcard .sub{color:var(--muted);font-size:14px} .bcard ul{margin:0;padding-left:20px}
+.chatline{padding:10px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--line)} .chatline code{font:600 15px ui-monospace,Consolas,monospace;padding:1px 6px;border-radius:4px;background:var(--accent-soft)} .cp{padding:3px 10px;font-size:13px}
+.item.shut>.body,.item.shut>.acts{display:none} .item.shut>.head{border-bottom:0} .item>.head[role=button]{cursor:pointer} .item>.head[role=button] h2::before{content:'▾ ';color:var(--muted)} .item.shut>.head h2::before{content:'▸ '}
+.item.shut>.head h2{font-size:1rem;font-weight:500;color:var(--muted)}
+.refbox{margin:10px 0 2px}.refrow{margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}.refpic{position:relative;display:inline-block}.refpic img{width:72px;height:72px;object-fit:cover;border-radius:6px;display:block}.refx{position:absolute;top:-7px;right:-7px;width:22px;height:22px;border-radius:50%;border:0;cursor:pointer;font-size:14px;line-height:1}
+.refbox input[type=text]{width:100%;box-sizing:border-box;font:inherit;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+</style></head><body>
+<div id="between" hidden></div>
+<div id="sendbar" hidden><b id="sbleft"></b><span id="sbnote"></span><button type="button" class="go" id="sbsend">Send my answers</button></div>
 <div class="wrap" id="wrap">
   <header style="display:flex;flex-direction:column;gap:6px">
     <h3 id="step">VideoWizard</h3>
     <h1 id="title">Your decisions</h1>
-    <p class="lead">Read each block and choose. You can undo any answer. Nothing is recorded in VideoWizard until you go back to the chat and say <strong>done</strong>.</p>
+    <p class="lead">Read each block and choose. Each answer is saved as you click, and you can undo it. Nothing is made until you press <strong>Send my answers</strong>.</p>
     <p class="lead" id="summary"></p>
   </header>
   <div class="bar"><div class="dots" id="dots"></div><div class="msg" id="msg">Loading…</div></div>
@@ -496,13 +520,63 @@ table.loss td:nth-child(1){width:36%;color:var(--fg)} table.loss td:nth-child(3)
 const $=id=>document.getElementById(id);
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;};
 const MAX=2000, OWN_MAX=15*1024*1024, OWN_TYPES=['image/png','image/jpeg','image/webp'];   // design/210 part 2: what the server takes as the operator's own picture
-let db=null, assets=null, round=null, answers={}, stopAnswers=null, ready=false, lateTimer=0;
+let round=null, answers={}, ready=false;
 const editing={}, drafts={}, nodes={}, folded={};   // per line: the choice being typed for, its text (and, under 'c:' and 'p:' with the line, its comment and its words of permission), and the block on screen with what it was drawn from
+// ---------- the VW2 server (8 Dec 2026): the round, the saved answers, the pictures and the news come from the server this page is served by.
+// Older way, retired: the Claude app's database and file store, filled by the assistant with every round and every picture.
+// An answer is shown at the click and saved on the server in the order clicked (`want`: the last click of a line wins); one that could not be saved
+// stays on screen, is named "not saved", and is tried again at every look. The page looks for news every 5 seconds while its tab is in front
+// (`/news`: one short mark) and reads the round again only when the mark changed, or after a minute. News never replaces the screen while words
+// are typed, a picture is being marked or a card is open (`hold`).
+const BASE=location.pathname.replace(/\/+$/,''), TICK=5000, STALE='This changed after you answered. Please look again.', UNSAVED='Not saved yet. The page tries again by itself.';
+const NET={mark:'',lines:'',read:0,again:true,acts:0,busy:false,want:{},bad:{},links:{pictures:{},videos:{}},sent:null,who:'',closed:'',signin:false,offline:false,sending:false,rid:'',hide:'',msg:''};
+function call(path,opt){ return fetch(BASE+path,Object.assign({credentials:'same-origin',cache:'no-store'},opt||{})).then(r=>r.json().catch(()=>({})).then(j=>{ if(!r.ok) throw {code:r.status,message:(j&&j.message)||''}; return j; }),()=>{ throw {code:0,message:''}; }); }
+const post=(path,body)=>call(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+function online(){ if(NET.offline||NET.signin){ NET.offline=NET.signin=false; frame(); } }
+function trouble(e){ const c=e&&e.code; if(c===401) NET.signin=true; else if(!c||c>=500) NET.offline=true; frame(); }   // sign-in ended, or no answer from the server: said in plain words, and the page keeps trying
+const assets={upload:f=>call('/own',{method:'POST',headers:{'X-File-Name':encodeURIComponent(String(f.name||'picture').slice(0,80))},body:f}).then(r=>{ online(); return r; },e=>{ trouble(e); throw e; })};   // a picture of the operator's: held on the server until Send
+const typed=()=>Array.prototype.some.call(document.querySelectorAll('textarea'),t=>t.value.trim());
+function hold(){ const e=document.activeElement; return !!((e&&(e.tagName==='TEXTAREA'||(e.tagName==='INPUT'&&e.type==='text')))||typed()||S.mk||zoomed||$('sendcard')||$('hintgate')); }
+function push(line,d){   // one answer (or its undo, `d` null): on screen at once, then to the server
+  NET.acts++; NET.rid=''; NET.msg='';
+  return Promise.resolve().then(()=>{ NET.want[line.line]={key:line.key,d:d}; if(d) answers[line.line]=d; else delete answers[line.line]; draw(false); flush(); }); }
+function flush(){
+  if(NET.busy) return; const id=Object.keys(NET.want)[0]; if(!id) return; const w=NET.want[id]; NET.busy=true;
+  post('/act',w.d?{act:'save',answer:w.d}:{act:'undo',key:w.key}).then(r=>{ online();
+      if(NET.want[id]===w){ delete NET.want[id]; delete NET.bad[id]; if(w.d&&r.answer&&answers[id]===w.d) answers[id]=Object.assign({},w.d,r.answer); if(T.msg===UNSAVED) tRefuse(''); if(S.msg===UNSAVED) sRefuse(''); }   // what the server holds is what the page shows
+      return true; },
+    e=>{ if(e.code>=400&&e.code<500&&e.code!==401){   // refused by a rule, in the server's sentence: the answer is not kept
+        if(NET.want[id]===w){ delete NET.want[id]; delete NET.bad[id]; delete answers[id]; NET.again=true; } fail(e); return true; }
+      NET.bad[id]=1; if(!$('things').hidden) tRefuse(UNSAVED); if(!$('sets').hidden) sRefuse(UNSAVED); trouble(e); return false; })
+    .then(go=>{ NET.busy=false; NET.acts++; draw(false); if(go) flush(); }); }
+function apply(d){   // what the server holds now: the round with its lines, the saved answers by line, the links of the pictures and videos, the last Send
+  ready=true; NET.mark=d.mark||''; NET.closed=d.state==='round'?'':(d.note||'Nothing to answer here now.');
+  if(d.state!=='round'){ round=null; answers={}; NET.sent=null; $('things').hidden=$('sets').hidden=$('wrap').hidden=true; frame(); return; }
+  const first=!round, changed=first||NET.lines!==d.lines_mark;   // the server numbers a round anew at every reading: the lines say whether it changed
+  NET.lines=d.lines_mark; NET.links={pictures:d.pictures||{},videos:d.videos||{}}; NET.sent=d.sent||null; NET.who=d.who||'';
+  round=Object.assign(d.round,{round:d.lines_mark}); answers=d.answers||{};
+  (d.stale||[]).forEach(id=>{ const l=(round.lines||[]).find(x=>x.line===id); if(l&&!l.refused) l.refused=STALE; });
+  if(changed){ Object.keys(editing).forEach(k=>delete editing[k]); Object.keys(drafts).forEach(k=>delete drafts[k]); }   // ponytail: a changed round closes the open words boxes, as before; it never arrives while words are typed (`hold`)
+  draw(false); if(first) unkeep(); }
+function readData(){ const acts=NET.acts;
+  return call('/data').then(d=>{ online(); NET.read=Date.now();
+    if(d.state==='busy'){ NET.again=true; if(!ready){ const s=$('list').firstChild; if(s) s.textContent='The film is busy right now. The page looks again by itself.'; } return; }   // a helper holds the film: the screen stays, asked again at the next look
+    if(ready&&(acts!==NET.acts||Object.keys(NET.want).length||hold())){ NET.again=true; return; }   // older than a click, or the operator is typing or marking: read again later
+    NET.again=false; apply(d); },e=>{ NET.again=true; trouble(e); }); }
+function tick(){ if(document.hidden) return; flush();
+  if(!ready||(!hold()&&(NET.again||Date.now()-NET.read>60000))) return readData();
+  call('/news').then(n=>{ online(); if(n.mark!==NET.mark){ if(hold()) NET.again=true; else return readData(); } },trouble); }
+// Typed words that are not an answer yet: the browser asks before the tab is closed, and a reload of the tab brings them back (the tab's own memory).
+function keep(){ try{ const t={}; Array.prototype.forEach.call(document.querySelectorAll('textarea[id]'),e=>{ if(e.value) t[e.id]=e.value; });
+  sessionStorage.setItem('vw-typed:'+BASE,JSON.stringify({m:NET.lines,e:editing,d:drafts,s:{cur:S.cur,panel:S.panel,words:S.words},t:{cur:T.cur,panel:T.panel},ta:t})); }catch(x){} }
+function unkeep(){ try{ const k=JSON.parse(sessionStorage.getItem('vw-typed:'+BASE)||'null'); sessionStorage.removeItem('vw-typed:'+BASE); if(!k||k.m!==NET.lines) return;
+  Object.assign(editing,k.e); Object.assign(drafts,k.d); Object.assign(S,k.s); Object.assign(T,k.t); draw(true);
+  Object.keys(k.ta||{}).forEach(id=>{ const e=$(id); if(e&&!e.value){ e.value=k.ta[id]; e.dispatchEvent(new Event('input',{bubbles:true})); } }); }catch(x){} }
 const comment=line=>String(drafts['c:'+line.line]||'').trim().slice(0,MAX);
 
 function tagOf(line,a){
   if(line.key==='world') return ['t-open','To read'];   // the world of the film is read, not answered
-  if(line.state==='recorded') return a&&a.choice==='reopen'?['t-chg','You reopened it']:['t-rec','Recorded'];
+  if(line.state==='recorded') return a&&a.choice==='reopen'?['t-chg','You reopened it']:['t-rec','Answered earlier'];
   if(line.state==='with_assistant') return ['t-chg','With the assistant'];
   if(line.state==='making') return ['t-mak',line.tag||'Being made'];   // design/210 part 2: its set is on its way; design/211: or Claude is looking at it, or its request is written again
   if(a&&a.choice==='pics') return ['t-chg','A picture answered; the line still to answer'];   // design/211: only a picture of the line is answered so far
@@ -569,21 +643,19 @@ function spec(line){   // design/209: a drawing's parts and sizes, or a material
   list('',s.other);
   return wrap;
 }
-// design/210: pictures. A line's `pics` are [{code,label}]; the small picture of a code is the document pics/<code> ({data}), read only when its
-// row is near the screen; the large one is a file of the page's file store whose link is the document zoom/<code> ({url}), read on a click.
-const picData={}, picSeen={}, zoomUrl={};   // per code: the promise of its small picture, whether it has shown ('ok' or 'bad'), the promise of its large picture's link
+// design/210: pictures. A line's `pics` are [{code,label}]; the small and the large picture of a code are links of the server (`NET.links`, from the
+// page's data; before 8 Dec 2026: documents of the Claude app's database and files of its file store, uploaded by the assistant).
+const picData={}, picSeen={}, zoomUrl={};   // per code: the promise of its small picture's link, whether it has shown ('ok'; 'bad' = it did not load, 'none' = the server has none), the promise of its large picture's link
 let zoomed=null;
-function docId(coll,code){ const m=round&&round[coll==='pics'?'pic_docs':'zoom_docs'], id=m&&m[code]; return typeof id==='string'&&/^[pv][0-9a-f]{12}-[0-9]{1,4}$/.test(id)?id:code; }   // a picture (or a drawing's video, design/217) sent again is in another document; the round says which
-function picDoc(coll,code,field){ return db.doc(coll+'/'+docId(coll,code)).get().then(s=>{ const d=s&&s.exists?s.data():null; return d&&typeof d[field]==='string'?d[field]:''; }).catch(()=>''); }
-function loadThumb(p,btn,onChange,tries){
-  if(!picData[p.code]) picData[p.code]=picDoc('pics',p.code,'data');
+function picDoc(coll,code){ const p=NET.links.pictures[code]||{}; return Promise.resolve(coll==='pics'?p.thumb||'':NET.links.videos[code]||p.zoom||''); }   // the link of a small picture, or of a large one or a video: files of this server
+function loadThumb(p,btn,onChange){
+  picData[p.code]=picDoc('pics',p.code);
+  if(!btn.dataset.re){ btn.dataset.re='1';   // E15: a picture that did not load says so and loads again on a click; the line can still be answered
+    btn.addEventListener('click',e=>{ if(!btn.dataset.bad) return; e.stopImmediatePropagation(); delete btn.dataset.bad; delete picSeen[p.code]; btn.disabled=true; btn.firstChild.textContent='Loading…'; loadThumb(p,btn,onChange); },true); }
   picData[p.code].then(src=>{
     if(!btn.isConnected) return;
-    const bad=()=>{ picSeen[p.code]='bad'; btn.firstChild.textContent='Not available'; onChange(); };
-    if(!/^data:image\/(jpeg|png|webp);base64,/.test(src)){   // not on the page yet: asked again for a minute, then named as missing
-      delete picData[p.code];
-      if(tries<12) setTimeout(()=>loadThumb(p,btn,onChange,tries+1),5000); else bad();
-      return; }
+    const bad=()=>{ picSeen[p.code]='bad'; btn.dataset.bad='1'; btn.disabled=false; btn.firstChild.textContent='Not available. Click to load it again.'; onChange(); };
+    if(!src){ picSeen[p.code]='none'; btn.firstChild.textContent='Not available'; onChange(); return; }   // the server has no picture for it: the line says so, as before (row 42b)
     const img=el('img'); img.alt=p.label;
     img.onload=()=>{ picSeen[p.code]='ok'; btn.disabled=false; onChange(); };
     img.onerror=bad;
@@ -635,9 +707,9 @@ function openZoom(pics,i,opener){   // the large picture over the page: next and
     i=(n+pics.length)%pics.length; const p=pics[i], here=()=>zoomed&&zoomed.box===box&&pics[i]===p;
     cap.textContent=p.label+(pics.length>1?' ('+(i+1)+' of '+pics.length+')':''); img.alt=p.label; img.onerror=null; img.removeAttribute('src'); miss.hidden=true;
     const small=()=>{ if(!here()) return; img.onerror=null; miss.hidden=false; (picData[p.code]||Promise.resolve('')).then(src=>{ if(here()&&src) img.src=src; }); };   // no link, or it did not load: the small picture, enlarged
-    if(!zoomUrl[p.code]) zoomUrl[p.code]=picDoc('zoom',p.code,'url');
+    if(!zoomUrl[p.code]) zoomUrl[p.code]=picDoc('zoom',p.code);
     zoomUrl[p.code].then(u=>{ if(!here()) return;
-      if(!/^\/_blob\/[0-9a-f]{32}$/.test(u)){ delete zoomUrl[p.code]; small(); return; }
+      if(!u){ delete zoomUrl[p.code]; small(); return; }
       img.onerror=small; img.src=u; });
   };
   prev.addEventListener('click',()=>show(i-1)); next.addEventListener('click',()=>show(i+1)); close.addEventListener('click',closeZoom);
@@ -698,7 +770,7 @@ async function ownAdd(line,files,permission){   // one by one or several at once
     if(list.length>=max){ st.msgs.push({text:max===1?w.one:w.most}); break; }
     try{ const r=await assets.upload(f); if(!r||!r.id||!r.url) throw new Error('no file');
       list=list.concat([{id:r.id,url:r.url,name:name,type:r.contentType||f.type,size:r.sizeBytes||f.size,mark:mark}]); ownSave(line,list,permission); }
-    catch(e){ st.msgs.push({text:w.failed.replace('{name}',name),file:f}); }   // The picture could not be added: named, with "Try again"
+    catch(e){ st.msgs.push({text:e&&e.message?name+': '+e.message:w.failed.replace('{name}',name),file:f}); }   // The picture could not be added: named, with "Try again"
   }
   st.busy=false; draw(true);
 }
@@ -766,7 +838,7 @@ function block(line,n){
   const marked=answers[line.line], a=marked&&marked.choice!=='pics'?marked:null, box=el('section','item');   // design/211: an answer that only marks a picture leaves the line to answer
   const pics=line.pics||[], gate=[], gmsg=el('span','said','');   // design/210: the buttons of a line with pictures work only when every one of them has shown
   const check=()=>{ if(!gate.length) return;
-    const bad=pics.filter(p=>p.missing||picSeen[p.code]==='bad').map(p=>p.label), wait=pics.filter(p=>picSeen[p.code]!=='ok').length;
+    const bad=pics.filter(p=>p.missing||picSeen[p.code]==='none').map(p=>p.label), wait=pics.filter(p=>!p.missing&&!picSeen[p.code]).length;
     gate.forEach(b=>{ b.disabled=!!(bad.length||wait); });
     gmsg.textContent=bad.length?'A picture is missing: '+bad.join(', ')+'. This line cannot be answered here: tell the assistant in the chat.':wait?'The buttons work when every picture of this line has shown.':''; };
   const head=el('div','head'); head.appendChild(el('h2',null,n+'. '+line.title));
@@ -823,13 +895,13 @@ function block(line,n){
   } else if(a){
     ownFigs(a).forEach(x=>acts.appendChild(x));   // design/210 part 2: shown at once, until "done"; VW-25 issue 10: every one of them
     if(a.notes) acts.appendChild(el('span','said','Your words: “'+a.notes+'”'));
-    const un=el('button',null,a.choice==='own'?(ownOf(a).length>1?'Remove my pictures':'Remove my picture'):'Undo my answer'); un.addEventListener('click',()=>undo(line)); acts.appendChild(un);
-    acts.appendChild(el('span','said','Saved on this page. It is recorded in VideoWizard when you say done in the chat.'));
-    if(a.choice==='own'&&line.own&&assets) acts.appendChild(ownBox(line));   // VW-25 issue 10: another picture, or one removed
+    const un=el('button',null,a.choice==='own'?(ownOf(a).length>1?'Remove my pictures':'Remove my picture'):'Undo'); un.addEventListener('click',()=>undo(line)); acts.appendChild(un);
+    acts.appendChild(el('span','said',NET.want[line.line]?(NET.bad[line.line]?UNSAVED:'Saving…'):'Saved.'+(a.by?' Answered by '+a.by+'.':'')));
+    if(a.choice==='own'&&line.own) acts.appendChild(ownBox(line));   // VW-25 issue 10: another picture, or one removed
     if(gate.length){ acts.appendChild(gmsg); check(); }
   } else if(line.state==='open'){
     if(line.kept) acts.appendChild(el('span','said',line.kept_note||'Kept, not recorded yet.'));
-    if(marked) acts.appendChild(el('span','said','Your answer to a picture is saved on this page. Answer the line too, or say done in the chat: the line then comes back with what is left.'));
+    if(marked) acts.appendChild(el('span','said','Your answer to a picture is saved. Answer the line too, or send your answers: the line then comes back with what is left.'));
     if(line.comment){   // design/210 part 2: words the operator may add to any answer of this line
       const cw=el('div','edit'), ta=el('textarea'); ta.maxLength=MAX; ta.style.minHeight='48px'; ta.setAttribute('aria-label','Add a comment (optional)');
       ta.placeholder=line.comment_hint||'Add a comment (optional). It is kept with your answer; where a set is corrected, it says what to correct.'; ta.value=drafts['c:'+line.line]||'';
@@ -837,7 +909,7 @@ function block(line,n){
     (line.buttons||[]).forEach((b,i)=>{const btn=el('button',i===0?'go':null,(line.key==='motion'?'Use ':'')+b.label); btn.addEventListener('click',()=>hintGate(b,line.line,()=>{ const said=line.comment?comment(line):''; if(b.needs_words&&!said){editing[line.line]=b.choice; draw(true); const ta=$('ta-'+line.line); if(ta) ta.focus();} else write(line,b.choice,said); })); acts.appendChild(btn); if(pics.length) gate.push(btn);});
     if(gate.length){ acts.appendChild(gmsg); check(); }
     if(line.cost) acts.appendChild(el('span','said',line.cost));   // design/211: what leaving the thing out costs
-    if(line.own&&assets) acts.appendChild(ownBox(line));
+    if(line.own) acts.appendChild(ownBox(line));
   } else if(line.state==='making'){ acts.appendChild(el('span','said','Nothing to answer here yet: it appears here when it is back.'));
   } else if(line.state==='recorded'&&line.reopen){
     acts.appendChild(el('span','said','This line is recorded in VideoWizard.'));
@@ -845,6 +917,10 @@ function block(line,n){
   } else if(line.key==='world'){ acts.appendChild(el('span','said','For reading only: nothing to answer here. The assistant follows these in every picture.')); }
   else if(line.state==='recorded'){ acts.appendChild(el('span','said','This line is recorded in VideoWizard.')); }
   if(acts.childNodes.length) box.appendChild(acts);
+  if(line.state!=='open'&&line.key!=='world'){   // C4: a line that needs no answer now is one closed row; a click opens it
+    if(!(line.line in SHUT)) SHUT[line.line]=true; box.classList.toggle('shut',SHUT[line.line]); head.setAttribute('role','button'); head.tabIndex=0; head.setAttribute('aria-expanded',String(!SHUT[line.line]));
+    const flip=()=>{ SHUT[line.line]=!SHUT[line.line]; box.classList.toggle('shut',SHUT[line.line]); head.setAttribute('aria-expanded',String(!SHUT[line.line])); };
+    head.addEventListener('click',flip); head.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); flip(); } }); }
   return box;
 }
 function heading(name,g,shut){   // design/211: the heading of a group of lines; a click folds or opens it
@@ -853,24 +929,15 @@ function heading(name,g,shut){   // design/211: the heading of a group of lines;
   b.addEventListener('click',()=>{ folded[name]=!shut; draw(true); });
   return b;
 }
-function draw(force){
+const SHUT={};   // the closed rows the operator opened, by line
+function draw0(force){
   const list=$('list');
   if(!ready){return;}
-  clearTimeout(lateTimer);   // fix set: the loading note's timer never redraws a round that has arrived
   const kind=round&&round.layout&&round.layout.kind, things=kind==='things', sets=kind==='sets'||kind==='pictures'||kind==='takes';   // design/212: step 1 of the references has its own layout; design/216: step 2, the sets, the trial SK corrected; design/217: step 6 in the sets screen's frame
   $('things').hidden=!things; $('sets').hidden=!sets; $('wrap').hidden=things||sets;
   if(things){ tDraw(); return; }
   if(sets){ sDraw(); return; }
-  if(!round){ list.textContent=''; Object.keys(nodes).forEach(k=>delete nodes[k]); list.appendChild(el('div','state','Nothing to decide yet. The assistant writes the lines here when a step is ready.')); $('dots').textContent=''; $('msg').textContent='Nothing to decide yet'; return; }
-  if(round.loading){   // fix set (SK, 20 Nov 2026): a step is being loaded: the page says so, in the server's words, and fills itself when the round arrives (it listens to `rounds`); the load is called late only `late_after` minutes after the note (10 minutes, or three times the minutes stated when that is more: the minutes cover the server's copies only)
-    const L=round.loading, due=Date.parse(round.at)+(Number(L.late_after)||Math.max(10,3*(Number(L.minutes)||1)))*60000, late=!(Date.now()<due);
-    list.textContent=''; Object.keys(nodes).forEach(k=>delete nodes[k]); $('dots').textContent=''; $('summary').textContent='';
-    $('step').textContent='VideoWizard · '+(round.run||'')+' · '+(round.step||''); $('title').textContent=(round.step||'Your')+': your decisions';
-    const box=el('div','state',round.note||'Loading…'); box.id='loading'; list.appendChild(box);
-    if(late&&L.late){ const more=el('div','state',L.late); more.id='loadinglate'; list.appendChild(more); }
-    $('msg').textContent=late&&L.late?L.late:'Loading…';
-    if(!late) lateTimer=setTimeout(()=>draw(true),Math.min(due-Date.now()+250,2147483647));
-    return; }
+  if(!round){ list.textContent=''; Object.keys(nodes).forEach(k=>delete nodes[k]); list.appendChild(el('div','state','Nothing for you now. The page looks again by itself.')); $('dots').textContent=''; $('msg').textContent='Nothing to decide yet'; return; }
   $('step').textContent='VideoWizard · '+(round.run||'')+' · '+(round.step||''); $('title').textContent=(round.step||'Your')+': your decisions'; $('summary').textContent=round.summary||'';
   const lines=round.lines||[], seen={};
   if(list.firstChild&&list.firstChild.className==='state') list.textContent='';
@@ -888,7 +955,7 @@ function draw(force){
   });
   rows.forEach(r=>{
     const key=r.head?'g:'+r.head:r.line.line, line=r.line, i=r.i;
-    const sig=r.head?JSON.stringify([r.head,grp[r.head],shut(r.head)]):JSON.stringify([i,line,answers[line.line]||null,editing[line.line]||null,(line.pics||[]).map(p=>docId('pics',p.code)),(line.earlier||[]).map(p=>docId('pics',p.code))]);   // a picture moved to another document is drawn again
+    const sig=r.head?JSON.stringify([r.head,grp[r.head],shut(r.head)]):JSON.stringify([i,line,answers[line.line]||null,editing[line.line]||null,NET.want[line.line]?(NET.bad[line.line]?2:1):0]);   // drawn again when its save is under way, failed or done
     seen[key]=1;
     const old=nodes[key];
     if(!(old&&old.sig===sig)){                                   // unchanged: left alone, so a box being typed in keeps its text and its place
@@ -899,10 +966,10 @@ function draw(force){
   });
   Object.keys(nodes).forEach(k=>{ if(!seen[k]){ list.removeChild(nodes[k].node); delete nodes[k]; delete editing[k]; delete drafts[k]; } });
   rows.forEach((r,i)=>{ const n=nodes[r.head?'g:'+r.head:r.line.line]; if(n&&list.children[i]!==n.node) list.insertBefore(n.node,list.children[i]||null); });   // the film's order; a block already in place is not moved
-  $('msg').textContent = !lines.length ? (round.note||'Nothing to decide') : open ? open+' still to answer. '+(round.note||'') : answered ? 'All answered. Go back to the chat and say done.' : (round.note||'Nothing waits for you here.');
+  $('msg').textContent = !lines.length ? (round.note||'Nothing to decide') : open ? open+' still to answer. '+(round.note||'') : answered ? 'All answered.' : (round.note||'Nothing waits for you here.');
 }
-function fail(e){ const m='Could not save ('+((e&&e.code)||'error')+'). Check that you are signed in to Claude, then try again.'; $('msg').textContent=m; if(!$('things').hidden) tRefuse(m); if(!$('sets').hidden) sRefuse(m); }
-function ref(line){ return db.doc('rounds/'+round.round+'/answers/'+line.line); }
+function fail(e){ const m=(e&&e.message)||'Not saved.'; NET.msg=m; if(!$('things').hidden) tRefuse(m); if(!$('sets').hidden) sRefuse(m); frame(); }   // a save the server refused by a rule: its own sentence
+function ref(line){ return {set:d=>push(line,d),delete:()=>push(line,null)}; }   // an answer is saved on the server at the click (before: a document of the Claude app's database)
 function marksOf(line){ const a=answers[line.line], m=a&&a.pics; return m&&Object.keys(m).length?m:null; }   // design/211: the pictures of this line answered on their own
 const SUREH={};   // the change hint (2 Dec 2026): a change that reopens other work is said first; the words are asked only after "Change it anyway"
 function hintGate(b,id,go){ if(!b||!b.reopens||SUREH[id]) return go();
@@ -915,10 +982,10 @@ function hintGate(b,id,go){ if(!b||!b.reopens||SUREH[id]) return go();
   yes.type=no.type='button'; yes.id='hint-anyway'; no.id='hint-keep'; yes.textContent='Change it anyway'; no.textContent='Keep it'; yes.style.cssText=no.style.cssText='margin-right:10px;padding:8px 14px;font-size:1rem';
   yes.addEventListener('click',()=>{ SUREH[id]=1; box.remove(); go(); }); no.addEventListener('click',()=>box.remove());
   card.appendChild(p); card.appendChild(yes); card.appendChild(no); box.appendChild(card); document.body.appendChild(box); no.focus(); }
-function write(line,choice,notes,more){ if(!db||!round) return; const m=marksOf(line); ref(line).set(Object.assign({key:line.key,item:line.item||'',choice:choice,notes:String(notes||'').slice(0,MAX),at:new Date().toISOString()},m?{pics:m}:{},more||{})).catch(fail); draw(true); }   // `more`: the operator's own picture and their words of permission (design/210 part 2)
-function undo(line){ if(!db||!round) return; const m=marksOf(line), a=answers[line.line]; if(m&&a.choice!=='pics') ref(line).set({key:line.key,item:line.item||'',choice:'pics',notes:'',pics:m,at:new Date().toISOString()}).catch(fail); else ref(line).delete().catch(fail); }   // the picture marks stay until each is undone under its picture
+function write(line,choice,notes,more){ if(!round) return; const m=marksOf(line); ref(line).set(Object.assign({key:line.key,item:line.item||'',choice:choice,notes:String(notes||'').slice(0,MAX),at:new Date().toISOString()},m?{pics:m}:{},more||{})).catch(fail); draw(true); }   // `more`: the operator's own picture and their words of permission (design/210 part 2)
+function undo(line){ if(!round) return; const m=marksOf(line), a=answers[line.line]; if(m&&a.choice!=='pics') ref(line).set({key:line.key,item:line.item||'',choice:'pics',notes:'',pics:m,at:new Date().toISOString()}).catch(fail); else ref(line).delete().catch(fail); }   // the picture marks stay until each is undone under its picture
 function setMark(line,id,kind){   // one picture answered (or its answer undone): saved with the line's answer, or alone as the choice `pics`
-  if(!db||!round) return;
+  if(!round) return;
   const a=answers[line.line], m=Object.assign({},marksOf(line)||{}); if(kind) m[id]=kind; else delete m[id];
   const has=Object.keys(m).length>0, own=a&&a.choice!=='pics';
   if(!has&&!own){ ref(line).delete().catch(fail); return; }
@@ -952,7 +1019,7 @@ function tAnswer(l,choice,notes,more){   // an answer is written as every line's
   write(l,choice,notes||'',Object.assign({pics:choice==='ignore'||choice==='own'?{}:tMarks(l)},more||{}));
   if(T.auto) T.timer=setTimeout(()=>{ if((tThings()[T.cur]||{}).line===l.line) tNextOpen(true); },1200);
 }
-function tUndo(l){ clearTimeout(T.timer); if(!db||!round) return; ref(l).delete().catch(fail); }
+function tUndo(l){ clearTimeout(T.timer); if(!round) return; ref(l).delete().catch(fail); }
 function tAct(l,b){   // one of the thing's buttons: refused here, in the server's own words, when it needs a picture ticked and none is
   const need=(l.tick||{})[b.choice];
   if(need&&!tKept(l).length) return tRefuse(need);
@@ -986,8 +1053,8 @@ function tSays(l){   // the answer as it stands, said back
 }
 function tLarge(p,btn){   // on a wide screen the row's pictures are wider than the small picture: the large one from the file store takes its place
   if(innerWidth<=1700) return;
-  if(!zoomUrl[p.code]) zoomUrl[p.code]=picDoc('zoom',p.code,'url');
-  zoomUrl[p.code].then(u=>{ const img=btn.querySelector('img'); if(!img||!/^\/_blob\/[0-9a-f]{32}$/.test(u)) return; const small=img.src; img.onload=null; img.onerror=()=>{ img.onerror=null; img.src=small; }; img.src=u; });
+  if(!zoomUrl[p.code]) zoomUrl[p.code]=picDoc('zoom',p.code);
+  zoomUrl[p.code].then(u=>{ const img=btn.querySelector('img'); if(!img||!u) return; const small=img.src; img.onload=null; img.onerror=()=>{ img.onerror=null; img.src=small; }; img.src=u; });
 }
 function tTop(list){
   const n=list.length, a=list.filter(tDone).length, lay=round.layout||{};
@@ -1069,13 +1136,13 @@ function tMain(list){
   }
   if(!l){
     main.replaceChildren(list.length&&list.every(tDone)
-      ?mk('div',{class:'talldone'},mk('h2',{},'All answered.'),mk('p',{},'Go back to the chat and say done.'))
+      ?mk('div',{class:'talldone'},mk('h2',{},'All answered.'),mk('p',{},'Press “Send my answers”.'))
       :mk('p',{class:'tempty'},'Choose a thing from the list.'));
     return;
   }
   const pics=l.pics||[], kids=[], gate=[], gmsg=mk('p',{class:'tnote',id:'tgate',hidden:true});
   const check=()=>{   // as on every line with pictures: the buttons work only when every picture has shown
-    const bad=pics.filter(p=>p.missing||picSeen[p.code]==='bad').map(p=>p.label), wait=pics.filter(p=>picSeen[p.code]!=='ok').length;
+    const bad=pics.filter(p=>p.missing||picSeen[p.code]==='none').map(p=>p.label), wait=pics.filter(p=>!p.missing&&!picSeen[p.code]).length;
     gate.forEach(b=>{ b.disabled=!!(bad.length||wait); });
     gmsg.textContent=bad.length?'A picture is missing: '+bad.join(', ')+'. This thing cannot be answered here: tell the assistant in the chat.':wait?'The buttons work when every picture has shown.':''; gmsg.hidden=!gmsg.textContent; };
   const usedFull=mk('p',{class:'tstrip',id:'tused',hidden:true},l.used), usedBtn=l.shots&&mk('button',{class:'tchip',id:'tshots',type:'button','aria-expanded':'false','aria-controls':'tused'},l.shots);
@@ -1115,7 +1182,7 @@ function tMain(list){
     const first=i===0&&!!sug&&b.choice===sug, pan=b.needs_words||b.choice==='ignore';
     bar.push(mk('button',{class:'tbtn'+(first?' go':b.choice==='ignore'?' quiet':''),type:'button','data-act':b.choice,'aria-expanded':pan?String(T.panel===b.choice):null,on:{click:()=>tAct(l,b)}},b.label,first&&[' ',mk('span',{class:'tsug'},'Suggested')]));
     if(b.note) bar.push(mk('span',{class:'tnote','data-note':b.choice},b.note)); });   // design/215: a hint beside a button, the server's
-  if(l.own&&assets){ const at=bar.findIndex((x,i)=>i>0&&/^(ignore|leave)$/.test(x.getAttribute('data-act')));
+  if(l.own){ const at=bar.findIndex((x,i)=>i>0&&/^(ignore|leave)$/.test(x.getAttribute('data-act')));
     bar.splice(at<0?bar.length:at,0,mk('button',{class:'tbtn',type:'button','data-act':'own','aria-expanded':String(T.panel==='own'),on:{click:()=>tOpen(T.panel==='own'?null:'own')}},l.own.label)); }
   if(pics.length) bar.forEach(b=>gate.push(b));
   kids.push(mk('div',{class:'tbar',role:'group','aria-label':'Your answer'},bar),
@@ -1162,13 +1229,13 @@ function sMain(l){ const m=sMade(l), a=sAns(l), c=S.pick[l.line]; return m.find(
 function sSays(l){   // the answer as it stands, in the server's words: the main picture's sentence, else the button's
   const a=sAns(l), w=SW(); if(!a) return l.kept?[w.kept,l.kept]:['',''];
   const p=(l.pics||[]).find(x=>x.choice&&x.choice===a.choice), b=sBtn(l,a), all=!!b.all&&b.all.choice===a.choice;
-  return [w.answer,String((p&&p.say)||(all?b.all.say:b.say)||b.label||a.choice).replace('{words}',a.notes||'')]; }
+  const said=String((p&&p.say)||(all?b.all.say:b.say)||b.label||a.choice); return [w.answer,said.replace('{words}',a.notes||'')+(a.notes&&said.indexOf('{words}')<0?' Your words: “'+a.notes+'”':'')+(a.refs&&a.refs.length?' With '+a.refs.length+(a.refs.length===1?' reference picture.':' reference pictures.'):'')+(a.by?' (Answered by '+a.by+'.)':'')]; }
 function sRefuse(m){ S.msg=m||''; const e=$('smsg'); if(e){ e.textContent=S.msg; e.hidden=!S.msg; } }
 function sGo(id){ clearTimeout(S.timer); S.cur=id; S.panel=null; S.mk=null; S.msg=''; S.help=false; S.open={}; S.over=null; sDraw(); $('smain').scrollTop=0; }
 function sAnswer(l,choice,notes,more){   // as every line's answer is written; after a moment the next thing that needs an answer opens
   S.panel=null; S.msg=''; write(l,choice,notes||'',more||{}); clearTimeout(S.timer);
   S.timer=setTimeout(()=>{ if(S.cur!==l.line) return; const n=sItems().find(x=>x.line!==l.line&&!sDone(x)); sGo(n?n.line:null); },1100); }
-function sUndo(l){ clearTimeout(S.timer); if(!db||!round) return; ref(l).delete().catch(fail);
+function sUndo(l){ clearTimeout(S.timer); if(!round) return; ref(l).delete().catch(fail);
   const r=sRest(), b=r&&r!==l&&l.case==='judge'&&answers[r.line]; if(b&&b.choice==='rest') ref(r).delete().catch(fail); }   // "Make the other N" stands only while every judged set has its answer
 function sOpen(p){ S.panel=p; S.msg=''; clearTimeout(S.timer); sMainDraw(); const box=$('spanel'); if(box) box.scrollIntoView({block:'nearest'}); const f=$('sback')||document.querySelector('#spanel textarea, #spanel input, #spanel button'); if(f) f.focus(); }
 function sAct(l,b,i){
@@ -1188,8 +1255,8 @@ function sImg(p,cls,list,onShown){   // a small picture of the page's database i
   if(!p.missing) loadThumb(p,b,onShown||(()=>{}),0); return b; }
 function sBig(p,list,check){   // the large picture: the small one first, then the large copy of the file store; without it the small one enlarged, said so
   const note=mk('p',{class:'snolarge',hidden:true},SW().no_large), b=mk('button',{class:'sbigb',type:'button',disabled:true,'aria-label':p.label,on:{click:e=>openZoom(list,list.indexOf(p),e.currentTarget)}},mk('span',{class:'ph'},p.missing?SW().missing:SW().loading));
-  if(!p.missing) loadThumb(p,b,()=>{ check(); const img=b.querySelector('img'); if(!img) return; if(!zoomUrl[p.code]) zoomUrl[p.code]=picDoc('zoom',p.code,'url');
-    zoomUrl[p.code].then(u=>{ if(!/^\/_blob\/[0-9a-f]{32}$/.test(u)){ delete zoomUrl[p.code]; note.hidden=false; return; } const small=img.src; img.onload=null; img.onerror=()=>{ img.onerror=null; img.src=small; note.hidden=false; }; img.src=u; }); },0);
+  if(!p.missing) loadThumb(p,b,()=>{ check(); const img=b.querySelector('img'); if(!img) return; if(!zoomUrl[p.code]) zoomUrl[p.code]=picDoc('zoom',p.code);
+    zoomUrl[p.code].then(u=>{ if(!u){ delete zoomUrl[p.code]; note.hidden=false; return; } const small=img.src; img.onload=null; img.onerror=()=>{ img.onerror=null; img.src=small; note.hidden=false; }; img.src=u; }); },0);
   return [b,note]; }
 function sPanel(l){   // what opens under the buttons: the against-advice question, the words box, the confirm of "make again", what going on without loses, the operator's own picture
   const w=SW(), cancel=mk('button',{class:'sbtn',id:'scancel',type:'button',on:{click:()=>sOpen(null)}},w.cancel);
@@ -1291,7 +1358,7 @@ function sMarkView(l,b,m,gate,check){
 function sThing(l){
   const w=SW(), a=sAns(l), kids=[mk('h2',{class:'sname'},l.name||l.title),mk('p',{class:'skind'},[l.kind,String(l.shots||'').split(' · ')[0].replace(/^./,c=>c.toLowerCase())].filter(Boolean).join(' · '))], side=[], gate=[], m=sMade(l), foot=sFoot(l);
   const seen=(l.pics||[]), gmsg=mk('p',{class:'sgate',id:'sgate',hidden:true}), sideBox=mk('div',{class:'sside'});
-  const check=()=>{ if(!gate.length) return; const bad=seen.filter(p=>p.missing||picSeen[p.code]==='bad').map(p=>p.label), wait=seen.filter(p=>picSeen[p.code]!=='ok').length;   // as on every line with pictures (design/210)
+  const check=()=>{ if(!gate.length) return; const bad=seen.filter(p=>p.missing||picSeen[p.code]==='none').map(p=>p.label), wait=seen.filter(p=>!p.missing&&!picSeen[p.code]).length;   // as on every line with pictures (design/210)
     gate.forEach(b=>{ b.disabled=!!(bad.length||wait); }); gmsg.textContent=bad.length?String(w.gate_bad||'').replace('{pics}',bad.join(', ')):wait?w.gate_wait:''; gmsg.hidden=!gmsg.textContent; };
   const fixB=w.mark&&(l.buttons||[]).find(b=>b.mark), marking=l.state==='open'&&fixB&&S.mk&&S.mk.line===l.line&&(S.mk.own||(l.case==='judge'&&m.length))?sMarkView(l,fixB,m,gate,()=>check()):null;
   if(marking){ kids.push(marking,gmsg); setTimeout(check,0); return kids; }
@@ -1334,7 +1401,7 @@ function sThing(l){
     if(l.things_wait) into.push(mk('p',{class:'swaitline',id:'swaits'},l.things_wait));
     if(S.panel) into.push(mk('div',{class:'spanel',id:'spanel'},sPanel(l)));
     into.push(gmsg);
-    if(l.own&&assets) into.push(mk('p',{class:'sownp'},mk('button',{class:'slink',type:'button','data-act':'own','aria-expanded':String(S.panel==='own'),on:{click:()=>sOpen(S.panel==='own'?null:'own')}},l.own.label)));   // A8
+    if(l.own) into.push(mk('p',{class:'sownp'},mk('button',{class:'slink',type:'button','data-act':'own','aria-expanded':String(S.panel==='own'),on:{click:()=>sOpen(S.panel==='own'?null:'own')}},l.own.label)));   // A8
     if(l.refused) into.push(mk('p',{class:'smsg',id:'srefused'},l.refused));   // the server's refusal of the last "done", kept on its set
     if(l.edit_note) into.push(mk('p',{class:'smsg',id:'seditnote'},l.edit_note));   // a correction that was not made, or Claude's one question about it
     into.push(mk('p',{class:'smsg',id:'smsg',role:'status',hidden:!S.msg},S.msg));
@@ -1356,7 +1423,7 @@ function pVideo(l,onBad){   // the video page copy, on a loop with no sound; no 
   const code=(l.video||{}).code; if(!code||S.vbad[code]) return null;
   let v=PV[code]; if(!v){ v=PV[code]=mk('video',{id:'pvideo','aria-label':l.video.label||'',loop:'',muted:'',autoplay:'',playsinline:'',controls:'',preload:'auto'}); v.muted=true; v.defaultMuted=true;
     v.addEventListener('error',()=>{ S.vbad[code]=true; onBad(); });
-    picDoc('zoom',code,'url').then(u=>{ if(!/^\/_blob\/[0-9a-f]{32}$/.test(u)){ S.vbad[code]=true; onBad(); return; } v.src=u; const p=v.play(); if(p&&p.catch) p.catch(()=>{}); }); }
+    picDoc('zoom',code).then(u=>{ if(!u){ S.vbad[code]=true; onBad(); return; } v.src=u; const p=v.play(); if(p&&p.catch) p.catch(()=>{}); }); }
   return mk('div',{class:'pvbox'},v); }
 function cBox(c,key,k){   // release 1, B3 (SK, 20 Nov 2026): the check of a still, a graphic in steps, a drawn graphic or a take (k), closed: ONE short line, green or amber.
   // The line is a button; a click opens the rest: the notes or the warnings in full, the folded lines that did not apply, who checked. What is opened is kept for that item (S.chk).
@@ -1376,12 +1443,15 @@ function pPanel(l){   // what opens under the buttons: "asks once" before an ans
   if(b.sure) return [mk('label',{},b.sure.ask),mk('div',{class:'sacts'},mk('button',{class:'sbtn',id:'ssure',type:'button',on:{click:()=>sAnswer(l,b.choice,'')}},b.sure.go),
     mk('button',{class:'sbtn primary',id:'sback',type:'button',on:{click:()=>sOpen(null)}},b.sure.back))];
   const k=l.line+'|'+b.choice, ta=mk('textarea',{id:'sfix',maxlength:String(MAX)}); ta.value=k in S.words?S.words[k]:(b.prefill||''); ta.addEventListener('input',()=>{ S.words[k]=ta.value; });
-  return [mk('label',{for:'sfix'},b.hint||''),ta,b.note?mk('p',{class:'pby',id:'pnote'},b.note):null,   // design/222: what the button leads to, inside the box
-    mk('div',{class:'sacts'},mk('button',{class:'sbtn primary',id:'sfixsend',type:'button',on:{click:()=>{ const t=ta.value.trim().slice(0,MAX); if(!t){ sRefuse(b.need||w.words_need); ta.focus(); return; } sAnswer(l,b.choice,t); }}},b.go||b.label),cancel)]; }
+  return [mk('label',{for:'sfix'},b.hint||''),ta,b.refs?refBox(k):null,b.note?mk('p',{class:'pby',id:'pnote'},b.note):null,   // design/222: what the button leads to, inside the box
+    mk('div',{class:'sacts'},mk('button',{class:'sbtn primary',id:'sfixsend',type:'button',on:{click:()=>{ const t=ta.value.trim().slice(0,MAX); if(!t&&!b.optional){ sRefuse(b.need||w.words_need); ta.focus(); return; } const rf=b.refs&&REFS[k];
+    if(rf&&rf.busy) return sRefuse('A picture is still being added. Wait a moment.');
+    if(rf&&rf.list.length&&rf.person&&!rf.words.trim()){ sRefuse('Write the words of permission for the person in the picture first.'); return; }
+    delete REFS[k]; sAnswer(l,b.choice,t,rf&&rf.list.length?{refs:rf.list,refs_person:rf.person,refs_permission:rf.person?rf.words.trim().slice(0,300):''}:{}); }}},b.go||b.label),cancel)]; }
 function pThing(l){
   const w=SW(), a=sAns(l), pics=l.pics||[], of=r=>pics.filter(p=>p.role===r), main=of('main')[0], steps=of('step'), sheet=of('sheet')[0];
   const foot=pics.filter(p=>p.role==='before'||p.role==='after'||p.role==='earlier'), other=foot.find(p=>p.code===S.cmp[l.line]), gate=[], gmsg=mk('p',{class:'sgate',id:'sgate',hidden:true});
-  const check=()=>{ if(!gate.length) return; const bad=pics.filter(p=>p.missing||picSeen[p.code]==='bad').map(p=>p.label), wait=pics.filter(p=>!p.missing&&picSeen[p.code]!=='ok').length;   // as on every line with pictures (design/210)
+  const check=()=>{ if(!gate.length) return; const bad=pics.filter(p=>p.missing||picSeen[p.code]==='none').map(p=>p.label), wait=pics.filter(p=>!p.missing&&!picSeen[p.code]).length;   // as on every line with pictures (design/210)
     gate.forEach(b=>{ b.disabled=!!(bad.length||wait); }); gmsg.textContent=bad.length?String(w.gate_bad||'').replace('{pics}',bad.join(', ')):wait?w.gate_wait:''; gmsg.hidden=!gmsg.textContent; };
   const faults=p=>(p.faults||[]).length?mk('div',{class:'pfaults'},p.check_head&&mk('b',{},p.check_head),mk('ul',{},p.faults.map(x=>mk('li',{},x)))):null;
   const fig=(p,cap,more)=>mk('figure',{class:'sbigf','data-code':p.code,'data-role':p.role},sBig(p,pics,check),cap?mk('figcaption',{},cap):null,more||null);
@@ -1611,25 +1681,101 @@ document.addEventListener('keydown',e=>{   // the keys of this layout; the large
   else if(/^[123]$/.test(k)){ const c=$('tck'+(k-1)); if(c) c.click(); }
   else if('ascul'.indexOf(k)>=0&&k.length===1){ e.preventDefault(); if(k==='c') act('fix')||act('words'); else act({a:'use',s:'set',u:'own',l:'ignore'}[k]); }
 });
-function watchAnswers(){
-  if(stopAnswers){stopAnswers(); stopAnswers=null;} answers={};
-  if(!round) return;
-  stopAnswers=db.collection('rounds/'+round.round+'/answers').onSnapshot(s=>{ answers={}; s.docs.forEach(d=>{answers[d.id]=d.data();}); draw(false); }, e=>{ $('msg').textContent='Your saved answers could not be loaded ('+((e&&e.code)||'error')+'). Reload the page before answering.'; });
+// ---------- 8 Dec 2026: one count and one "Send my answers" on every screen (C1, C2), the Send card, the cards between the screens (C6) ----------
+function draw(force){ draw0(force); frame(); }
+const REFS={};   // section 16 (SK, 8 Dec 2026), by line and choice: the reference pictures given with an answer that has something made again; each is held on the server until Send
+function refBox(k){
+  const st=REFS[k]||(REFS[k]={list:[],person:false,words:'',msg:'',busy:false}), box=mk('div',{class:'refbox',id:'refbox'}), inp=mk('input',{type:'file',accept:'image/png,image/jpeg,image/webp',multiple:'',id:'refin'}); inp.hidden=true;
+  const show=()=>{ const perm=mk('input',{type:'text',id:'refperm',maxlength:'300'}); perm.value=st.words; perm.addEventListener('input',()=>{ st.words=perm.value; });
+    box.replaceChildren(mk('p',{class:'pby'},'Reference pictures (optional, up to 3): pictures that show what you want. PNG, JPEG or WebP, up to 15 MB each.'),
+      mk('div',{class:'refrow'},st.list.map((f,i)=>mk('span',{class:'refpic'},mk('img',{src:f.url,alt:f.name}),mk('button',{type:'button',class:'refx','aria-label':'Remove '+f.name,on:{click:()=>{ st.list.splice(i,1); st.msg=''; show(); }}},'×'))),
+        st.list.length<3?mk('button',{type:'button',class:'sbtn',id:'refadd',disabled:st.busy,on:{click:()=>inp.click()}},st.busy?'Adding…':'+ Add a reference picture'):null),
+      st.msg?mk('p',{class:'smsg',id:'refmsg'},st.msg):null,
+      st.list.length?mk('label',{class:'stick'},mk('input',{type:'checkbox',id:'refperson',checked:st.person,on:{change:e=>{ st.person=e.target.checked; show(); }}}),' A real person is in this picture'):null,
+      st.list.length&&st.person?[mk('label',{for:'refperm'},'Your words of permission to use this person’s picture'),perm]:null,inp); };
+  inp.addEventListener('change',async()=>{ const files=Array.from(inp.files||[]); inp.value=''; st.msg='';
+    for(const f of files){ const name=String(f.name||'picture').slice(0,80);
+      if(st.list.length>=3){ st.msg='Three pictures at most. Remove one first.'; break; }
+      if(OWN_TYPES.indexOf(f.type)<0){ st.msg=name+' is not a PNG, JPEG or WebP picture: choose another.'; continue; }
+      if(f.size>OWN_MAX){ st.msg=name+': This picture is larger than 15 MB: choose a smaller one.'; continue; }
+      st.busy=true; show();
+      try{ const r=await assets.upload(f); if(!r||!r.id||!r.url) throw {message:''}; st.list.push({id:r.id,url:r.url,name:name}); }
+      catch(e){ st.msg=e&&e.message?name+': '+e.message:'The picture could not be added: '+name+'. Try again.'; }
+      st.busy=false; }
+    show(); });
+  show(); return box; }
+function need(){   // how many lines still need an answer, and each saved answer said back (the rows of the Send card)
+  if(!round) return {left:0,n:0,rows:[]};
+  const kind=(round.layout||{}).kind, by=a=>a&&a.by?' (Answered by '+a.by+'.)':'';
+  if(kind==='things'){ const t=tThings(); return {left:t.filter(tWaits).length,n:t.filter(tOwn).length,rows:t.filter(tOwn).map(l=>[l.name,tSays(l)[1]+by(tOwn(l))])}; }
+  if(kind){ const it=sItems(), done=it.filter(l=>sAns(l)); return {left:it.filter(l=>!sDone(l)).length,n:done.length,rows:done.map(l=>{ const a=sAns(l), b=sBtn(l,a); return [l.name||l.title,TK()&&b.end?String(b.end).replace('{words}',a.notes||'')+by(a):sSays(l)[1]]; })}; }
+  let left=0; const rows=[];
+  (round.lines||[]).forEach(l=>{ const x=answers[l.line], a=x&&x.choice!=='pics'?x:null; if(l.state==='open'&&!a&&!l.kept) left++; if(a) rows.push([l.title,tagOf(l,a)[1].replace('You chose: ','')+(a.notes?': “'+a.notes+'”':'')+by(a)]); });
+  return {left:left,n:rows.length,rows:rows};
 }
-async function start(){
-  const use=window.claude&&window.claude.use;
-  db = use ? await window.claude.use('db') : null;
-  if(!db){ ready=true; $('list').textContent=''; $('list').appendChild(el('div','state','Sign in to Claude in this browser to load and save your answers.')); $('msg').textContent='Not connected'; return; }
-  try{ assets=await window.claude.use('assets'); }catch(e){ assets=null; }   // design/210 part 2: the page's file store, for the operator's own picture; without it that control is not shown
-  const timer=setTimeout(()=>{ if(!ready) $('msg').textContent='Still loading… check your connection.'; },10000);
-  db.collection('rounds').orderBy('at','desc').limit(1).onSnapshot(s=>{
-    clearTimeout(timer); ready=true;
-    const next=s.docs.length?s.docs[0].data():null, changed=!round||!next||round.round!==next.round;
-    round=next;
-    if(changed){ Object.keys(editing).forEach(k=>delete editing[k]); Object.keys(drafts).forEach(k=>delete drafts[k]); watchAnswers(); }
-    draw(false);
-  }, e=>{ ready=true; $('msg').textContent='Could not load the lines ('+((e&&e.code)||'error')+').'; });
+const copy=text=>mk('button',{type:'button',class:'cp',on:{click:e=>{ const b=e.currentTarget; (navigator.clipboard?navigator.clipboard.writeText(text):Promise.reject()).then(()=>{ b.textContent='Copied'; },()=>{ b.textContent='Select the word and copy it'; }); }}},'Copy');
+const chat=(lead,text)=>mk('p',{class:'chatline'},lead,mk('code',{},text),' ',copy(text));
+function frame(){   // the bar and the cards, from what the server last said: a reload and a second tab show the same
+  const sent=NET.sent&&!NET.sent.handed&&NET.hide!==NET.sent.id?NET.sent:null, s=need(), all=Object.keys(answers).length, unsaved=Object.keys(NET.want).length;
+  const state=NET.signin?'signin':ready&&NET.closed?'closed':round&&sent?'sent':'', box=$('between'), bar=$('sendbar');
+  const plural=(n,one,many)=>n+' '+(n===1?one:many);
+  if(state!==box.getAttribute('data-state')||(sent&&box.getAttribute('data-id')!==sent.id+':'+s.left)){
+    box.setAttribute('data-state',state); box.setAttribute('data-id',sent?sent.id+':'+s.left:''); box.hidden=!state;
+    const m=/^(.*type: )(.+)$/.exec(NET.closed);
+    if(state==='signin') box.replaceChildren(mk('div',{class:'bcard'},mk('h2',{},'Sign in again to go on'),mk('p',{},'Your sign-in on this page has ended. Your answers so far are saved.'),
+      chat('In the Claude chat type: ','page link'),mk('p',{class:'sub'},'Open the new link in this browser. This page then goes on by itself, where you left it.')));
+    else if(state==='closed') box.replaceChildren(mk('div',{class:'bcard'},mk('h2',{},'Nothing to answer here now'),m?chat(m[1].replace(/^Nothing to answer here now\.\s*/,''),m[2]):mk('p',{},NET.closed),
+      mk('p',{class:'sub'},'This page looks again by itself.')));
+    else if(state==='sent'){ const no=(sent.refused||[]).length;
+      box.replaceChildren(mk('div',{class:'bcard ok'},mk('h2',{},'✓ Sent: '+plural(sent.answers,'answer','answers')+(sent.by&&sent.by!==NET.who?', by '+sent.by:'')),
+        no||sent.stale?mk('p',{},'VideoWizard has taken '+sent.recorded+' of them.'):mk('p',{},sent.answers===1?'VideoWizard has it.':'VideoWizard has them all.'),
+        no?mk('p',{id:'sentno'},plural(no,'answer was','answers were')+' not taken. Each is open again on the page, with the reason on its line.'):null,
+        sent.stale?mk('p',{id:'sentstale'},plural(sent.stale,'answer was','answers were')+' to something that changed since. Please look at those lines again.'):null,
+        chat('Now go to the Claude chat and type: ','done'),
+        mk('p',{class:'sub'},'This page shows the next things by itself when they are ready.'),
+        s.left?mk('p',{},plural(s.left,'line still waits','lines still wait')+' for your answer here.'):null,
+        mk('p',{},mk('button',{type:'button',id:'sentshow',on:{click:()=>{ NET.hide=sent.id; frame(); }}},s.left?'Go on answering':'Show the page')))); }
+    else box.replaceChildren(); }
+  const show=!!round&&!state&&(s.left>0||all>0||unsaved>0||NET.offline||NET.sending);   // E1: no bar where there is nothing to answer and nothing to send
+  bar.hidden=!show; document.body.classList.toggle('nobar',!show); bar.classList.toggle('warn',NET.offline||!!NET.msg);
+  $('sbleft').textContent=NET.offline?'No connection.':NET.sending?'Sending…':s.left?plural(s.left,'answer','answers')+' still needed':all?'All answered':'Nothing to answer here now';
+  $('sbnote').textContent=NET.offline?(unsaved?'Your last answer is not saved yet. ':'')+'The page tries again by itself; your earlier answers are safe.':NET.sending?'This can take a few minutes. Keep this page open.'
+    :NET.msg?NET.msg:unsaved?'Saving…':'Each answer is saved as you click. Nothing is made until you send.'+(NET.who?' Signed in as '+NET.who+'.':'');
+  const b=$('sbsend'); b.disabled=NET.offline||NET.sending||!all||unsaved>0; b.textContent=all?'Send my answers ('+(s.n||all)+')':'Send my answers';
+  const end=document.querySelector('#send'); if(end&&!s.left&&all&&!end.querySelector('#sendhere')) end.appendChild(mk('p',{style:'margin-top:14px'},mk('button',{class:'sbtn primary',id:'sendhere',type:'button',on:{click:sendCard}},'Send my answers ('+(s.n||all)+')')));
+}
+function sendCard(){   // C1: the one place where the answers are sent; it says each back first (before: the end card, then "done" typed in the chat)
+  if($('sendcard')||$('sbsend').disabled) return;
+  const s=need(), w=SW(), again=TK()?sItems().filter(l=>{ const a=sAns(l), b=a&&sBtn(l,a)||{}; return b.paid||b.act==='again'; }).length:0, n=s.n||Object.keys(answers).length;
+  const close=()=>{ box.remove(); $('sbsend').focus(); };
+  const box=mk('div',{id:'sendcard',role:'dialog','aria-modal':'true','aria-label':'Send my answers'},mk('div',{class:'sendin'},
+    mk('h2',{},'Send '+n+(n===1?' answer?':' answers?')),
+    mk('p',{class:'sendsub'},'This is what will happen:'),
+    mk('ul',{},s.rows.map(r=>mk('li',{},mk('b',{},r[0]+': '),r[1]))),
+    again?mk('p',{},String(w.end_again||'').replace('{n}',again)):null,
+    s.left?mk('p',{class:'changed'},s.left+(s.left===1?' line is':' lines are')+' not answered yet. '+(s.left===1?'It stays':'They stay')+' on this page for later.'):null,
+    mk('p',{class:'sendsub'},'Nothing is made before you press the button.'),
+    mk('div',{class:'row',style:'margin-top:14px'},mk('button',{class:'go',id:'sendgo',type:'button',on:{click:()=>{ box.remove(); doSend(); }}},'Send my answers'),mk('button',{type:'button',id:'sendback',on:{click:close}},'Go back'))));
+  box.addEventListener('click',e=>{ if(e.target===box) close(); });
+  box.addEventListener('keydown',e=>{ if(e.key==='Escape') close(); });
+  document.body.appendChild(box); $('sendgo').focus();
+}
+function doSend(){   // every saved answer of the film, recorded by the server in one call. One request id per press: pressed again after a lost answer, nothing is recorded twice
+  if(NET.sending) return;
+  if(!NET.rid){ const h=Array.prototype.map.call(crypto.getRandomValues(new Uint8Array(16)),(x,i)=>('0'+(i===6?(x&15)|64:i===8?(x&63)|128:x).toString(16)).slice(-2)).join(''); NET.rid=[h.slice(0,8),h.slice(8,12),h.slice(12,16),h.slice(16,20),h.slice(20)].join('-'); }
+  NET.sending=true; NET.msg=''; frame();
+  post('/act',{act:'send',request_id:NET.rid}).then(()=>{ online(); NET.rid=''; NET.hide=''; NET.acts++; return call('/data').then(d=>{ NET.read=Date.now(); NET.sending=false; if(d.state==='busy'){ NET.again=true; frame(); } else { NET.again=false; apply(d); } }); })
+    .catch(e=>{ NET.sending=false; NET.again=true; const lost=!e.code||e.code>=500;
+      if(!lost) NET.rid='';
+      NET.msg=e.code===401?'':lost?'Not sent yet, or the answer was lost on the way. Your answers are saved. Press Send again: nothing is recorded twice.':(e.message||'Not sent. Your answers are saved. Press Send again.');
+      trouble(e); frame(); });
+}
+$('sbsend').addEventListener('click',sendCard);
+function start(){
+  readData(); setInterval(tick,TICK); document.addEventListener('visibilitychange',tick);
+  addEventListener('beforeunload',e=>{ keep(); if(typed()||Object.keys(NET.want).length){ e.preventDefault(); e.returnValue=''; } });
 }
 start();
 })();
 </script>
+</body></html>

@@ -316,7 +316,7 @@ def test_the_page_says_passed_with_its_notes_and_a_note_needs_no_reason():
     finally:
         VS.load_json = orig
     assert v['head'] == 'Passed, 1 note. Every must rule held, after 0 redo rounds. A note is not a fault: it needs no reason to select.' and v['notes'] == [EVEN]
-    page = (ROOT / 'plugin' / 'pages' / 'decisions.html').read_text(encoding='utf-8')
+    page = (ROOT / 'server' / 'app' / 'templates' / 'approvals.html').read_text(encoding='utf-8')
     assert "id:'pnotes'" in page
 
 

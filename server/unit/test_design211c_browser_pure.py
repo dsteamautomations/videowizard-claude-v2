@@ -14,28 +14,9 @@ sync_api = pytest.importorskip('playwright.sync_api')
 import d211_fixture as F
 from test_design211c_kit_pure import Film, older_step1, png
 
-PAGE = Path(__file__).resolve().parents[2] / 'plugin' / 'pages' / 'decisions.html'
+PAGE = Path(__file__).resolve().parents[1] / 'app' / 'templates' / 'approvals.html'
 VIEWS = {'desktop': {'width': 1200, 'height': 900}, 'phone': {'width': 375, 'height': 812}}
-STUB = """
-window.__answers = {};
-(function(){
-  let cb = null;
-  const fire = () => { if (cb) cb({docs: Object.keys(window.__answers).map(k => ({id: k, data: () => window.__answers[k]}))}); };
-  const db = {
-    collection(path){
-      if (path === 'rounds') return {orderBy(){ return this; }, limit(){ return this; }, onSnapshot(f){ f({docs: [{data: () => window.__round}]}); return () => {}; }};
-      return {onSnapshot(f){ cb = f; fire(); return () => { cb = null; }; }};
-    },
-    doc(path){
-      const parts = path.split('/'), id = parts[parts.length - 1];
-      if (parts[0] === 'pics') return {get: async () => ({exists: true, data: () => ({data: window.__pic})})};
-      if (parts[0] === 'zoom') return {get: async () => ({exists: false})};
-      return {set: async d => { window.__answers[id] = JSON.parse(JSON.stringify(d)); fire(); }, delete: async () => { delete window.__answers[id]; fire(); }};
-    }
-  };
-  window.claude = {use: async name => { if (name === 'db') return db; throw new Error('not here'); }};
-})();
-"""
+from approvals_stand_in import STUB, news, settle   # the stand-in for the VW2 server (8 Dec 2026; before: a stand-in for the Claude app's database and file store)
 
 
 @pytest.fixture(scope='module')
@@ -62,6 +43,7 @@ def show(browser, round_doc, view='desktop', scheme='light'):
                    f"<script>window.__round = {data}; window.__pic = 'data:image/png;base64,{base64.b64encode(png()).decode()}';{STUB}</script>"
                    + PAGE.read_text(encoding='utf-8') + '</body></html>')
     pg.wait_for_selector('section.item', state='attached')   # a group with nothing to answer is folded
+    settle(pg)
     return pg
 
 
@@ -98,6 +80,8 @@ def test_a_line_of_an_older_round_draws_as_before(monkeypatch, browser, view):
     pg = show(browser, doc(Film(monkeypatch, session=older_step1()).page()), view)
     assert pg.locator('button.ghead').count() == 0 and pg.locator('p.prop').count() == 0 and pg.locator('.pnote').count() == 0 and pg.locator('.pcell').count() == 0   # 1: none of the new parts
     trowel = block(pg, "Mason's trowel")
+    trowel.scroll_into_view_if_needed()   # 8 Dec 2026: the box for an own picture is on every line now (the server takes it; before, only where the Claude app's file store was there), so on a phone this block starts below the first screen and its pictures load when it comes into view
+    settle(pg)
     assert trowel.locator('.acts > button').all_text_contents() == ['Yes, use it', 'No reference needed'] and trowel.locator('button.pic').all_text_contents() == ['Footage picture 1', 'Footage picture 2']   # 2
     assert trowel.locator('.acts textarea').get_attribute('placeholder').startswith('Add a comment (optional). It is kept with your answer')   # 3
     assert pg.locator('section.item').count() == 7 and no_side_scroll(pg)   # 4

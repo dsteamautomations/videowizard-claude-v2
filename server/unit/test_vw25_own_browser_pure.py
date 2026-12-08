@@ -21,11 +21,7 @@ from test_design212_browser_pure import PAGE, SIZES, STUB, answers, browser, doc
 from test_design216_browser_pure import go
 
 # the kit's stand-in, with: answers that were saved before (a reload), a file store that gives every file its own id and fails for a file named fail-… until healed
-MINE = STUB.replace('window.__answers = {};', 'window.__answers = window.__seed || {};').replace(
-    "const assets = {upload: async f => ({id: 'a'.repeat(32), url: window.__pic, contentType: f.type, sizeBytes: f.size})};",
-    "let n = 0; const assets = {upload: async f => { if (/^fail/.test(f.name) && !window.__heal) throw new Error('offline'); n += 1; "
-    "return {id: ('0' + n).slice(-2).repeat(16), url: window.__pic, contentType: f.type, sizeBytes: f.size}; }};")
-assert 'window.__seed' in MINE and 'window.__heal' in MINE
+MINE = 'window.__ownIds = true;' + STUB   # the stand-in gives every file its own id, fails for a file named fail-… until `window.__heal`, and starts with `window.__seed`
 SETS = json.loads(Path(__file__).with_name('d213_sets_round.json').read_text(encoding='utf-8'))
 MOST, ONE = 'Three pictures at most. Remove one first.', 'One photo of a person at most. Remove one first.'
 

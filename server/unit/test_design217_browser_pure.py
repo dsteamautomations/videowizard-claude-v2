@@ -26,26 +26,7 @@ SIZES.setdefault('fit-small', {'width': 1536, 'height': 510})
 SIZES.setdefault('fit-large', {'width': 1900, 'height': 830})
 L = {l['line']: l for l in ROUND['lines']}
 QUESTION, STYLE, BUILDING, KILN, STEPS, CAVITIES, WALL, HOUSING = (L[f'l0{n}'] for n in range(1, 9))
-STUB = """
-window.__answers = {};
-(function(){
-  let cb = null;
-  const fire = () => { if (cb) cb({docs: Object.keys(window.__answers).map(k => ({id: k, data: () => window.__answers[k]}))}); };
-  const db = {
-    collection(path){
-      if (path === 'rounds') return {orderBy(){ return this; }, limit(){ return this; }, onSnapshot(f){ f({docs: [{data: () => window.__round}]}); return () => {}; }};
-      return {onSnapshot(f){ cb = f; fire(); return () => { cb = null; }; }};
-    },
-    doc(path){
-      const parts = path.split('/'), id = parts[parts.length - 1];
-      if (parts[0] === 'pics') return {get: async () => ({exists: !(window.__nopic || []).includes(id), data: () => ({data: window.__pic})})};
-      if (parts[0] === 'zoom') return {get: async () => ({exists: !!window.__zoom[id], data: () => ({url: window.__zoom[id]})})};
-      return {set: async d => { window.__answers[id] = JSON.parse(JSON.stringify(d)); fire(); }, delete: async () => { delete window.__answers[id]; fire(); }};
-    }
-  };
-  window.claude = {use: async name => { if (name === 'db') return db; throw new Error('not here'); }};
-})();
-"""
+from approvals_stand_in import STUB, news   # the stand-in for the VW2 server (8 Dec 2026; before: a stand-in for the Claude app's database and file store)
 _VIDEO = {}
 
 
@@ -93,7 +74,6 @@ def page(browser, d=None, size='fit-large', video=True, scheme='light', nopic=()
     pg.on('pageerror', lambda e: pg.errors.append(str(e)))
     zoom = {p['code']: LARGE for l in d['lines'] for p in l['pics']} if large else {}   # the large copies of the file store
     zoom.update({l['video']['code']: BLOB for l in d['lines'] if (l.get('video') or {}).get('code')} if video else {})   # each drawing's video page copy: `zoom/<code>`, as the tool writes it
-    zoom = {(d.get('zoom_docs') or {}).get(k, k): v for k, v in zoom.items()}   # offered again: the document the round names
     html = ('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body>'
             f"<script>window.__round = {json.dumps(d).replace('</', '<\\/')}; window.__zoom = {json.dumps(zoom)}; window.__nopic = {json.dumps(list(nopic))};"
             f"window.__pic = 'data:image/png;base64,{base64.b64encode(picture()).decode()}';{STUB}</script>" + PAGE.read_text(encoding='utf-8') + '</body></html>')
@@ -469,11 +449,11 @@ def test_a_drawn_graphic_with_open_rules_and_no_video_needs_a_reason(browser):
     pg.close()
 
 
-def test_the_servers_video_field_a_code_its_zoom_document_offered_again_and_none(browser):
-    """design/217: the server's `video` of a drawn line: a code `v` + 12 hex whose page copy the tool uploads and links as `zoom/<code>` (or the
-    document `zoom_docs` names when the pictures were offered again); `code` "" with `none` when no copy could be made: the frames, with that sentence."""
+def test_the_servers_video_field_a_code_and_none(browser):
+    """design/217: the server's `video` of a drawn line: a code `v` + 12 hex whose page copy is a link of the server (8 Dec 2026; before: a file the tool
+    uploaded, named by `zoom/<code>` or by the document `zoom_docs` named); `code` "" with `none` when no copy could be made: the frames, with that sentence."""
     code = 'v' + '0123456789ab'
-    pg = page(browser, doc(lambda l, d: (l['l06']['video'].update(code=code), d.update(zoom_docs={code: code + '-1'}))))
+    pg = page(browser, doc(lambda l, d: l['l06']['video'].update(code=code)))
     go(pg, CAVITIES)
     pg.wait_for_function("(() => { const v = document.querySelector('#pvideo'); return v && v.readyState >= 2 && !v.paused; })()")
     assert pg.evaluate("document.querySelector('#pvideo').src").endswith(BLOB) and pg.locator('#pnone').count() == 0
@@ -547,9 +527,9 @@ def test_a_refusal_a_missing_picture_and_a_failed_save(browser):
     pg.close()
     pg = page(browser)
     go(pg, STYLE)
-    pg.evaluate("window.__answers = new Proxy({}, {set(){ throw Object.assign(new Error('no'), {code: 'denied'}); }})")
+    pg.evaluate("window.__net.failOn = {save: 500}")   # 8 Dec 2026: the server does not answer (before: "Could not save (denied)")
     pg.locator('#pbar [data-choice="yes"]').click()
-    pg.wait_for_function("(document.querySelector('#smsg') || {}).textContent.includes('Could not save (denied)')")
+    pg.wait_for_function("(document.querySelector('#smsg') || {}).textContent.includes('Not saved yet. The page tries again by itself.')")
     pg.close()
 
 

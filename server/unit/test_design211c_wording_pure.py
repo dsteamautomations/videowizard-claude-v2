@@ -10,7 +10,7 @@ from pathlib import Path
 from app import chat_flow as CF, page_flow as P
 
 ROOT = Path(__file__).resolve().parents[2]
-PAGE = (ROOT / 'plugin' / 'pages' / 'decisions.html').read_text(encoding='utf-8')
+PAGE = (ROOT / 'server' / 'app' / 'templates' / 'approvals.html').read_text(encoding='utf-8')
 ONE_KIND = ('building', 'construction', 'brick', 'documentary', 'mason', 'trade', 'site')   # words that would tie a sentence to one kind of film
 
 

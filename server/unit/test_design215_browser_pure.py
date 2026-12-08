@@ -18,7 +18,7 @@ from test_design216_browser_pure import EVERY as ROUND, btn   # design/216: the 
 
 PERSON = next(l for l in ROUND['lines'] if l.get('case') == 'judge' and not l.get('pick') and (l.get('own') or {}).get('person'))
 
-PAGE = (Path(__file__).resolve().parents[2] / 'plugin' / 'pages' / 'decisions.html').read_text(encoding='utf-8')
+PAGE = (Path(__file__).resolve().parents[1] / 'app' / 'templates' / 'approvals.html').read_text(encoding='utf-8')
 OLD = re.compile(r'Leave out|Leave it out|Left out|If you leave it out|Send corrections|Minor corrections, or|\'Corrections\'')
 
 

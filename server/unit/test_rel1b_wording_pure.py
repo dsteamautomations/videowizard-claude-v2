@@ -58,5 +58,5 @@ def test_the_retired_words_are_gone_from_the_code_and_the_page_keeps_only_what_t
         assert gone not in T.W, gone
     said = json.dumps([P.W, P.PAGE, T.W, T.PAGE], ensure_ascii=False)
     assert 'Use it all the same' not in said and 'say why' not in said and 'Why is it right for the film' not in said
-    page = (ROOT / 'plugin' / 'pages' / 'decisions.html').read_text(encoding='utf-8')
+    page = (ROOT / 'server' / 'app' / 'templates' / 'approvals.html').read_text(encoding='utf-8')
     assert "id:'pcheckb'" in page and "'aria-expanded'" in page and "id:'pmore'" not in page                # B3: the line is a button; "See all N" is gone

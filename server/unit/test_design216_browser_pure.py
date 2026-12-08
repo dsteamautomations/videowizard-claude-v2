@@ -332,9 +332,10 @@ def test_a_narrow_window_puts_the_answer_under_the_picture(browser):
 def test_an_answer_that_cannot_be_saved_says_so(browser):
     pg = page(browser)
     go(pg, ROOM)
-    pg.evaluate("window.__answers = new Proxy({}, {set(){ throw Object.assign(new Error('no'), {code: 'denied'}); }})")
+    pg.evaluate("window.__net.failOn = {save: 500}")   # 8 Dec 2026: the server does not answer (before: the Claude app's database refused, "Could not save (denied)")
     pg.locator('#smain [data-act="make"]').click()
-    pg.wait_for_function("(document.querySelector('#smsg') || {}).textContent.includes('Could not save (denied)')")
+    pg.wait_for_function("(document.querySelector('#smsg') || {}).textContent.includes('Not saved yet. The page tries again by itself.')")
+    assert pg.locator('#sbleft').text_content() == 'No connection.' and pg.locator('#sbsend').is_disabled()
     pg.close()
 
 
