@@ -192,6 +192,15 @@ def test_an_admin_opens_it_an_ended_sign_in_is_asked_again_and_a_fault_is_one_pl
 
     def broken(*a, **k):
         raise KeyError('take_checks')
-    monkeypatch.setattr(approvals, 'data', broken)
-    r = client.get(base + '/data', cookies=browser(alice))
-    assert r.status_code == 500 and r.json()['message'] == web.PAGE_FAILED and 'take_checks' not in r.text
+    from app import visuals_stage
+    monkeypatch.setattr(visuals_stage, 'need_free', lambda *a, **k: None)
+    answer = {'key': 'gap:G1', 'item': 'treatment:G1:ab12', 'choice': 'accept', 'notes': ''}
+    for name, call in (('data', lambda: client.get(base + '/data', cookies=browser(alice))), ('save', lambda: act(client, run, alice, act='save', answer=answer)),
+                       ('undo', lambda: act(client, run, alice, act='undo', key='gap:G1')), ('send', lambda: act(client, run, alice, act='send', request_id=rid())),
+                       ('hold', lambda: client.post(base + '/own', content=png(), headers={'X-File-Name': 'a.png'}, cookies=browser(alice))),
+                       ('news', lambda: client.get(base + '/news', cookies=browser(alice)))):   # every route of the page; the news last (each of the others asks it too)
+        monkeypatch.setattr(approvals, name, broken)
+        r = call()
+        assert r.status_code == 500 and r.json()['message'] == web.PAGE_FAILED and 'take_checks' not in r.text, name
+    gone = client.get('/runs/NOPE-1/approvals', cookies=browser(alice))   # E17: a film that is not there: the server's answer, never the page
+    assert gone.status_code == 404 and 'Send my answers' not in gone.text

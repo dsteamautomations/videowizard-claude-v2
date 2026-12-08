@@ -529,7 +529,7 @@ def approvals_news(code: str, vw2_session: str | None = Cookie(default=None)):
     if not user:
         raise Problem(401, 'SIGN_IN', 'Sign in first.')
     with db_connect() as conn:
-        return JSONResponse({'mark': approvals.news(conn, _run_by_code(conn, user, code)['id'])})
+        return JSONResponse({'mark': _page_call(lambda: approvals.news(conn, _run_by_code(conn, user, code)['id']), 'approvals news')})
 
 
 @router.get('/runs/{code}/approvals/data')
@@ -545,7 +545,7 @@ def approvals_data(code: str, vw2_session: str | None = Cookie(default=None)):
         run = _run_by_code(conn, user, code)
         at_visuals = run['status'] != 'closed' and core.next_for(conn, run)['stage'] == 'visuals'
         out = _page_call(lambda: approvals.data(conn, storage(), user, run, core.current_outputs(conn, run['id']), at_visuals and core.try_lock(conn, run['id']), at_visuals), 'approvals data')
-        out['mark'] = approvals.news(conn, run['id'])
+        out['mark'] = _page_call(lambda: approvals.news(conn, run['id']), 'approvals data')
     if out.get('round'):   # the pictures and the videos are links of this server (before: fetched and uploaded to the artifact page by the tool)
         out['pictures'] = {p['code']: {'thumb': _file_link(code, p['thumb']), 'zoom': _file_link(code, p['zoom'])} for p in out['round'].pop('pictures', None) or []}
         out['videos'] = {v['code']: _file_link(code, v['key']) for v in out['round'].pop('videos', None) or []}
@@ -556,7 +556,7 @@ def approvals_data(code: str, vw2_session: str | None = Cookie(default=None)):
 async def approvals_act(request: Request, code: str, vw2_session: str | None = Cookie(default=None)):
     from starlette.concurrency import run_in_threadpool
     body = await request.json()
-    return await run_in_threadpool(_approvals_act, code, vw2_session, body if isinstance(body, dict) else {})
+    return await run_in_threadpool(_page_call, lambda: _approvals_act(code, vw2_session, body if isinstance(body, dict) else {}), 'approvals act')   # something unexpected in a save, an undo or a Send: the server's one plain sentence
 
 
 def _approvals_act(code, vw2_session, body):
@@ -602,7 +602,7 @@ async def approvals_own(request: Request, code: str, vw2_session: str | None = C
     if int(request.headers.get('content-length') or 0) > V.OWN_PICTURE_MAX:
         raise Problem(413, 'PICTURE_TOO_LARGE', approvals.PICTURE_TOO_LARGE)
     content = await request.body()
-    return await run_in_threadpool(_approvals_own, code, vw2_session, content, unquote(x_file_name or ''))
+    return await run_in_threadpool(_page_call, lambda: _approvals_own(code, vw2_session, content, unquote(x_file_name or '')), 'approvals own')
 
 
 def _approvals_own(code, vw2_session, content, name):
