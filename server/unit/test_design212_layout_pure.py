@@ -40,7 +40,7 @@ def test_the_five_groups_and_their_order_on_the_fixture(monkeypatch):
     assert [(l['key'], l.get('group')) for l in p['lines']] == [
         ('refs:proposals', None), ('ref:BRICK', G[0]), ('ref:STREET', G[0]), ('ref:T_LAY', G[0]), ('ref:TILE', G[0]),
         ('ref:TROWEL', G[1]), ('ref:FAN', G[1]), ('ref:MASON', G[4])]
-    assert p['layout']['kind'] == 'things' and p['layout']['made'] == 'Nothing is made until you say done in the chat.'
+    assert p['layout']['kind'] == 'things' and p['layout']['made'] == 'Nothing is made until you press Send my answers.'
     assert p['layout']['help'].endswith('A set you ask to change is made again, at most 3 times.')
     chat = [i['id'] for i in film.items(every=False)]
     assert chat == ['round1:all', 'round1:BRICK', 'round1:STREET', 'round1:T_LAY', 'round1:TILE', 'round1:TROWEL', 'round1:FAN']   # the same order; the person not in the footage is not asked
@@ -118,7 +118,7 @@ def test_the_four_cases_and_their_buttons(monkeypatch):
     assert brick['search'] == {'text': 'Not in your footage.', 'why': 'The helper was stopped.'}
     # 4: a person the footage does not show: nothing to decide
     assert mason['case'] == 'auto' and labels(mason) == ['Add words for the picture'] and choices(mason) == ['fix'] and 'small' not in mason['buttons'][0]
-    assert mason['search']['text'] == ('Not in your footage. A set will be made from the description when you say done in the chat. No answer is needed; '
+    assert mason['search']['text'] == ('Not in your footage. A set will be made from the description when you press Send my answers. No answer is needed; '
                                        'you may add words or your own photo.')
     assert mason['kept'] == 'A set will be made' and mason['own']['label'] == 'Upload my own' and mason['own']['person'] is True
     for line in l.values():

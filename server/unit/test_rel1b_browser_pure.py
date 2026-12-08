@@ -1,4 +1,4 @@
-"""Release 1, B1 and B3 (SK, 20 Nov 2026), the page checks: `plugin/pages/decisions.html` in a headless browser with the frozen rounds of
+"""Release 1, B1 and B3 (SK, 20 Nov 2026), the page checks: `server/app/templates/approvals.html` in a headless browser with the frozen rounds of
 steps 6 and 7 (rounds as the 0.118.0 server writes them) and with the same rounds as this server writes them (`as_now`).
 
 B3: the check box is closed and shows one short line (green "Passed", "Passed, 1 note"; amber "N warnings: <name>"; or why it was not

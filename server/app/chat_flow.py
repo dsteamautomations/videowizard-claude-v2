@@ -632,7 +632,7 @@ WORDS = {
     'not_in': 'Not in your footage.',   # design/212: short; the reason is behind "why"
     'not_in_closest': 'Not in your footage. The closest picture is shown.',
     'searched': 'Searched: {clips}{names}.',
-    'auto': 'Not in your footage. A set will be made from the description when you say done in the chat. No answer is needed; you may add words or your own photo.',
+    'auto': 'Not in your footage. A set will be made from the description when you press Send my answers. No answer is needed; you may add words or your own photo.',
     'auto_kept': 'A set will be made',
     'auto_people': '{people} not in your footage {get} a set from the description without being asked: {names}.',
     'no_analysis': 'Not searched for any thing, because they have no analysis: {names}.',
@@ -682,12 +682,12 @@ WORDS = {
     'fix_words': 'Write what should change first.',
     'fix_tell': 'Ask the operator what should change, in their own words.',
     'no_answer': 'This thing cannot be answered that way now: choose one of its buttons.',
-    'made_note': 'Nothing is made until you say done in the chat.',
+    'made_note': 'Nothing is made until you press Send my answers.',
     'came': 'A new picture was found for this thing. Look at it, then confirm or change your answer.',
     'kept_pictures': 'from the {n} ticked picture{s}',
     'kept_words': 'from the description; the footage pictures are not used',
     'aside': 'not ticked by the operator: not used',
-    'help': 'Choose a thing in the list. Tick the pictures to keep, then choose an answer under them; you can undo it. Nothing is made until you say done in the chat. '
+    'help': 'Choose a thing in the list. Tick the pictures to keep, then choose an answer under them; you can undo it. Nothing is made until you press Send my answers. '
             'A set is three pictures of one thing, which become its reference; for a person, their three views; a place gets one picture. '
             'Up to 3 sets are made and checked first; when the check passes them all, the others are made at once, and when it does not, you see that set first and the others wait for your word. '
             'A set you ask to change is made again, at most 3 times.',
@@ -829,7 +829,7 @@ WORDS = {
     'loss_head': 'Without {them}',
     'loss_intro': 'These shots are then made with no reference of the thing named. Nothing changes until you choose it below.',
     'loss_cols': ['Not made', 'Shots', 'Which shots lose it'],
-    'loss_people': '{people} always {get} a set: {names}. Not making the others also has {their} made, on the same word, when you say done in the chat.',
+    'loss_people': '{people} always {get} a set: {names}. Not making the others also has {their} made, on the same word, when you press Send my answers.',
     'rest_first': 'Judge the first sets first: a fault here would repeat in all of them. Nothing was changed and nothing was made.',
     'wait_person': 'A person: always gets a set.',
     'wait_loss': 'If not made, {shots} would have no reference of it.',
@@ -883,10 +883,6 @@ WORDS = {
     'say_rest_only': 'Choose whether the other {sets} are made.',
     'say_done': 'Then say done here.',
     'say_nothing': 'Nothing needs your answer on this page now.',
-    'preparing': 'Preparing {pictures} for the page, about {minutes}.',
-    # fix set (SK, 20 Nov 2026): what the page itself says while its pictures are sent, and when the load is late (`page_flow.late_after`)
-    'loading': 'The pictures of this step are being loaded: {lines}, about {minutes}. This page fills itself: there is no need to reload it.',
-    'loading_late': 'This is taking longer than expected. Nothing is lost and the page still fills itself: wait a little longer, or ask the assistant once its turn in the chat has ended.',
     # design/213: a person the footage shows (step 1): the permission is asked, nothing else
     'likeness_ask_none': 'This person speaks in the film and there is no picture of them. Do you have their permission to make pictures of them?',
     'say_permit_none': 'I have their permission: "{words}". The set is made from the description, or from their photo when you give one.',
@@ -930,10 +926,10 @@ SETS_PAGE = {
     'again_go': 'Make the set again', 'no_large': 'The large picture is not available.', 'loading': 'Loading…', 'missing': 'Not available',
     'gate_wait': 'The buttons work when every picture has shown.', 'gate_bad': 'A picture is missing: {pics}. This set cannot be answered here: tell the assistant in the chat.',
     'left_one': '1 answer still needed', 'left_many': '{n} answers still needed', 'left_note': 'Choose one from the list on the left.',
-    'end_head': 'All answered', 'end_note': 'Go back to the chat and say done. This is what will happen then:', 'end_foot': 'Nothing is recorded or made before you say done.',
-    'foot': '{n} of {m} answered.', 'foot_wait': 'When all are answered, say done in the chat. Nothing is made before that.', 'foot_done': 'Go back to the chat and say done.',
+    'end_head': 'All answered', 'end_note': 'Press Send my answers. This is what will happen then:', 'end_foot': 'Nothing is recorded or made before you send.',
+    'foot': '{n} of {m} answered.', 'foot_wait': 'When all are answered, press Send my answers. Nothing is made before that.', 'foot_done': 'Press Send my answers.',
     'help': 'How this works', 'keys': 'Keys: the left and right arrows move between the things that need an answer. Escape closes what is open.', 'close': 'Close',
-    'rest_kind': 'Not made yet. They are made together, in one go, after you say done in the chat.', 'rest_before': 'Answer the first sets before this.',
+    'rest_kind': 'Not made yet. They are made together, in one go, after you press Send my answers.', 'rest_before': 'Answer the first sets before this.',
     'rest_before_why': 'A fault in the first sets would repeat in all of these.', 'rest_more': 'More, if you want it', 'rest_names': 'Which sets these are',
 }
 

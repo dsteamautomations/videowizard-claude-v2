@@ -64,8 +64,8 @@ def test_the_screen_words_come_with_the_layout(monkeypatch):
     p = Film(monkeypatch, '2').page()
     s = p['layout']['words']['sets']
     assert s is CF.SETS_PAGE or s == CF.SETS_PAGE
-    assert s['foot'] == '{n} of {m} answered.' and s['foot_wait'] == 'When all are answered, say done in the chat. Nothing is made before that.'   # A11
-    assert s['end_note'] == 'Go back to the chat and say done. This is what will happen then:'   # A13
+    assert s['foot'] == '{n} of {m} answered.' and s['foot_wait'] == 'When all are answered, press Send my answers. Nothing is made before that.'   # A11
+    assert s['end_note'] == 'Press Send my answers. This is what will happen then:'   # A13
     rest = next(l for l in p['lines'] if l['key'] == 'sets:rest')
     assert rest['name'] == 'The other 2 sets' and [b['label'] for b in rest['buttons']] == ['Make the other 2', 'Make only some of them']   # A10, A12: one label everywhere
     assert rest['buttons'][0]['big'] == rest['buttons'][0]['label'] and 'Make them' not in json.dumps(p) and W['wait_head'] == 'Not made yet. It is made with the other sets when you choose to make them.'
@@ -92,14 +92,6 @@ def test_b1_the_sets_page_carries_its_message_and_every_page_one(monkeypatch):
     p = Film(monkeypatch, '2').page()
     assert p['say'] == P.sets_say(p['lines']) and p['say'].startswith('3 things need your answer:\n- ')
     assert P.CF.WORDS['say_page'] == 'Open this page, answer each line, then tell me you are done:'
-
-
-def test_b2_the_sentence_before_the_pictures(monkeypatch):
-    p = Film(monkeypatch, '2').page()
-    n = len(p['pictures'])
-    assert n and p['preparing'] == f"Preparing {n} pictures for the page, about {max(1, -(-n * P.PREPARE_SECONDS // 60))} minute{'' if max(1, -(-n * P.PREPARE_SECONDS // 60)) == 1 else 's'}."
-    assert W['preparing'].format(pictures=CF._n(44, 'picture'), minutes=CF._n(3, 'minute')) == 'Preparing 44 pictures for the page, about 3 minutes.'
-    assert -(-44 * P.PREPARE_SECONDS // 60) == 3   # VW-24: about two to three minutes (finding 16)
 
 
 # ---------- B3: held by a rule that no longer applies ----------

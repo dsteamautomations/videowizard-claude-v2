@@ -150,14 +150,6 @@ def test_in_the_chat_no_stays_no_whatever_the_operator_said():
 
 # ---------- fix 3: the way out when pictures did not reach the page ----------
 
-def test_the_way_out_for_pictures_that_did_not_arrive_is_named():
-    how = P.HOW
-    assert ('If a batch fails, or a picture stays grey on the page, run `vw visuals page --pictures-again` and send what it gives; '
-            'if that fails too, stop here, run `vw visuals next` and ask this step in the chat.') in how
-    assert 'once more' not in how   # the same batch cannot be written twice
-    assert how.index('picture_batches') < how.index('--pictures-again') < how.index('zoom_uploads')
-
-
 # ---------- fix 5: the sizes are made several at a time ----------
 
 def test_the_sizes_are_made_through_a_pool_of_eight_in_the_lines_order_and_a_broken_picture_is_named(monkeypatch):

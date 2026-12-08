@@ -172,7 +172,7 @@ def test_the_top_of_the_page_gives_the_bounds_the_server_knows():
     p = page(store, conn)
     spent, cap, one = VS._set_budget(NEW, saved(store), VS.visuals_spend(conn, NEW))
     assert p['summary'] == f'3 things: 3 to answer, 0 kept; up to 2 sets, about ₹{2 * one:,.0f}, of the ₹{cap:,.0f} limit; spent so far ₹{spent:,.0f}.'
-    assert 'say done' in p['note']
+    assert 'press Send my answers' in p['note']
 
 
 def test_every_thing_answered_is_one_round_done_and_the_sets_are_being_made():
@@ -535,7 +535,7 @@ def test_the_reference_drawings_point_to_the_references_when_they_are_next():
 
 
 def test_the_page_is_told_how_the_operators_own_picture_is_fetched_and_no_line_names_a_kind_of_film():
-    assert 'own_fetch' in P.HOW and 'action "read"' in P.HOW and '`vw visuals page --record` again' in P.HOW
+    assert 'own_fetch' not in P.HOW and '`vw visuals page --record`' in P.HOW   # the approvals page on the server (8 Dec 2026): the page sends the operator's own picture to the server itself. Before: the assistant fetched it from the page's file store
     store, conn = at_sets()
     text = json.dumps([page(store, conn)['lines'], P.REFS_START, P.REFS_GO, P.SETS_WAIT, P.ROUND_NEXT, P.OWN_PERMISSION, P.OWN_MISSING, P.REFS_KEPT, P.SETS_HELD]).lower()
     assert not any(w in text for w in ('building', 'construction', 'brick', 'documentary'))   # the kiln's own name aside, nothing here is tied to one kind of film

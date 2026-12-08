@@ -458,17 +458,16 @@ def test_a_round_of_60_things_fits_one_document_of_the_page(monkeypatch):
     p = Film(monkeypatch, plan=plan, session=s).page()
     assert len(p['lines']) == 61 and p['lines'][0]['key'] == 'refs:proposals' and 'Accept all 60' == p['lines'][0]['buttons'][0]['label']
     assert len(json.dumps(p['lines'], ensure_ascii=False).encode('utf-8')) <= P.ROUND_BYTES
-    plan, s = big(60, 'A long description of the thing, sentence after sentence. ' * 80)   # over the size of one document: the later lines wait for the next "done"
+    plan, s = big(60, 'A long description of the thing, sentence after sentence. ' * 80)   # the approvals page on the server (8 Dec 2026): no line is held back for a document's size. Before: over 200,000 bytes the later lines waited for the next "done"
     p = Film(monkeypatch, plan=plan, session=s).page()
-    assert len(json.dumps(p['lines'], ensure_ascii=False).encode('utf-8')) <= P.ROUND_BYTES and 1 < len(p['lines']) < 60
-    assert 'refs:proposals' not in [l['key'] for l in p['lines']]                    # never "accept" for lines the operator cannot see
-    assert 'more things appear here after you answer these' in p['note'] and '60 things: 60 to answer' in p['summary'] and 'more after these' in p['summary']
+    assert len(p['lines']) == 61 and p['lines'][0]['key'] == 'refs:proposals' and 'more' not in p['note'] and '60 things: 60 to answer' in p['summary'] and 'more after these' not in p['summary']
 
 
 # ---------- a round without `v == 2`: exactly what it showed before (VW-24 is mid-round) ----------
 
-OLDER = {'step1': (older_step1, P.REFS_STEP, '1b58bca2b6d27903', '54dda8384a1e03bc', '4a07bba4d4d13b8b'),
-         'step2': (F.older_session, P.SETS_STEP, '4c2dfdcdaa90c689', 'b32dca9cd7a398b9', 'b32dca9cd7a398b9')}   # taken on the code of before design/211 part C; design/216 (B6) re-took them: only 'Leave it out' reads 'No reference needed' (step 1) and 'Go on without a reference' (step 2)
+# The approvals page on the server (8 Dec 2026) re-took the digests whose notes said "say done in the chat" (now "press Send my answers"); checked on both codes: nothing else differs.
+OLDER = {'step1': (older_step1, P.REFS_STEP, 'c8f8ea90a3740fc4', '54dda8384a1e03bc', '4a07bba4d4d13b8b'),
+         'step2': (F.older_session, P.SETS_STEP, '531549ba4467e12d', 'b32dca9cd7a398b9', 'b32dca9cd7a398b9')}   # taken on the code of before design/211 part C; design/216 (B6) re-took them: only 'Leave it out' reads 'No reference needed' (step 1) and 'Go on without a reference' (step 2)
 
 
 @pytest.mark.parametrize('step', ['step1', 'step2'])

@@ -2,12 +2,12 @@
  "step": "References: the sets",
  "open": true,
  "summary": "34 things: 3 to answer, 0 kept, 17 not ready yet, 14 recorded.",
- "note": "Look at each set, answer each line, then say done in the chat.",
+ "note": "Look at each set, answer each line, then press Send my answers.",
  "layout": {
   "kind": "sets",
-  "made": "Nothing is made until you say done in the chat.",
+  "made": "Nothing is made until you press Send my answers.",
   "help": [
-   "Look at each set, answer each line, then say done in the chat.",
+   "Look at each set, answer each line, then press Send my answers.",
    "A set is the pictures made of one person or thing: up to three. The one you approve becomes its reference: pictures of this thing start from it.",
    "Judge the first sets, then say whether the others are made. The settled ones need no answer. Only what you do here counts: nothing is chosen for you."
   ],
@@ -103,15 +103,15 @@
     "left_many": "{n} answers still needed",
     "left_note": "Choose one from the list on the left.",
     "end_head": "All answered",
-    "end_note": "Go back to the chat and say done. This is what will happen then:",
-    "end_foot": "Nothing is recorded or made before you say done.",
+    "end_note": "Press Send my answers. This is what will happen then:",
+    "end_foot": "Nothing is recorded or made before you send.",
     "foot": "{n} of {m} answered.",
-    "foot_wait": "When all are answered, say done in the chat. Nothing is made before that.",
-    "foot_done": "Go back to the chat and say done.",
+    "foot_wait": "When all are answered, press Send my answers. Nothing is made before that.",
+    "foot_done": "Press Send my answers.",
     "help": "How this works",
     "keys": "Keys: the left and right arrows move between the things that need an answer. Escape closes what is open.",
     "close": "Close",
-    "rest_kind": "Not made yet. They are made together, in one go, after you say done in the chat.",
+    "rest_kind": "Not made yet. They are made together, in one go, after you press Send my answers.",
     "rest_before": "Answer the first sets before this.",
     "rest_before_why": "A fault in the first sets would repeat in all of these.",
     "rest_more": "More, if you want it",
@@ -224,7 +224,7 @@
         "shot 20 of gap 1"
        ]
       ],
-      "people": "The 6 people always get a set: Thing Helper, Thing Tilemaker, Thing Mother, Thing Father, Thing Child, Thing Neighbour. Not making the others also has their 6 sets made, on the same word, when you say done in the chat.",
+      "people": "The 6 people always get a set: Thing Helper, Thing Tilemaker, Thing Mother, Thing Father, Thing Child, Thing Neighbour. Not making the others also has their 6 sets made, on the same word, when you press Send my answers.",
       "button": "Do not make these 11 sets; make the other 6"
      }
     }

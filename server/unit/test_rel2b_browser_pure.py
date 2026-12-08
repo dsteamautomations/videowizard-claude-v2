@@ -1,4 +1,4 @@
-"""Release 2, B2 (SK, 20 Nov 2026, answer 4), the page's left list: `plugin/pages/decisions.html` in a headless browser with the frozen
+"""Release 2, B2 (SK, 20 Nov 2026, answer 4), the page's left list: `server/app/templates/approvals.html` in a headless browser with the frozen
 rounds of step 5 (reference sets), step 6 (pictures and drawn graphics) and step 7 (takes).
 
 The name of a row keeps the full width of the row. A state is shown by the small badge only, in the place of the number: the number while

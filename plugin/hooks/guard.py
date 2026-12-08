@@ -139,8 +139,7 @@ def decide(tool, inp, cwd, vw):
             t0 = Path(raw0).expanduser()
             t0 = (t0 if t0.is_absolute() else cwd / t0).resolve()
             skills = (vw.parent.parent / 'skills').resolve()
-            page = (vw.parent.parent / 'pages' / 'decisions.html').resolve()   # SK, 24 Nov 2026 (VW-25): the Claude app publishes a file only after reading it whole; the page file alone, never the folder
-            if t0 == skills or skills in t0.parents or t0 == page:
+            if t0 == skills or skills in t0.parents:
                 return None
     if tool in READ_TOOLS:   # VW-22 (12 Nov 2026): an answer of the tool too long for one message is saved by Claude Code under the session's own tool-results folder; reading it back is reading the tool's answer
         raw1 = inp.get('file_path') or inp.get('path') or ''
@@ -162,59 +161,6 @@ def decide(tool, inp, cwd, vw):
             return f"Blocked: {target.name} is the tool's own record, read-only for the assistant."
         if target != allowed and allowed not in target.parents:
             return f'Blocked: files may only be read or written inside {allowed}.'
-        return None
-    if tool == 'Artifact':   # design/204: the one page the operator answers on; nothing else is published from here
-        page = (vw.parent.parent / 'pages' / 'decisions.html').resolve()
-        action = str(inp.get('action') or 'publish')
-        if action == 'open':
-            return None
-        if action == 'read':   # design/210 part 2: a picture the operator added on the page, fetched by its id into the run's own-picture folder, and nothing else
-            run = active_run(cwd)
-            own = (run / 'work' / 'page' / 'own').resolve() if run else None
-            raw = inp.get('out_dir')
-            into = (Path(raw).expanduser() if Path(raw).expanduser().is_absolute() else cwd / raw).resolve() if isinstance(raw, str) and raw else None
-            if (own and into == own and inp.get('url') and isinstance(inp.get('path'), str) and re.fullmatch(r'[0-9a-f]{32}', inp['path'])
-                    and not (inp.get('paths') or inp.get('page') or inp.get('type_url'))):
-                return None
-            return ("Blocked: the only thing read from the run's decisions page (`url`) is a picture the operator added there: `path` its id (32 hex characters), `out_dir` "
-                    f"{own or 'work/page/own/ of the active run'}, as `vw visuals page --record` lists them.")
-        if action == 'publish' and inp.get('asset') is True:   # design/210: the run's large pictures, uploaded to the page's file store, and nothing else
-            run = active_run(cwd)
-            paths = inp.get('file_paths') if 'file_paths' in inp else [inp.get('file_path')]
-            zoom = run / 'work' / 'page' / 'zoom' if run else None
-            inside = lambda raw: isinstance(raw, str) and raw and zoom in (Path(raw).expanduser() if Path(raw).expanduser().is_absolute() else cwd / raw).resolve().parents
-            if (zoom and inp.get('url') and isinstance(paths, list) and paths and all(inside(x) for x in paths)
-                    and not (inp.get('files') or inp.get('type_url') or inp.get('from_url') or inp.get('asset_ids'))):
-                return None
-            return (f"Blocked: only the large pictures of the active run (files inside its work/page/zoom/ folder) are uploaded, to the run's decisions page (`url`), "
-                    'as `vw visuals page` lists them.')
-        if action != 'publish' or inp.get('asset') or inp.get('files') or inp.get('type_url'):
-            return f"Blocked: the operator assistant publishes only the plugin's decisions page ({page}), as `vw visuals page` says."
-        target = Path(str(inp.get('file_path') or '')).expanduser()
-        target = (target if target.is_absolute() else cwd / target).resolve()
-        return None if target == page else f"Blocked: only the plugin's decisions page can be published: {page}."
-    if tool == 'ArtifactData':   # design/204: one round written to the page from its file; the operator's answers read into the run folder
-        allowed = active_run(cwd)
-        if allowed is None:
-            return 'Blocked: no active run; the decisions page belongs to a run.'
-        action = str(inp.get('action') or '')
-        if action == 'batch':   # design/210: the pictures of a round, each written from its file in the run folder to the page's two picture collections
-            writes = inp.get('writes')
-            ok = isinstance(writes, list) and writes and all(
-                isinstance(w, dict) and w.get('op') == 'set' and w.get('collection') in ('pics', 'zoom') and 'data' not in w and isinstance(w.get('file_path'), str) and w['file_path']
-                and allowed in (Path(w['file_path']).expanduser() if Path(w['file_path']).expanduser().is_absolute() else cwd / w['file_path']).resolve().parents for w in writes)
-            return None if ok else ('Blocked: a batch only writes picture files to the page: every entry is `op` "set", collection "pics" or "zoom", with a `file_path` '
-                                    f'inside {allowed} and no typed `data`, as `vw visuals page` gives them.')
-        if action not in ('set', 'list', 'get'):
-            return 'Blocked: the page is written one round at a time (set, from the round file) and its answers are read (list). Nothing else.'
-        if action == 'set' and (not inp.get('file_path') or inp.get('data')):
-            return 'Blocked: write the round from its file (`file_path` = the `round_file` of `vw visuals page`); never type its content.'
-        for raw in (inp.get('file_path'), inp.get('out_dir')):
-            if raw:
-                target = Path(str(raw)).expanduser()
-                target = (target if target.is_absolute() else cwd / target).resolve()
-                if target != allowed and allowed not in target.parents:
-                    return f'Blocked: the page reads and writes only files inside {allowed}.'
         return None
     if tool in ALWAYS:
         return None

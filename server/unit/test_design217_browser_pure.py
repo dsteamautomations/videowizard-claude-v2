@@ -1,4 +1,4 @@
-"""design/217, the page checks: step 6, "Pictures and drawn graphics", `plugin/pages/decisions.html` drawn in a headless browser from a local copy
+"""design/217, the page checks: step 6, "Pictures and drawn graphics", `server/app/templates/approvals.html` drawn in a headless browser from a local copy
 with the frozen round of the contract (`d217_pictures_round.json`, every kind) and a stand-in for the page's database (no product server). The
 stand-in pictures are 16:9; the drawn graphic's video is a short webm the browser records itself. Every label is read from the round file: the
 page holds none of its own. The fit: at page areas of 1536 x 510 and 1900 x 830, for every kind, the name, the whole media, the check line, the

@@ -1,4 +1,4 @@
-"""design/212, the page checks: step 1 of the references in its new layout, `plugin/pages/decisions.html` drawn in a headless browser from
+"""design/212, the page checks: step 1 of the references in its new layout, `server/app/templates/approvals.html` drawn in a headless browser from
 a local copy with the round the server builds from the shared fixture and a stand-in for the page's database and file store (no product
 server, no network). At 1366x768 and 1920x1080, light and dark: everything for one thing with three pictures in one view; each case's
 buttons; the ticks; corrections with and without words; leaving out with its sentence; the upload panel for a person and for a thing;
@@ -120,7 +120,7 @@ def test_step_1_in_its_new_layout(monkeypatch, browser, size, scheme):
     assert pg.evaluate("document.querySelector('#tmade').getBoundingClientRect().bottom <= window.innerHeight")                                # 11: the buttons and the line under them are in view
     assert pg.evaluate("(() => { const m = document.querySelector('#tmain'); return m.scrollHeight <= m.clientHeight; })()")                    # 12: nothing to scroll for
     assert pg.evaluate("document.querySelector('#tmain .tpics').getBoundingClientRect().bottom < document.querySelector('#tmain .tbar').getBoundingClientRect().top")   # 13: the buttons directly under the pictures
-    assert pg.locator('#tmade').text_content() == 'Nothing is made until you say done in the chat.'                                            # 14
+    assert pg.locator('#tmade').text_content() == 'Nothing is made until you press Send my answers.'                                            # 14
     assert pg.locator('#tmain .tsuggest').text_content() == 'Claude suggests: Use footageWhy?' and pg.locator('#twhy').is_hidden()             # 15
     pg.locator('#twhyb').click()
     assert pg.locator('#twhy').text_content() == 'The film shows it whole and sharp from the side.'                                            # 16
@@ -205,7 +205,7 @@ def test_step_1_in_its_new_layout(monkeypatch, browser, size, scheme):
     # case 4, a person the footage does not show: nothing to decide
     thing(pg, 'The mason')
     assert bar(pg) == ['Add words for the picture', 'Upload my own'] and pg.locator('#tmain .tsug').count() == 0                               # 49
-    assert pg.locator('#tmain .tnopics').text_content().startswith('Not in your footage. A set will be made from the description when you say done in the chat. No answer is needed;')   # 50
+    assert pg.locator('#tmain .tnopics').text_content().startswith('Not in your footage. A set will be made from the description when you press Send my answers. No answer is needed;')   # 50
     assert pg.locator('#tanswer').text_content() == 'Decided: A set will be made. No answer is needed.' and pg.locator('#tundo').count() == 0   # 51
     pg.locator('#tmain [data-act="own"]').click()
     perm = pg.locator('#tpanel input[type=text]')
@@ -341,7 +341,7 @@ def test_at_1000_px_the_layout_holds_and_the_name_keeps_its_room(monkeypatch, br
     pg.close()
 
 
-def test_every_thing_answered_says_press_send(monkeypatch, browser):   # 8 Dec 2026: before, "Go back to the chat and say done."
+def test_every_thing_answered_says_press_send(monkeypatch, browser):   # 8 Dec 2026: before, "Say done in the chat."
     film = Film(monkeypatch)
     page = film.page()
     for line in page['lines']:

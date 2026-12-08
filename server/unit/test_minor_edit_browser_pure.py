@@ -1,4 +1,4 @@
-"""Minor corrections as an edit (SK, 25 Nov 2026), the page checks: the marking control of the sets screen on `plugin/pages/decisions.html`,
+"""Minor corrections as an edit (SK, 25 Nov 2026), the page checks: the marking control of the sets screen on `server/app/templates/approvals.html`,
 drawn in a headless browser from a local copy with the round the server builds (`d213_sets_round.json`) and the stand-in for the page's
 database and file store of design/212's page checks (no product server, no network, no model). "Mark the place" under the picture and the side
 bar's "Minor corrections" open the picture large, in place; one row of tools (Rectangle chosen first, Paint with its brush size, Undo, Redo,

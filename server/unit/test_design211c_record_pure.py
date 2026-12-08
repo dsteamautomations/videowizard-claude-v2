@@ -12,8 +12,8 @@ from app.main import PageAnswer
 import d211_fixture as F
 from test_design211c_kit_pure import Film, ans
 
-WAIT_1 = ' thing(s) still wait for the operator on the page: write the new round to the page and give them the link again. The answers given are kept: nothing is made until every thing is answered.'
-WAIT_2 = ' line(s) still wait for the operator on the page: write the new round to the page and give them the link again.'
+WAIT_1 = ' thing(s) still wait for the operator on the page: say so: the page shows them. The answers given are kept: nothing is made until every thing is answered.'
+WAIT_2 = ' line(s) still wait for the operator on the page: say so: the page shows them.'
 
 
 def logged(film):

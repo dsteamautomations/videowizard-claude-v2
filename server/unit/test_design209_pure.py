@@ -137,10 +137,10 @@ def test_the_step_lists_the_materials_first_then_the_drawings_in_the_films_order
     assert [l['item'] for l in p['lines']] == [i['id'] for i in chat(store, conn)] and all(l['item'].startswith('spec:' + l['key'] + ':') for l in p['lines'])
     assert [l['ask'] for l in p['lines']] == ['Are these facts right?', 'Are the parts and the known sizes right?', 'Are the parts right?']
     assert all([(b['label'], b['choice'], b['needs_words']) for b in l['buttons']] == [('Yes', 'yes', False), ('Correct it', 'correct', True)] for l in p['lines'])
-    assert p['summary'] == '1 material and 2 graphic specs: 3 to answer, 0 recorded, 0 with the assistant.' and p['note'] == 'Answer each line, then say done in the chat.'
+    assert p['summary'] == '1 material and 2 graphic specs: 3 to answer, 0 recorded, 0 with the assistant.' and p['note'] == 'Answer each line, then press Send my answers.'
     text = json.dumps(p['lines'], ensure_ascii=False)
     assert 'S_DIAGRAM' not in text and not [f for f in FIELDS if f in text]
-    assert p['how'] == P.HOW and p['capabilities'] == P.CAPABILITIES
+    assert p['how'] == P.HOW and 'capabilities' not in p
 
 
 def test_a_drawing_with_no_sizes_and_one_whose_sizes_are_all_unknown():
@@ -256,24 +256,20 @@ def test_a_spec_back_with_the_assistant_is_shown_with_the_operators_words_and_is
     assert b['state'] == 'open' and b['spec']['sizes'] == [['lid', 'length', '300 mm', SOURCE]] and 'confirmed' not in b['spec']
 
 
-def test_forty_drawings_are_held_under_the_size_of_one_round():
+def test_forty_drawings_are_one_round():
     big = lambda n: drawing([dim(f'part {n}-{i}', 'length ' + 'x' * 150, 100 + i, source='s' * 900) for i in range(60)], relationships=['r' * 400] * 30)
     store, conn = start(plan_with([big(n) for n in range(40)]))
     p = page(store, conn)
-    shown = len(p['lines'])
-    assert 1 < shown < 40 and [l['key'] for l in p['lines']] == [f'G{n}-S1' for n in range(1, shown + 1)], 'the first drawings, in the film\'s order'
-    assert len(json.dumps(p['lines'], ensure_ascii=False).encode('utf-8')) <= P.ROUND_BYTES and len(json.dumps(p, ensure_ascii=False).encode('utf-8')) < 256 * 1024
-    assert f'{40 - shown} more after these' in p['summary'] and f'{40 - shown} more appear here after you answer these' in p['note']
-    r = record(store, conn, [ans(l, 'yes') for l in p['lines']])
-    assert len(r['recorded']) == shown and r['open'] > 0 and 'still wait' in r['then']
-    assert len(json.dumps(r['page']['lines'], ensure_ascii=False).encode('utf-8')) <= P.ROUND_BYTES, 'the recorded lines give up their content before a line to answer is lost'
+    assert [l['key'] for l in p['lines']] == [f'G{n}-S1' for n in range(1, 41)] and 'more' not in p['summary'] and 'more' not in p['note']   # the approvals page on the server (8 Dec 2026): no line is held back for a document's size. Before: the first drawings only, under 256 KiB, the rest after "done"
+    r = record(store, conn, [ans(l, 'yes') for l in p['lines'][:3]])
+    assert len(r['recorded']) == 3 and r['open'] == 37 and 'still wait' in r['then']
 
 
 def test_the_treatment_and_the_plan_pages_are_as_before():
     import inspect
     src = inspect.getsource(P._page)   # design/210: `page` is `_page` with the pictures its lines name
     assert '_plan_page(' in src and 'CF._treatment_items(ctx)' in src and '_spec_page(' in src
-    assert copy.deepcopy(P.CAPABILITIES) == {'db': {'rules': [{'path': p, 'read': 'view', 'write': 'owner'} for p in ('rounds', 'pics', 'zoom')]}, 'assets': {}, 'user': {}}   # design/210: the pictures of a line, and the page's file store
+    assert not hasattr(P, 'CAPABILITIES')   # the approvals page on the server (8 Dec 2026): the page asks for no store of the Claude app. Before (design/210): rules for 'rounds', 'pics', 'zoom'
     assert not hasattr(C, '_spec_text') or 'for k, v in (spec or {}).items()' not in inspect.getsource(C._spec_text), 'the field-by-field listing is gone'
 
 
@@ -339,7 +335,8 @@ def test_the_instructions_send_the_drawings_and_materials_to_the_page_and_the_ch
     import d216_wording_v3 as D216   # design/216: a later script that adds a sentence after one of this script's
     import d218_wording_v3 as D218   # design/218: a later script that adds a sentence before one of this script's
     import fixset5_wording as FIX5   # fix set, 20 Nov 2026: a later script that adds sentences after design/216's (the link only from `--shown`)
-    was = D215.before(D216.before(D218.before(FIX5.before(st))))
+    import approvals_page_wording as APP   # the approvals page on the server (8 Dec 2026): a later script that replaces the artifact sentences
+    was = D215.before(D216.before(D218.before(FIX5.before(APP.before(st)))))
     parts = copy.deepcopy(was['parts'])
     assert W.apply(was['prompt'], parts) == was['prompt'] and parts == was['parts'], 'applying twice changes nothing'
     src = Path(V.__file__).read_text(encoding='utf-8')   # the tool's own lines point to the page first

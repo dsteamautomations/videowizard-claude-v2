@@ -1,4 +1,4 @@
-"""Fix set, part 2 (SK, 20 Nov 2026), the page checks: `plugin/pages/decisions.html` in a headless browser from a local copy, with a stand-in
+"""Fix set, part 2 (SK, 20 Nov 2026), the page checks: `server/app/templates/approvals.html` in a headless browser from a local copy, with a stand-in
 for the page's database whose newest round can change while the page is open (no product server).
 
 (a) with no round at all the page says "Nothing to decide yet"; while a step is being loaded (the loading note is the newest document of

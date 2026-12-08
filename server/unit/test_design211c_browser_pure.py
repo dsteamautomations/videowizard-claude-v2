@@ -1,4 +1,4 @@
-"""design/211 part C (section 6.3, the page checks): `plugin/pages/decisions.html` drawn in a headless browser from a local copy, with the
+"""design/211 part C (section 6.3, the page checks): `server/app/templates/approvals.html` drawn in a headless browser from a local copy, with the
 rounds the server builds from the shared fixture and a stand-in for the page's database (no product server, no network). A line of an
 older round draws as before, at desktop and phone width. (Step 1 of a v2 round: test_design212_browser_pure; step 2, since design/213:
 test_design213_browser_pure.)

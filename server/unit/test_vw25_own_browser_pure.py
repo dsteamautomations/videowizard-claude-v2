@@ -1,4 +1,4 @@
-"""VW-25 issues 10 and 11, the page checks: "Use my own picture" on `plugin/pages/decisions.html`, drawn in a headless browser from a local
+"""VW-25 issues 10 and 11, the page checks: "Use my own picture" on `server/app/templates/approvals.html`, drawn in a headless browser from a local
 copy with the round the server builds (step 1 from the shared fixture, step 2 from `d213_sets_round.json`) and the stand-in for the page's
 database and file store of design/212's page checks (no product server, no network). Issue 10: add three (one by one and several at once),
 the fourth refused, the same file taken once, remove one, a reload keeps them, all removed is unanswered; one that fails to upload is named

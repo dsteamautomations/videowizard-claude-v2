@@ -24,31 +24,13 @@ from . import runlog
 from . import visuals_stage as V
 from .errors import Problem
 
-HOW = ('The operator answers this step on a page, not on a card. '
-       '1. If `url` is empty, publish the page with the Artifact tool: `file_path` is `page_file`, the title is `title`, `capabilities` exactly as given, an icon of your choice; '
-       'then run `vw visuals page --url "<the link it gives>"`. If there is no Artifact tool, or it fails, run `vw visuals next` and show the card instead, and say once that the page is not available. '
-       'If `republish` is true, the page at the link was published by an older tool: publish it again to the same link (the Artifact tool with `file_path` `page_file`, `url` the link '
-       'and `capabilities` again, exactly as given), then run `vw visuals page --url` with that link; do this as soon as an answer of the tool says so (`republish_now`), '
-       'while things are still being made, so the operator never waits for it. '
-       'If a publish fails, or its answer names another link than `url`, stop: never go on with a new page. Tell the operator that the page is not available, '
-       'run `vw visuals next` and ask this step in the chat. '
-       '2. If `loading_write` is given, send it first (ArtifactData, action "batch", `url` the page\'s link, `writes` it, unchanged): the page then says that its pictures are being loaded. '
-       'Send the pictures before the round, when there are any (design/210). For each batch in `picture_batches`: ArtifactData, action "batch", `url` the page\'s link, `writes` the batch, '
-       'unchanged. If a batch fails, or a picture stays grey on the page, run `vw visuals page --pictures-again` and send what it gives; if that fails too, stop here, '
-       'run `vw visuals next` and ask this step in the chat. Then for each list in `zoom_uploads`: the Artifact tool, '
-       'action "publish", `url` the page\'s link, `asset` true, `file_paths` the list; save its answer, exactly as it came, to `uploaded_file` with the Write tool, and run '
-       '`vw visuals page --uploaded "<that file>"`: it gives one more batch in `picture_batches`, sent the same way. If an upload fails, go on, and tell the operator that the large pictures '
-       'are not available on the page. '
-       '3. Write this round to the page with the ArtifactData tool: action "set", `url` the page\'s link, collection "rounds", doc_id `round`, file_path `round_file`. Type none of its content. '
-       'If `after_round` is given, do what it says next: it reads the round back from the page and gives the link. '
-       '4. Say to the operator `say`, exactly as it is, then the link (when `after_round` is given: only once `vw visuals page --shown` has printed it; until then say '
-       'one progress line, without the link): add nothing to it, no count and no summary of your own (design/216). Then wait. Do not post the lines in the chat as well. '
-       '5. When the operator says done: ArtifactData, action "list", collection `answers_collection`, out_dir `answers_dir`; then run `vw visuals page --record`. '
-       'If it lists pictures the operator added on the page (`own_fetch`), fetch each one: the Artifact tool, action "read", `url` the page\'s link, `path` the picture\'s id, '
-       '`out_dir` `own_dir`; then run `vw visuals page --record` again: their lines are recorded then (design/210). '
-       '6. It prints what was recorded and writes the next round: do steps 2 and 3 again with the new `round` and `round_file`, then follow `then`. '
-       'An answer the operator gives in the chat instead is recorded with `vw visuals decide`, as before.')
-CAPABILITIES = {'db': {'rules': [{'path': path, 'read': 'view', 'write': 'owner'} for path in ('rounds', 'pics', 'zoom')]}, 'assets': {}, 'user': {}}   # only the page's owner writes: the lines, the answers and the pictures (design/210: `pics` the small pictures, `zoom` the links of the large ones in the file store)
+HOW = ('The operator answers this step on a page the server serves, not on a card. '
+       '1. Say to the operator `say`, exactly as it is, then the link `url`: add nothing to it, no count and no summary of your own (design/216). Then wait. '
+       'Do not post the lines in the chat as well. The link is new at each call: when the operator asks for it again, run `vw visuals page` again. '
+       '2. The operator answers on the page and presses "Send my answers" there. When they say done: run `vw visuals page --record`. It prints what was recorded '
+       '(answers not sent yet are sent first): follow `then`. '
+       'Where the page cannot be opened, run `vw visuals next` and ask this step in the chat, and say once that the page is not available. '
+       'An answer the operator gives in the chat instead is recorded with `vw visuals decide`, as before.')   # SK, 8 Dec 2026. Before (design/204, 210, 216, the fix set of 20 Nov): six steps to publish a Claude artifact page, send it the pictures, write the round and read the answers back
 
 
 # ---------- design/210 (SK, 16 Nov 2026): pictures on the page ----------
@@ -59,15 +41,6 @@ CAPABILITIES = {'db': {'rules': [{'path': path, 'read': 'view', 'write': 'owner'
 PIC_SIZES = {'thumb': ('.page-thumb.jpg', 360, 60), 'zoom': ('.page-zoom.jpg', 1600, 78)}   # per size: where it is stored beside the picture, its long side at most, its JPEG quality
 _MADE = set()   # ponytail: the sizes this process knows are stored, so a page with many pictures asks the storage once each; a shared record if servers multiply
 PIC_WORKERS = 8   # pictures whose sizes are made at one time: the storage reads and writes at once, as `analysis_jobs.REUSE_READS`
-PREPARE_SECONDS = 4   # ponytail: the laptop fetches a picture's two copies one by one, about two seconds each (VW-24, finding 16); fetching several at once would change this
-
-
-def late_after(minutes):
-    """The critic's point 1: the minutes after which the page calls a load late, counted from the loading note: the minutes stated cover the
-    server's copies only; the laptop's fetch, the uploads and the round's write come after them (VW-24: still loading at 4 minutes)."""
-    return max(10, 3 * int(minutes or 1))
-
-
 def pic_code(key, mark=''):
     """A picture's code on the page: the same for the same storage key AND the same content in every round, so a picture is sent once, and a
     picture stored again under a key used before is a new picture (defect 55, VW-24). `mark`: the content's mark, its sha256; with none, the key alone."""
@@ -181,11 +154,6 @@ def _with_pictures(store, page):
                     failed.append(f"{line.get('title') or line.get('key')}: {p['label']}")
     if found:
         page['pictures'] = [v for v in found.values() if v]
-        n = len(page['pictures'])   # design/216 (B2): said before the laptop fetches them, about two copies a picture at two seconds each
-        minutes = max(1, -(-n * PREPARE_SECONDS // 60))
-        page['preparing'] = CF.WORDS['preparing'].format(pictures=CF._n(n, 'picture'), minutes=CF._n(minutes, 'minute'))
-        waits = len([l for l in page['lines'] if l.get('state') == 'open'])   # fix set (a), (e): what the page says from the first moment, and when the load is late (`late_after`)
-        page['loading'] = {'note': CF.WORDS['loading'].format(lines=CF._n(waits, 'line'), minutes=CF._n(minutes, 'minute')), 'late': CF.WORDS['loading_late'], 'minutes': minutes, 'expected': waits, 'late_after': late_after(minutes)}
     if failed:
         page['pictures_failed'] = failed
     return page
@@ -238,7 +206,7 @@ PLAN_BACK = ('No line waits for the operator now: change the plan for the lines 
              'then `vw visuals page`.')
 
 
-ROUND_BYTES = 200_000   # one document of the page's database holds at most 256 KiB (the artifact runtime's contract); a round is one document
+ROUND_BYTES = 20_000_000   # SK, 8 Dec 2026: no line is held back for size on the server's page. Before: 200,000, for the 256 KiB a document of the Claude app's page held. ponytail: the holding code stays as a far ceiling; remove it when no test needs it
 
 
 def _at_plan(ctx):
@@ -331,8 +299,8 @@ def _plan_page(ctx, base):
     return {**base, 'step': 'Plan', 'open': bool(left), 'lines': lines,
             'summary': f"{len(plan['gaps'])} gaps: {count('open')} to answer, {count('recorded')} recorded, {count('with_assistant')} with the assistant"
                        + (f", {len(waits)} behind the shared rules" if waits else '') + (f", {held} more after these" if held else '') + cost + '.',
-            'note': f'This plan is long: {held} more gap(s) appear here after you answer these and say done in the chat.' if held else
-                    'Answer each line, then say done in the chat.' if left else 'The assistant is changing the lines you sent back; they will appear here.' if plan_open
+            'note': f'This plan is long: {held} more gap(s) appear here after you answer these and press Send my answers.' if held else
+                    'Answer each line, then press Send my answers.' if left else 'The assistant is changing the lines you sent back; they will appear here.' if plan_open
                     else 'Every gap of the plan is accepted. Nothing more to answer here.'}
 
 
@@ -388,8 +356,8 @@ def _spec_page(ctx, base, lines):
     left = count('open')
     return {**base, 'step': SPEC_STEP, 'open': bool(left), 'lines': lines,
             'summary': f"{' and '.join(kinds)}: {left} to answer, {count('recorded')} recorded, {count('with_assistant')} with the assistant" + (f', {held} more after these' if held else '') + '.',
-            'note': f'This list is long: {held} more appear here after you answer these and say done in the chat.' if held else
-                    'Answer each line, then say done in the chat.' if left else 'The assistant is correcting the lines you sent back; they will appear here.' if count('with_assistant')
+            'note': f'This list is long: {held} more appear here after you answer these and press Send my answers.' if held else
+                    'Answer each line, then press Send my answers.' if left else 'The assistant is correcting the lines you sent back; they will appear here.' if count('with_assistant')
                     else SPEC_DONE + 'Nothing more to answer here.'}
 
 
@@ -461,8 +429,8 @@ def _drawing_page(ctx, base, lines):
     left = count('open')
     return {**base, 'step': DRAW_STEP, 'open': bool(left), 'lines': lines,
             'summary': f"{len(lines)} thing{'' if len(lines) == 1 else 's'}: {left} to answer, {count('recorded')} recorded, {count('with_assistant')} with the assistant" + (f', {held} more after these' if held else '') + '.',
-            'note': f'This list is long: {held} more appear here after you answer these and say done in the chat.' if held else
-                    'Look at each picture, answer each line, then say done in the chat.' if left else 'The assistant is drawing again the things you sent back; they will appear here.'}
+            'note': f'This list is long: {held} more appear here after you answer these and press Send my answers.' if held else
+                    'Look at each picture, answer each line, then press Send my answers.' if left else 'The assistant is drawing again the things you sent back; they will appear here.'}
 
 
 # ---------- design/210 part 2 (SK, 16 Nov 2026): the reference round on the page, in two screens ----------
@@ -476,7 +444,7 @@ REFS_STEP, SETS_STEP = 'References', 'References: the sets'
 REST_LEFT = 'The first sets are judged. {r} more are not ordered: the operator orders them on the page (`vw visuals page`), or leaves them.'   # design/211
 MARKED = 'Pictures answered'
 REFS_GO = 'The references come next: run `vw visuals page`. The operator answers every person, object and place there, in one visit.'   # only when this answer does not hold their round
-REFS_HERE = ('The references come next, and their round is in this answer: send its pictures and write it to the page (steps 2 and 3 of `how`), then give the operator '
+REFS_HERE = ('The references come next, and their round is in this answer: do what `how` says: give the operator '
              'the link. They answer every person, object and place there, in one visit.')
 REFS_KEPT = 'Kept, not recorded yet: the sets are made when every thing is answered. Choose again to change it.'
 SETS_HELD = 'Kept, not recorded yet: the reason is on this line. Choose again to change it.'   # VW-25 issue 13: the one note of a kept set answer; "kept until the other sets are back" is retired
@@ -486,11 +454,11 @@ SETS_STAND = ('No set waits for the operator now, and none is being made: the an
 SETS_NONE = 'No set waits for the operator on the page now. Go on with `vw visuals next`: it gives the next decision.'
 ROUND_NEXT = 'The reference round is complete. Go on with `vw visuals next`: it gives the next decision.'   # design/217: "(the stills and the graphics are not on the page yet)" retired: they are
 # design/217: step 6, the pictures and drawn graphics, on the page
-PICTURES_LEFT = '{n} line(s) still wait for the operator on the page: write the new round to the page and give them the link again.'
-PICTURES_CLOSED = ('Nothing of step 6 is put on the page yet, so do not publish or write to it. Say the line of counts to the operator as it is and ask '
+PICTURES_LEFT = '{n} line(s) still wait for the operator on the page: say so: the page shows them.'
+PICTURES_CLOSED = ('Nothing of step 6 is put on the page yet, so give no link. Say the line of counts to the operator as it is and ask '
                    'nothing with it; then go on with `vw visuals next`.')   # design/221 row 18: the page only when everything is made (PICTURES_WAIT retired)
 PICTURES_DONE = 'Every picture and drawing is answered. Go on with `vw visuals next`: it gives the next decision.'
-TAKES_CLOSED = ('Nothing of step 7 is put on the page yet, so do not publish or write to it. Say the line of counts to the operator as it is and ask '
+TAKES_CLOSED = ('Nothing of step 7 is put on the page yet, so give no link. Say the line of counts to the operator as it is and ask '
                 'nothing with it; then go on with `vw visuals next`.')   # design/222: the page only when every take is made and checked
 TAKES_DONE = 'Every take on the page is answered. Go on with `vw visuals next`: it gives the next decision.'
 VIDEO_SIDE, VIDEO_CRF = 960, 30   # a drawing's page copy: 960 px wide, H.264, no sound (a flat drawing is tens of KB)
@@ -817,17 +785,17 @@ def _round_page(ctx, base, step):
         return {**base, 'step': REFS_STEP, 'open': bool(left), 'lines': lines,
                 'summary': f"{many(total, 'thing')}: {total - kept} to answer, {kept} answered{more}." + (' ' + unread if unread else ''),
                 'note': f'Not recorded: {stopped}' if stopped else
-                        f'This list is long: {held} more things appear here after you answer these and say done in the chat. Nothing is made until after the last one.' if held else
-                        'Look at each thing and answer it, then say done in the chat. Nothing is made until you say done.' if left else
-                        'Every thing is answered. Say done in the chat.',
+                        f'This list is long: {held} more things appear here after you answer these and press Send my answers. Nothing is made until after the last one.' if held else
+                        'Look at each thing and answer it, then press Send my answers. Nothing is made until you send.' if left else
+                        'Every thing is answered. Press Send my answers.',
                 'layout': {'kind': 'things', 'made': CF.WORDS['made_note'], 'help': CF.WORDS['help'], 'words': {**page_words(), 'own': OWN_PAGE}, **({'stopped': stopped} if stopped else {})}}
     if v2:   # design/211: step 2; while Claude looks at the sets, or writes a request again, the page says so
         from . import ref_sets
         state = V._round_pass(session, session['round'])
         then = (ref_sets.things_due_words(session) if ref_sets.things_due_words(session) else ref_sets.SETS_LOOK if state == 'looking' else ref_sets.rewrite_due(session) if state == 'rewrite'
                 else ref_sets.SETS_MAKING if state == 'making' and not left else '')   # design/211 review, N4: wait, then look: the operator sees no set before its look
-        note = (f'This list is long: {held} more sets appear here after you answer these and say done in the chat.' if held else
-                'Look at each set, answer each line, then say done in the chat.' if left else
+        note = (f'This list is long: {held} more sets appear here after you answer these and press Send my answers.' if held else
+                'Look at each set, answer each line, then press Send my answers.' if left else
                 'Nothing to answer here yet: the sets appear here when they are ready.' if making else 'Nothing more to answer here now.')
         return {**base, 'step': SETS_STEP, 'open': bool(left), 'lines': lines, 'say': sets_say(lines),
                 'summary': f"{many(total, 'thing')}: {total - kept - making - done} to answer, {kept} kept, {making} not ready yet, {done} recorded{more}.",   # design/212: no cost is named
@@ -839,14 +807,14 @@ def _round_page(ctx, base, step):
         return {**base, 'step': REFS_STEP, 'open': bool(left), 'lines': lines,
                 'summary': f"{many(total, 'thing')}: {total - kept} to answer, {kept} kept{more}; up to {many(sets, 'set')}, about ₹{sets * one:,.0f}, of the ₹{cap:,.0f} limit; spent so far ₹{spent:,.0f}.",
                 'note': f'Not recorded: {stopped}' if stopped else
-                        f'This list is long: {held} more things appear here after you answer these and say done in the chat. Nothing is made until after the last one.' if held else
-                        'Look at each picture, answer each thing, then say done in the chat. Nothing is made until every thing is answered.' if left else
-                        'Every thing is answered. Say done in the chat.'}
+                        f'This list is long: {held} more things appear here after you answer these and press Send my answers. Nothing is made until after the last one.' if held else
+                        'Look at each picture, answer each thing, then press Send my answers. Nothing is made until every thing is answered.' if left else
+                        'Every thing is answered. Press Send my answers.'}
     return {**base, 'step': SETS_STEP, 'open': bool(left), 'lines': lines,
             'summary': f"{many(total, 'set')}: {total - kept - making - done} to answer, {kept} kept, {making} being made, {done} approved{more}. "
                        f'A set made again costs about ₹{one:,.0f}; spent so far ₹{spent:,.0f} of the ₹{cap:,.0f} limit.',
-            'note': f'This list is long: {held} more sets appear here after you answer these and say done in the chat.' if held else
-                    'Look at each set, answer each line, then say done in the chat.' if left else
+            'note': f'This list is long: {held} more sets appear here after you answer these and press Send my answers.' if held else
+                    'Look at each set, answer each line, then press Send my answers.' if left else
                     'The sets are being made; they appear here when they are back.' if making else 'Nothing more to answer here now.',
             **({} if left or not making else {'then': SETS_WAIT})}
 
@@ -893,7 +861,7 @@ def _round_close(ctx):
     V.need(not V.round_v2(ctx['session']) or spent + n * one <= cap + 1e-9,   # design/215 (W3): no amount on the references page
            ref_sets.LIMIT_PLAIN + ' Nothing was made and nothing is recorded: your answers are kept.')
     V.need(spent + n * one <= cap + 1e-9, f"The answers ask for {n} set{'' if n == 1 else 's'}, about ₹{n * one:,.0f}, and ₹{spent:,.0f} is spent of the ₹{cap:,.0f} limit of this film. "
-                                          'Nothing was made and nothing is recorded: the answers are kept. Leave some things out, or ask the owner to set another limit for this film; then say done again.')
+                                          'Nothing was made and nothing is recorded: the answers are kept. Leave some things out, or ask the owner to set another limit for this film; then send again.')
     return CF.round_close(ctx['conn'], ctx['store'], ctx['user'], ctx['run'], ctx['outputs'], 'Done, on the page')
 
 
@@ -1229,7 +1197,7 @@ def _page(conn, store, user, run, outputs):
     ctx = CF._ctx(conn, store, user, run, outputs)
     session, draft = ctx['session'], ctx['session'].get('treatment_draft')
     stamp = datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S-%f')
-    base = {'step': 'Treatment', 'round': 'r' + stamp, 'how': HOW, 'say': CF.WORDS['say_page'], 'capabilities': CAPABILITIES, 'title': f"VideoWizard decisions {run.get('code') or ''}".strip()}
+    base = {'step': 'Treatment', 'round': 'r' + stamp, 'how': HOW, 'say': CF.WORDS['say_page'], 'title': f"VideoWizard decisions {run.get('code') or ''}".strip()}
     if _at_plan(ctx):
         step, lines = _plan_step(ctx)   # design/209: after the plan, the drawings and the materials; design/210: then the reference drawings, then the reference round
         if step in ('refs', 'sets'):
@@ -1285,7 +1253,7 @@ def _page(conn, store, user, run, outputs):
     return {**base, 'open': True, 'lines': first + lines, 'summary': '' if alone else summary,
             'note': f"The {hidden} gap lines appear after the Direction is accepted." if hidden else
                     'The gap lines are written after you accept the Direction.' if alone and direction_open else
-                    'The Direction is accepted. The assistant writes the gap lines now; they will appear here.' if alone else 'Answer each line, then say done in the chat.'}
+                    'The Direction is accepted. The assistant writes the gap lines now; they will appear here.' if alone else 'Answer each line, then press Send my answers.'}
 
 
 class _Visit:
@@ -1471,21 +1439,21 @@ def page_record(conn, store, user, run, outputs, answers):
     then = ('Nothing was answered on the page. ' if not answers else '') + (f'The references are not recorded yet: {stopped} ' if stopped else '') + (
         SPEC_REFUSED + ' ' if at_spec and refused else DRAW_REFUSED + ' ' if at_draw and refused else ROUND_REFUSED + ' ' if (at_refs or at_sets) and [r for r in refused if r['key'] != 'references'] else '') + (
         leads[was] + REFS_HERE if at_refs and was in leads and not session.get('chat_round') else   # the round is in this answer: never a second `vw visuals page` for it
-        f"{left} thing(s) still wait for the operator on the page: write the new round to the page and give them the link again. The answers given are kept: nothing is made until every thing is answered." if at_refs and left else
+        f"{left} thing(s) still wait for the operator on the page: say so: the page shows them. The answers given are kept: nothing is made until every thing is answered." if at_refs and left else
         'Every thing is answered and kept. When what stands in the way is settled, run `vw visuals page --record` again: the step is recorded then.' if at_refs else
         ref_sets.SETS_LOOK if at_sets and state == 'looking' else
         ref_sets.rewrite_due(ended) if at_sets and state == 'rewrite' else
         said_then if at_sets and said_then and left == len(rest_open) else
         REST_LEFT.format(r=len([l for l in now['lines'] if l.get('tag') == CF.WORDS['tag_waiting']])) if at_sets and rest_open and left == 1 else
-        f"{left} line(s) still wait for the operator on the page: write the new round to the page and give them the link again." if at_sets and left else
+        f"{left} line(s) still wait for the operator on the page: say so: the page shows them." if at_sets and left else
         (ref_sets.SETS_MAKING if state == 'making' else SETS_WAIT) if at_sets and any(l['state'] == 'making' for l in now['lines']) else SETS_STAND if at_sets and any(l.get('kept') for l in now['lines']) else SETS_NONE if at_sets else
         ROUND_NEXT if (was_round or kept or any(k.startswith(('ref:', 'set:')) for k in recorded)) and rd.get('kept') and rd.get('pass') == 'complete' else
-        f"{left} line(s) still wait for the operator on the page: write the new round to the page and give them the link again." if (at_plan or at_spec or at_draw) and left else
+        f"{left} line(s) still wait for the operator on the page: say so: the page shows them." if (at_plan or at_spec or at_draw) and left else
         DRAW_BACK if at_draw else after(DRAW_DONE, DRAW_NEXT) if was_draw else
         SPEC_BACK if at_spec and any(l['state'] == 'with_assistant' for l in now['lines']) else after(SPEC_DONE, SPEC_NEXT) if at_spec else
         PLAN_BACK if at_plan and any(l['state'] == 'with_assistant' for l in now['lines']) else after(PLAN_DONE, PLAN_NEXT) if at_plan else
         'The treatment is recorded: write the plan to it.' if session.get('treatment') and not draft else
-        f"{left} line(s) still wait for the operator on the page: write the new round to the page and give them the link again." if left else
+        f"{left} line(s) still wait for the operator on the page: say so: the page shows them." if left else
         V.DIRECTION_ACCEPTED if alone_accepted else
         'Write the Direction alone, send it (`vw visuals treatment --file out/visual-treatment.json`, no `gaps` in it), then `vw visuals page`.' if not draft else
         'No line waits for the operator now: revise the lines that are back with you (their words are on each), send the draft again, then `vw visuals page`.')

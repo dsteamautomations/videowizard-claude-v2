@@ -1,4 +1,4 @@
-"""The change hint on the artifact page (SK, 2 Dec 2026), `plugin/pages/decisions.html` in a headless browser with the frozen takes round of
+"""The change hint on the artifact page (SK, 2 Dec 2026), `server/app/templates/approvals.html` in a headless browser with the frozen takes round of
 design/222: a change button that carries `reopens` first shows what it reopens with "Change it anyway" and "Keep it"; the words box opens only
 after "Change it anyway"; "Keep it" changes nothing; a button with no `reopens` opens its words box at once, as before.
 Skipped where Playwright or its browser is not installed."""

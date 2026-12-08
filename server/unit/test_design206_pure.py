@@ -159,12 +159,9 @@ def test_forty_gaps_fit_one_round_and_no_plan_yet_says_so():
     store, conn = start(plan)
     p = page(store, conn)
     assert len(p['lines'][0]['table']) == 8 and len(p['lines'][0]['table'][0][5]) == 220
-    shown = len(p['lines'])
-    assert 1 < shown < 40 and [l['key'] for l in p['lines']] == [f'G{n}' for n in range(1, shown + 1)], 'the first gaps, in the film\'s order'
-    assert len(json.dumps(p, ensure_ascii=False).encode('utf-8')) < 256 * 1024, 'one document of the page\'s database holds at most 256 KiB'
-    assert f'{40 - shown} more gap(s) appear here after you answer these' in p['note'] and f'{40 - shown} more after these' in p['summary']
-    r = record(store, conn, [ans(l, 'accept') for l in p['lines']])   # the rest come on the next round, the answered ones recorded
-    assert len(r['recorded']) == shown and r['open'] > 0 and r['page']['lines'][0]['state'] == 'recorded' and 'still wait' in r['then']
+    assert [l['key'] for l in p['lines']] == [f'G{n}' for n in range(1, 41)] and 'more' not in p['note'] and 'more after these' not in p['summary']   # the approvals page on the server (8 Dec 2026): no line is held back for a document's size. Before: the first gaps only, under 256 KiB, the rest after "done"
+    r = record(store, conn, [ans(l, 'accept') for l in p['lines'][:3]])
+    assert len(r['recorded']) == 3 and r['open'] == 37 and r['page']['lines'][0]['state'] == 'recorded' and 'still wait' in r['then']
     small = page(*start(H.plan_of(16)))
     assert len(small['lines']) == 16 and 'more' not in small['note'], 'a usual plan is one round'
     store = H.Store()
@@ -177,4 +174,4 @@ def test_the_treatment_page_is_untouched_by_the_plan_lines():
     import inspect
     src = inspect.getsource(P._page)   # design/210: `page` is `_page` with the pictures its lines name
     assert "_plan_page(" in src and "CF._treatment_items(ctx)" in src
-    assert copy.deepcopy(P.CAPABILITIES) == {'db': {'rules': [{'path': p, 'read': 'view', 'write': 'owner'} for p in ('rounds', 'pics', 'zoom')]}, 'assets': {}, 'user': {}}   # design/210: the pictures of a line, and the page's file store
+    assert not hasattr(P, 'CAPABILITIES')   # the approvals page on the server (8 Dec 2026): the page asks for no store of the Claude app. Before (design/210): rules for 'rounds', 'pics', 'zoom'

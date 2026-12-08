@@ -1,4 +1,4 @@
-"""design/223 (SK, 22 Nov 2026), the page checks: step 7 with the new take process, `plugin/pages/decisions.html` drawn in a headless browser from a
+"""design/223 (SK, 22 Nov 2026), the page checks: step 7 with the new take process, `server/app/templates/approvals.html` drawn in a headless browser from a
 local copy (the harness of design/222: the frozen round, the stand-in database, a webm the browser records itself; no product server). The round's
 lines are given the new shape here: a take has no check; its answers are Accept and Say what is wrong; a version is shown beside the video it
 was made from, with "Play both together"; a new video that could not be made is said, with "Send it again". Every label comes from the round.

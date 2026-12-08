@@ -153,7 +153,7 @@ def test_after_the_last_reference_drawing_the_round_in_the_answer_is_written_and
     put(store, s)
     r = record(store, conn, [ans(page(store, conn)['lines'][0], 'yes')])
     assert r['page']['step'] == A and r['page']['open'] is True and len(r['page']['lines']) == 3   # the References round is in this answer
-    assert r['then'] == DRAWN + P.REFS_HERE and 'run `vw visuals page`' not in r['then'] and 'write' in P.REFS_HERE and 'link' in P.REFS_HERE
+    assert r['then'] == DRAWN + P.REFS_HERE and 'run `vw visuals page`' not in r['then'] and 'link' in P.REFS_HERE
     assert 'run `vw visuals page`' in P.REFS_GO   # said only when the round was not handed over
 
 

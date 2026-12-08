@@ -616,3 +616,28 @@ Found by the review of the written file (first commit `a1ff9b2`), and corrected 
 14. **SK's look at the sample found what the comparison had passed as "Same"**: "No, make another" takes no words today. Section 16 was added, and with it change C8 ("Send these words" in a box contradicted the one Send button).
 
 Not settled here, settled by the Part 2 tests: the exact content of the `/news` mark; whether a held own picture is kept in the drafts row or beside it; how a second person is told "being sent by …" while the film's lock is held; the largest upload the live front door allows.
+
+## 17. Part 2 as built: where it differs from the text above (8 Dec)
+
+Built on the branch `approvals-page`; nothing is deployed, pushed or merged. The rows of the older ways are design/35 rows 546 to 558 (543 to 545 were taken meanwhile, so not "from 545").
+
+| Where | The text above says | As built |
+|---|---|---|
+| 4.3, references step 1 | The Send button is off with the reason under it while not every thing is answered | Send stays on. The server keeps the answers ("kept, not recorded yet") exactly as it did after "done" on the artifact page, and the Sent card says how many still wait. The page holds no rule of its own |
+| 4.2, two people | The second person is told "Being sent by NAME" while a Send runs | Not built. While one Send runs the other page keeps its screen (the server answers "busy") and shows the result when it is there |
+| 4.5, 4.6 `ROUND_BYTES` | No line is held back for size any more | True on the page. The holding code is kept with `ROUND_BYTES` at 20,000,000 as a far ceiling (the smallest change); no real round reaches it |
+| 9.2 `line`, `key`, `item` | The draft is kept by `key` and `item` | The draft is kept by `key` alone: one row per film and line. `item` is stored with it and compared at Send: a line that changed since is "not recorded, the line changed" |
+| 16 R3, test S29 | The request for the new try carries the reference pictures | Not built. The pictures are kept with the rejection, named on the earlier try, and handed to the assistant with their files and the sentence to look at each before anything is made again. Attaching them to the picture request needs a rule from SK: which approved picture gives way when the picture model's limit is reached |
+| 11, B-C | One check per row of the comparison table | The rows are covered across the 19 adapted browser files and `test_approvals_browser_pure.py`; there is no single test per row |
+| 13, Safari | WebKit in Playwright stands in | Not run: WebKit is not installed on the builder PC (a download; it needs SK's word). Chromium only |
+
+Found by the browser tests of Part 2 and corrected in the page file: the box for the words of permission of a reference picture was not drawn (a list given where nodes were expected); an empty round's note was hidden with the old bar's message.
+
+### Not covered in Part 2, added to section 13
+
+| Left out | Why |
+|---|---|
+| A hand-over whose answer is lost on the way (the tool's call times out, or a reference picture cannot be fetched after the server marked the result as handed) | The answers are recorded and `then` is right again at the next `vw visuals page`; the sentence `tell` and the paths of the reference pictures of that one hand-over are not printed again. Add a repeat of the last hand-over when it is seen once |
+| The page against the real routes in one browser run | The browser tests drive the real page file against a stand-in at `fetch`; the routes are tested by the server tests. The two meet only on the live server |
+| A click on the page is not a line of the run's log | Send is (as "done" was). Add when a click must be traced |
+| `plugin/` tests of the retired options | 74 tests of the artifact way and 5 test files were removed with it; their names are in the builder's archive (`plugin-tests-retired.txt`) |

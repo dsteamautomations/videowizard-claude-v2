@@ -1,4 +1,4 @@
-"""VW-25 issues 7, 8 and 9 (SK, 25 Nov 2026), the page check: `plugin/pages/decisions.html` in a headless browser from a local copy, fed the
+"""VW-25 issues 7, 8 and 9 (SK, 25 Nov 2026), the page check: `server/app/templates/approvals.html` in a headless browser from a local copy, fed the
 page document the server builds (no product server). A gap line of the treatment shows the words under the gap and its time in the film, open
 and accepted; the Direction shows none. A drawing's line shows, above its parts, where it sits in the film, the words under it and what it
 shows, under the drawing's name with its code. Narration is shown as text, never as markup. Skipped where Playwright or its browser is not

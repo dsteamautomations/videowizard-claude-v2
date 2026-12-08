@@ -33,14 +33,14 @@ W = {
     'take_label': 'Version {n}',
     'select': 'Accept', 'again': 'Say what is wrong', 'resend': 'Send it again', 'select_old': 'Use version {n} after all',
     'say_select': 'Version {n} accepted. It goes in the film at {at}.',
-    'say_copy': 'First video accepted. Its final version is made when you say done: ' + SHARPER + '. You see it before it goes in the film.',
-    'say_again': 'Version {n} is corrected when you say done. Your words: "{words}"',
-    'say_resend': 'The same request is sent once more when you say done.',
+    'say_copy': 'First video accepted. Its final version is made when you send: ' + SHARPER + '. You see it before it goes in the film.',
+    'say_again': 'Version {n} is corrected when you send. Your words: "{words}"',
+    'say_resend': 'The same request is sent once more when you send.',
     'end_select': 'Version {n} accepted, in the film at {at}.', 'end_copy': 'First video accepted; its final version is made: ' + SHARPER + '.', 'end_again': 'Version {n} corrected: "{words}"',
     'end_resend': 'The same request sent once more.',
     'hint_again': ('What is wrong with it? Say what you see, where, and what should be there instead. A correction can change things in the picture and what happens; '
                    'it cannot change the camera (no zoom, no pan, no steadier camera).'), 'go_again': 'Save these words', 'need_words': 'Write what is wrong first. The correction is made from these words.',
-    'paid': 'A new video is paid. Its price is said in the chat when you say done; nothing is ordered before that.',
+    'paid': 'A new video is paid. Its price is said in the chat when you send; nothing is ordered before that.',
     'log_short': ', shorter than its place in the film',
     'said': 'You said: {words}',
     'short': 'The video is {s} s; its place in the film is {slot} s.',
@@ -58,7 +58,7 @@ W = {
     # the step's sentences
     'say_need': '{n} videos need your answer:', 'say_need_one': '1 video needs your answer:', 'say_done': 'Then say done here.', 'say_nothing': 'Nothing waits for you on the page now.',
     'say_failed': '{n} could not be made: they are listed apart.', 'say_failed_one': '1 could not be made: it is listed apart.',
-    'summary': '{n} to answer.', 'note': 'Answer each video, then say done in the chat.', 'nothing': 'Nothing waits for you now.',
+    'summary': '{n} to answer.', 'note': 'Answer each video, then press Send my answers.', 'nothing': 'Nothing waits for you now.',
     'failed': 'It could not be made. Claude tells you in the chat what happens to it.',
     'page_later': 'The page opens when every video is made.',
     'count': '{n} of {m} AI video shots are on this page.',   # fix set (f), SK 20 Nov 2026
@@ -67,7 +67,7 @@ W = {
     'page_only_one': ('1 video is ready and waits for the operator. It is answered on the page: run `vw visuals page`, give the operator the link, and ask them to answer it there and then '
                       'say done. Only on a machine that cannot show the page: `vw visuals next --one` asks it here.'),
     'page_now': 'Every video is made: the operator answers them on the page, in one visit: run `vw visuals page` instead; ask here only where the page cannot be shown. ',
-    'help': ['Each shot on the left has one video to answer. Play it. Accept it, or say what is wrong with it in plain words. Answer in any order, then say done in the chat.',
+    'help': ['Each shot on the left has one video to answer. Play it. Accept it, or say what is wrong with it in plain words. Answer in any order, then press Send my answers.',
              'Nobody has checked these videos: they are shown as they were made. You are the judge.',
              # SK, 27 Nov 2026 (VW-25: two of twelve videos ended at "no route" on a camera complaint): what a correction can change, said before the operator writes
              'A correction can change a thing in the picture (an object, a surface, a colour, a size, something to add or remove) and what happens (the action, the movement, '
@@ -79,7 +79,7 @@ W = {
              'A corrected video is shown beside the one it was made from: "Play both together" plays the two at once. Accept it, or say what is still wrong. There is no limit on rounds.',
              'Under the shot\'s name are the words spoken during it; the word being spoken is marked as the video plays. No sound is played.',
              '"See it in the film" shows where the shot before ends and where the shot after begins, only to compare. "Details" has everything else about the video.',
-             'A new video is paid; its price is said in the chat when you say done. This page opens when every video of the film is made.'],
+             'A new video is paid; its price is said in the chat when you send. This page opens when every video of the film is made.'],
     # the older ways, refused by name (design/223)
     'look_retired': ("Claude's check of an AI video take is retired (design/223): no look is recorded for a take. Nobody checks a take; the operator answers it on the page. "
                      'The takes are not in `vw visuals pictures --looks` any more.'),
@@ -111,9 +111,9 @@ PAGE = {   # layout.words.takes: the page's chrome (the page holds no words of i
     'undo': 'Undo', 'cancel': 'Cancel', 'close': 'Close', 'change_in_chat': 'To change this answer, say so in the chat.',
     'loading': 'Loading…', 'missing': 'Not available', 'video_bad': 'The video could not be played here. Tell the assistant in the chat.',
     'left_one': '1 answer still needed', 'left_many': '{n} answers still needed', 'left_note': 'Choose one from the list on the left.',
-    'end_head': 'All answered', 'end_note': 'Go back to the chat and say done. This is what will happen then:', 'end_foot': 'Nothing is recorded or made before you say done.',
-    'end_again': 'New videos made when you say done: {n}. Claude says their price in the chat then.',
-    'foot': '{n} of {m} answered.', 'foot_wait': 'When all are answered, say done in the chat. Nothing is recorded before that.', 'foot_done': 'Go back to the chat and say done.',
+    'end_head': 'All answered', 'end_note': 'Press Send my answers. This is what will happen then:', 'end_foot': 'Nothing is recorded or made before you send.',
+    'end_again': 'New videos made when you send: {n}. Claude says their price in the chat then.',
+    'foot': '{n} of {m} answered.', 'foot_wait': 'When all are answered, press Send my answers. Nothing is recorded before that.', 'foot_done': 'Press Send my answers.',
     'help': 'How this works', 'keys': 'Keys: the left and right arrows move between the shots. Escape closes what is open.'}
 
 STATE = {'none': 'not started', 'chat': 'waiting for you in the chat', 'making': 'being made', 'checking': 'being checked by Claude', 'redo': 'being redone', 'fix': 'being corrected',

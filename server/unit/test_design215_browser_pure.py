@@ -1,4 +1,4 @@
-"""design/215, the page checks: `plugin/pages/decisions.html` renders the words the server sends and holds none of the older ones; the tick
+"""design/215, the page checks: `server/app/templates/approvals.html` renders the words the server sends and holds none of the older ones; the tick
 "This applies to every picture of this thing" (off unless ticked) sends the server's own choice; a hint beside a button and the operator's
 corrections of a thing are shown at step 1. Drawn in a headless browser from the round of `d213_sets_round.json` and step 1 of design/212's
 page checks (no product server, no network). Skipped where Playwright or its browser is not installed."""

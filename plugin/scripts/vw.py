@@ -6,7 +6,6 @@ take over, tell builder) · 3 the server needs a user decision · 1 unexpected e
 Stage scripts (later slices) call `output`; this file holds only the generic run plumbing.
 """
 import argparse
-import base64
 import hashlib
 import json
 import re
@@ -18,29 +17,15 @@ import sys
 import time
 import urllib.parse
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
 
-REPUBLISH = ('The page at this link was published by an older tool and cannot draw these lines: publish it again to the same link first (Artifact tool: `file_path` the '
-             '`page_file`, `url` the link, `capabilities` again, exactly as given), then `vw visuals page --url "<the link>"`. If the publish fails, or its answer names '
-             'another link, stop: tell the operator that the page is not available and ask this step in the chat (`vw visuals next`); never a new page. ')
-# Fix set (SK, 20 Nov 2026): the page is never empty, and its link is given only when it is filled.
-REPUBLISH_NOW = ('The page of this run was published by an older tool: publish it again now, to the same link, while things are still being made, so the operator never waits '
-                 'for it (Artifact tool: `republish_now` holds `file_path` as `page_file`, the `url`{caps}), then `vw visuals page --url "<the link>"`. '
-                 'If the publish fails, or its answer names another link, stop and say so in the chat: never a new page. ')
-PAGE_OTHER_LINK = ('This run\'s page is at {url}, and the publish went to another link: a new page is empty, and the link the operator holds would no longer be the page that '
-                   'is filled. Nothing was changed. Publish again with `url` {url}; if that fails, stop: tell the operator that the page is not available and ask this step in '
-                   'the chat (`vw visuals next`). Only when the operator asks for a new page: `vw visuals page --url "<the new link>" --new-page`.')
-PAGE_UNCONFIRMED = ('The round of "{step}" ({lines} line(s)) was handed out and never confirmed on the page{large}: its pictures or the round itself did not arrive, or the '
-                    'call was stopped. Tell the operator so. {way}')
-AFTER_ROUND = ('Then read the round back from the page: ArtifactData, action "get", `url` the page\'s link, collection "rounds", doc_id `round`, out_dir `answers_dir`; '
-               'then run `vw visuals page --shown`: it checks that the round is on the page and prints the link for the operator. Until then give no link: say one progress line.')
-SHOWN_MISSING = ('The round {round} was not read back from the page (no file {file}): write it (step 3 of `how`), read it back (`after_round`), then run `vw visuals page --shown` '
-                 'again. If the page cannot be written, tell the operator that the page is not available and ask this step in the chat (`vw visuals next`). The link was not given.')
-PIC_BATCH, PIC_BATCH_BYTES, ZOOM_UPLOAD = 40, 900_000, 25  # design/210: under the page's limits (50 writes and 1 MiB a batch; 25 files an upload)
-PAGE_PATHS, PAGE_WAIT = ('/visuals/page', '/visuals/page/record'), 300   # design/210 review: the page calls may make both sizes of many pictures, so they wait this long (seconds)
+PAGE_PATHS, PAGE_WAIT = ('/visuals/page', '/visuals/page/sent'), 300   # design/210 review: the page calls may make both sizes of many pictures, so they wait this long (seconds)
+PAGE_GONE = ('url', 'uploaded', 'fetch', 'shown', 'new_page', 'pictures_again')   # SK, 8 Dec 2026: the options of the page the assistant published, uploaded to and read back
+PAGE_RETIRED = ('The approvals page is on the server now: `vw visuals page` gives its link and `vw visuals page --record` hands over what the operator sent. '
+                'Nothing is published, uploaded or fetched for it any more, so {flags} retired; nothing was sent.')
 PAGE_SLOW = 'The page is still preparing its pictures on the server. Run `vw visuals page` again in a minute: nothing is lost.'
 
 
@@ -1248,6 +1233,10 @@ def cap_line(out):
     return f"The cost limit of this film's visuals is ₹{out['cap_inr']:,.0f}{how}: tell the operator. "
 
 
+def approvals_page_url(code):
+    return f"{server_url()}/runs/{code}/approvals"   # SK, 8 Dec 2026: the approvals page of the visuals step, one address a film
+
+
 def visuals_page_url(code):
     return f"{server_url()}/runs/{code}/visuals"   # design/65: the treatment, the pictures, the sequences and the takes, approved by click
 
@@ -1260,7 +1249,7 @@ def cmd_next(a):
         nxt['voice_page_url'] = signed_link(voice_page_url(m['code']))
     if nxt.get('stage') in ('options', 'master'):   # design/62: the operator approves the options and answers the slides on the page
         nxt['review_page_url'] = signed_link(review_page_url(m['code']))
-    if nxt.get('stage') == 'visuals':   # design/188 (SK, 12 Nov 2026): the later decisions in the chat, one thing at a time; design/204 to 210: the earlier ones on the Claude artifact page
+    if nxt.get('stage') == 'visuals':   # design/188 (SK, 12 Nov 2026): the later decisions in the chat, one thing at a time; design/204 to 210: the earlier ones on the page (8 Dec 2026: the server's approvals page)
         nxt['visuals_in_chat'] = ('The treatment, the plan, the sizes, materials and graphic specs, the reference drawings, the two steps of the references and the pictures and drawn graphics are answered '
                                   'on the page (`vw visuals page`); the AI video and the recording are asked in the chat, one at a time (`vw visuals next`).')   # design/217: step 6 on the page
     emit(nxt, 0, next_line(nxt) + (f" Voices page: {nxt['voice_page_url']}" if nxt.get('voice_page_url') else '')
@@ -1895,152 +1884,6 @@ def _fetch_to(url, part, size):
         list(pool.map(one, ranges))
 
 
-def _batches(collection, files, suffix=''):
-    """design/210: files as ready-made `writes` lists for ArtifactData's batch, each a document named by its file's stem (and `suffix`, for
-    pictures offered again: a document that exists is never written a second time): at most PIC_BATCH writes and PIC_BATCH_BYTES of files in one."""
-    out, size = [[]], 0
-    for f in files:
-        n = f.stat().st_size
-        if out[-1] and (len(out[-1]) >= PIC_BATCH or size + n > PIC_BATCH_BYTES):
-            out.append([])
-            size = 0
-        out[-1].append({'op': 'set', 'collection': collection, 'doc_id': f.stem + suffix, 'file_path': str(f)})
-        size += n
-    return [b for b in out if b]
-
-
-def _pictures_sent(folder):
-    """design/210: what this run folder knows it handed over for the page: the small pictures offered (`thumbs`) and each large one's id in
-    the page's file store (`zoom`), since the pictures were last offered again; `again` counts those times (`--pictures-again`)."""
-    d = load_json(folder / 'pictures.json', {})
-    d = d if isinstance(d, dict) else {}
-    return {'again': int(d.get('again') or 0), 'thumbs': [str(c) for c in d.get('thumbs') or []], 'zoom': {str(k): str(v) for k, v in (d.get('zoom') or {}).items()}}
-
-
-def _doc_suffix(sent):
-    """design/210 review: the page's database refuses a second write to a document that exists, so pictures offered again go to new
-    documents: `<code>-<n>` the n-th time. The first send is the code alone."""
-    return f"-{sent['again']}" if sent['again'] else ''
-
-
-def _pic_codes(pictures):
-    """The codes of a round's pictures, each once; a code names a file here, so one that is not a code is left out."""
-    codes = []
-    for p in pictures or []:
-        code = str(p.get('code') or '')
-        if re.fullmatch(r'p[0-9a-f]{12}', code) and code not in codes:
-            codes.append(code)
-    return codes
-
-
-def _zoom_uploads(folder, sent):
-    """The large pictures in the run folder that have no id in the page's file store yet, as lists for one upload each."""
-    paths = [str(f) for f in sorted(list((folder / 'zoom').glob('*.jpg')) + list((folder / 'zoom').glob('*.mp4'))) if f.stem not in sent['zoom']]   # design/217: a drawing's video page copy goes with the large pictures
-    return [paths[i:i + ZOOM_UPLOAD] for i in range(0, len(paths), ZOOM_UPLOAD)]
-
-
-def _artifact_id(url):
-    """The artifact a link names: its last path segment, whatever the spelling (claude.ai/artifact/X, claude.ai/code/artifact/X, a trailing slash, a query)."""
-    return re.split(r'[?#]', str(url).strip())[0].rstrip('/').rsplit('/', 1)[-1]
-
-
-def _page_text(folder, name):
-    f = folder / name
-    return f.read_text(encoding='utf-8').strip() if f.is_file() else ''
-
-
-def republish_now(ws):
-    """Fix set (c): ({'republish_now': what to publish again}, the sentence) when this run's page was published by another version of the tool,
-    said at `vw visuals next`, at the status and at the line of counts, long before the page is wanted; ({}, '') otherwise."""
-    folder = ws / 'work' / 'page'
-    link = _page_text(folder, 'url.txt')
-    if not link or _page_text(folder, 'page-version.txt') == plugin_version():
-        return {}, ''
-    caps = load_json(folder / 'capabilities.json', None)   # kept from the last page answer; a folder from before has none: the page keeps its own
-    info = {'page_file': str(Path(__file__).resolve().parents[1] / 'pages' / 'decisions.html'), 'url': link, **({'capabilities': caps} if isinstance(caps, dict) else {})}
-    return {'republish_now': info}, REPUBLISH_NOW.format(caps=' and the `capabilities`, exactly as given' if 'capabilities' in info else '; leave `capabilities` out, the page keeps its own')
-
-
-def page_unconfirmed(ws, way):
-    """Fix set (e): ({'page_unconfirmed': …}, the sentence) when a round with lines to answer was handed out and `vw visuals page --shown` never
-    confirmed it on the page (an upload failed, the call was stopped); `way` is what to do now."""
-    folder = ws / 'work' / 'page'
-    h = load_json(folder / 'handed.json', {})
-    if not isinstance(h, dict) or not h.get('round') or h['round'] == _page_text(folder, 'shown.txt'):
-        return {}, ''
-    large = sum(len(u) for u in _zoom_uploads(folder, _pictures_sent(folder)))
-    info = {'round': h['round'], 'step': str(h.get('step') or ''), 'lines': int(h.get('waiting') or 0), 'large_not_uploaded': large}
-    return {'page_unconfirmed': info}, PAGE_UNCONFIRMED.format(step=info['step'], lines=info['lines'], large=f'; {large} large files were not uploaded' if large else '', way=way) + ' '
-
-
-def page_pictures(m, folder, pictures, videos=None):
-    """design/210: the pictures of a round, for the page. Each picture not yet in the run folder is fetched in its two sizes: the small one
-    becomes a database document `pics/<code>.json` ({"code", "data"}, the JPEG as a data link), the large one a file `zoom/<code>.jpg`. Returns
-    what the assistant sends, and only what was not handed over before: `picture_batches` for ArtifactData, `zoom_uploads` for the Artifact
-    tool's asset upload, and `uploaded_file`, where the upload's answer is saved. Nothing when the round has no picture."""
-    codes = _pic_codes(pictures)
-    for p in pictures or []:
-        code = str(p.get('code') or '')
-        doc = folder / 'pics' / f'{code}.json'
-        if code not in codes:
-            continue
-        if not doc.is_file():
-            small = Path(_download(m, p['thumb'], f'work/page/pics/{code}.jpg'))
-            doc.write_text(json.dumps({'code': code, 'data': 'data:image/jpeg;base64,' + base64.b64encode(small.read_bytes()).decode('ascii')}), encoding='utf-8')
-            small.unlink()
-        if not (folder / 'zoom' / f'{code}.jpg').is_file():
-            _download(m, p['zoom'], f'work/page/zoom/{code}.jpg')
-    for v in videos or []:   # design/217 (D6): a drawing's video, its page copy, uploaded like a large picture under its code
-        code = str(v.get('code') or '')
-        if re.fullmatch(r'v[0-9a-f]{12}', code) and v.get('key') and not (folder / 'zoom' / f'{code}.mp4').is_file():
-            _download(m, v['key'], f'work/page/zoom/{code}.mp4')
-    if not codes:
-        return {}
-    sent = _pictures_sent(folder)
-    new = [c for c in codes if c not in sent['thumbs']]
-    sent['thumbs'] += new
-    (folder / 'pictures.json').write_text(json.dumps(sent, indent=1) + '\n', encoding='utf-8')
-    uploads = _zoom_uploads(folder, sent)
-    return {**({'picture_batches': _batches('pics', [folder / 'pics' / f'{c}.json' for c in new], _doc_suffix(sent))} if new else {}),
-            **({'zoom_uploads': uploads, 'uploaded_file': str(folder / 'uploaded.txt')} if uploads else {})}
-
-
-def page_uploaded(folder, text):
-    """design/210: the answer of an upload of large pictures, read line by line. A line is matched to its picture by the FILE NAME (the code),
-    never by its place; its id must be 32 hex characters. A name that is not one of this run's pictures, a code with two different ids and a
-    line that cannot be read are refused by name and nothing is written for them. Each match becomes `zoomdocs/<code>.json`
-    ({"code", "url"}) and is kept in the record; the batch that writes them to the page is returned."""
-    known = {f.stem for f in list((folder / 'zoom').glob('*.jpg')) + list((folder / 'zoom').glob('*.mp4'))}   # design/217: a video page copy too
-    got, refused = {}, []
-    for raw in text.splitlines():
-        line = raw.strip()
-        if not line.startswith('-'):
-            continue
-        path, blob = re.search(r'"([^"]+)"', line), re.search(r'/_blob/([^"\s)]+)', line)
-        name = re.split(r'[\\/]+', path.group(1))[-1] if path else line[:80]
-        code = name[:-4] if name.lower().endswith(('.jpg', '.mp4')) else name
-        why = ('this line of the answer could not be read' if not path else 'the line gives no link for it: it was not uploaded' if not blob else
-               'it is not a picture of this run' if code not in known else 'its id is not 32 hex characters' if not re.fullmatch(r'[0-9a-f]{32}', blob.group(1)) else
-               'it appears twice, with two different ids' if got.get(code, blob.group(1)) != blob.group(1) else '')
-        if why:
-            refused.append({'name': name, 'why': why})
-            if why.startswith('it appears twice'):
-                got[code] = ''   # neither id is trusted
-        else:
-            got[code] = blob.group(1)
-    matched = {c: i for c, i in sorted(got.items()) if i}
-    sent = _pictures_sent(folder)
-    docs = []
-    for code, ident in matched.items():
-        (folder / 'zoomdocs').mkdir(exist_ok=True)
-        docs.append(folder / 'zoomdocs' / f'{code}.json')
-        docs[-1].write_text(json.dumps({'code': code, 'url': '/_blob/' + ident}), encoding='utf-8')
-        sent['zoom'][code] = ident
-    if matched:
-        (folder / 'pictures.json').write_text(json.dumps(sent, indent=1) + '\n', encoding='utf-8')
-    return {'matched': list(matched), 'refused': refused, 'not_uploaded': sorted(known - set(sent['zoom'])), **({'picture_batches': _batches('zoom', docs, _doc_suffix(sent))} if docs else {})}
-
-
 OWN_TYPES = ('.png', '.jpg', '.jpeg', '.webp')   # what the server's own-picture path reads
 NOT_READ_TYPES = ('.svg', '.pdf', '.ai', '.eps', '.psd', '.tif', '.tiff', '.heic', '.bmp', '.gif')
 
@@ -2058,76 +1901,6 @@ def in_pictures_line(ws):
     read, not_read = in_pictures(ws)
     return ((f"The operator gave {len(read)} picture{'' if len(read) == 1 else 's'} in in/ ({', '.join(read)}): look at each before the treatment. " if read else '')
             + (f"Not read by the server ({', '.join(not_read)}): pictures are PNG, JPEG or WebP, up to 15 MB; ask the operator for a PNG of each. " if not_read else ''))
-
-
-def page_own(folder, base, answers):
-    """design/210 part 2: the operator's own pictures among the page's answers (choice `own`, with `own`: the picture's id in the page's file
-    store). The assistant fetches each picture into work/page/own/ (the Artifact tool's read names the file by its id); a picture that is
-    there is handed to the server through the same calls as `vw visuals likeness` (a person, with the operator's words of permission) and
-    `vw visuals own`, and its answer then carries `own_ref`, the picture's id on the server. A picture not fetched yet makes its answer wait
-    in pending.json for the next `--record`, once; whatever cannot be handed over (no id, never fetched, a wrong type, too large, a refusal
-    of the server) travels as `own_error`, so the server says it on that line. Returns (the answers to send, the ids still to fetch).
-    VW-25 issue 10 (25 Nov 2026): `own` is a list of up to three pictures of one thing; each is fetched and handed over, and the answer
-    carries `own_refs`, their ids on the server in the order given. One that cannot be handed over is named in `own_error`; the others
-    are handed over all the same, so they stay with the server. The older page's one picture (`own`: one object) is a list of one;
-    the older answer field `own_ref` is retired here (the server still reads it from an older tool)."""
-    own_dir = folder / 'own'
-    waited = load_json(own_dir / 'pending.json', [])
-    new = {a['key'] for a in answers}
-    todo = [(a, False) for a in answers] + [(a, True) for a in (waited if isinstance(waited, list) else []) if isinstance(a, dict) and a.get('key') not in new]   # an answer given again replaces the one that waited
-    out, fetch, wait = [], [], []
-    for a, again in todo:
-        a = dict(a)
-        own, words = a.pop('own', None), ' '.join(str(a.pop('permission', '') or '').split())
-        if a.get('choice') != 'own':
-            out.append(a)
-            continue
-        pics = [p for p in (own if isinstance(own, list) else [own]) if isinstance(p, dict) and re.fullmatch(r'[0-9a-f]{32}', str(p.get('id') or ''))]   # an id names a file here
-        found = {p['id']: sorted(own_dir.glob(p['id'] + '.*')) for p in pics}
-        if not again and not all(found.values()):   # the whole answer waits once for the pictures not fetched yet
-            wait.append({**a, 'own': own, 'permission': words})
-            fetch += [i for i, files in found.items() if not files and i not in fetch]
-            continue
-        eid, refs, errors, asked, mine = str(a.get('key') or '').split(':', 1)[-1], [], [], not words, {}
-        for p in pics:
-            files, name, error = found[p['id']], str(p.get('name') or '')[:80], ''
-            if not files:
-                error = 'the picture could not be fetched from the page'
-            elif files[0].suffix.lower() not in OWN_TYPES:
-                error = 'the file is not a PNG, JPEG or WebP picture'
-            elif files[0].stat().st_size > OWN_PICTURE_MAX:
-                error = 'the picture is larger than 15 MB: choose a smaller file'
-            else:   # ponytail: handed over before the line is recorded; a crash between the two leaves the pictures approved for the thing, as `vw visuals own` would; given again they are taken once
-                calls = ([] if asked else [('/likeness', {'element_id': eid, 'quote': words, 'stand_in': False})]) + [
-                    ('/own', {'element_id': eid, 'content_base64': base64.b64encode(files[0].read_bytes()).decode('ascii'), 'url': '', 'name': name})]
-                for path, body in calls:
-                    payload, code = request('POST', base + path, json={'request_id': str(uuid.uuid4()), **body})
-                    if code == 401:
-                        finish(payload, code)
-                    if code:
-                        error = str((payload or {}).get('message') or 'the server did not take the picture')[:500]
-                        break
-                    asked = True   # a person's permission is recorded once, before the first picture
-                    if path == '/own':
-                        refs.append(str(payload.get('id') or ''))
-                        mine[p['id']] = refs[-1]
-            if error:
-                errors.append(f'{name}: {error}' if len(pics) > 1 and name else error)   # one of several is named
-        if not pics:
-            errors.append('the page gave no picture with this answer')
-        if refs:
-            a['own_refs'] = refs
-        if isinstance(a.get('marks'), dict):   # Minor corrections on the operator's own picture: the page names a mark by the picture's id in its file store; the server by its own
-            a['marks'] = {mine[k]: v for k, v in a['marks'].items() if k in mine}
-        if errors:
-            a['own_error'] = '; '.join(errors)[:600]   # the server's limit of the field
-        out.append(a)
-    if wait:
-        own_dir.mkdir(parents=True, exist_ok=True)
-        (own_dir / 'pending.json').write_text(json.dumps(wait, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
-    else:
-        (own_dir / 'pending.json').unlink(missing_ok=True)
-    return out, fetch
 
 
 def _dropped(key, exc):
@@ -2204,7 +1977,6 @@ def retired(what):
     emit({'action': 'refused', 'message': RETIRED[what]}, 2)
 
 
-PREPARE_MIN = 10   # design/216 (B2): from this many pictures to fetch (about 40 seconds), the operator is told first
 OWN_PICTURE_MAX = 15 * 1024 * 1024   # design/177: the server's limit for the operator's own picture, said before the file is sent
 ROUND_ONE = ('answer', 'make', 'aside', 'back')   # design/177: the page's step-2 actions on one element
 
@@ -2255,7 +2027,7 @@ VISUALS_FLAGS = {
     'boards': {'make'},   # SK, 23 Nov 2026: the look boards of a film with no camera footage
     'digest': set(), 'trial': {'file', 'element', 'clip', 'at'}, 'look': {'file'},   # design/211 part A: the digest of the footage, trial frames, the looks
     'prepare': set(), 'budget': set(), 'cap': {'inr', 'quote'}, 'elements': set(), 'feedback': set(), 'check': {'file'}, 'propose': {'file', 'answers'}, 'plan': set(), 'treatment': {'file', 'quote', 'accept', 'send_back', 'notes'}, 'plan-join': {'base', 'gaps', 'rebuild'},
-    'select': {'gap', 'choice', 'job', 'notes', 'timing', 'quote', 'in_s'}, 'accept': {'gaps', 'quote'}, 'next': {'one'}, 'decide': {'item', 'choice', 'quote', 'notes', 'one'}, 'card': {'file', 'one'}, 'page': {'url', 'record', 'uploaded', 'pictures_again'}, 'revise': {'gap', 'notes', 'quote'}, 'record': {'gap', 'gaps', 'quote'},
+    'select': {'gap', 'choice', 'job', 'notes', 'timing', 'quote', 'in_s'}, 'accept': {'gaps', 'quote'}, 'next': {'one'}, 'decide': {'item', 'choice', 'quote', 'notes', 'one'}, 'card': {'file', 'one'}, 'page': {'record'}, 'revise': {'gap', 'notes', 'quote'}, 'record': {'gap', 'gaps', 'quote'},
     'round': {'file', 'verdicts', 'picks', 'sets', 'quote', 'undo', 'answer', 'verdict', 'golden', 'words', 'make', 'aside', 'back', 'rest', 'rewrite', 'looks', 'things'},   # design/177: the page's step-2 actions; design/211 part B: the second go, the rewrite, the looks at the sets
     'search': {'element', 'keywords', 'quote', 'source'}, 'ask': {'item', 'question', 'choices', 'cost', 'keeps'}, 'answer': {'item', 'answer'}, 'approve-against': {'shot', 'quote'}, 'not-this': {'element'}, 'pick': {'search', 'n', 'note', 'quote'}, 'nothing-fits': {'search', 'reason'},
     'frame': _PLACE, 'supply': _PLACE, 'web': _PLACE, 'own': {'element', 'file', 'url', 'name', 'words'},   # design/177; VW-25 issue 11: --words
@@ -2273,6 +2045,9 @@ _VISUALS_ALL = set().union(*VISUALS_FLAGS.values()) | {'inr'}
 
 def visuals_flags_refused(a):
     """The flags given to this subcommand that it does not read (empty when all are read)."""
+    gone = ['--' + k.replace('_', '-') for k in PAGE_GONE if a.what == 'page' and getattr(a, k, None)]
+    if gone:
+        return PAGE_RETIRED.format(flags=', '.join(gone) + (' is' if len(gone) == 1 else ' are'))
     given = [k for k in sorted(_VISUALS_ALL) if getattr(a, k, None) not in (None, 0, '', [], False)]
     if a.what == 'select' and 'decision' in given:
         return 'select places a take in the film; it takes no --decision. To reject a take, run `vw visuals review --job J --decision rejected --notes "…"`.'
@@ -2640,12 +2415,7 @@ def cmd_visuals(a):
     if a.what == 'next':   # design/188 (SK, 12 Nov 2026): the one decision the operator takes now, handed out by the server; or what is being made
         out = write(base + '/chat/next', {'one': bool(a.one), 'many': True})   # release 2, B4: this tool can show a group
         said = chat_line(out) + (' ' + out['then'] if out.get('then') and not (out.get('item') or out.get('group')) else '')   # design/211: a v2 round that waits for the assistant (the looks, a rewrite): the server's sentence
-        chat = ws / 'work' / 'page' / 'in-chat.txt'   # the critic's point 4: once the step went to the chat, neither sentence is repeated on every later `next`
-        early, lost = ({}, '') if chat.is_file() else republish_now(ws), page_unconfirmed(ws, 'Ask this step in the chat: what follows is its next decision.')   # fix set (c), (e)
-        if lost[0]:   # said once: the round is dealt with, the step is asked here
-            (ws / 'work' / 'page' / 'shown.txt').write_text(lost[0]['page_unconfirmed']['round'] + '\n', encoding='utf-8')
-            chat.write_text(lost[0]['page_unconfirmed']['round'] + '\n', encoding='utf-8')
-        emit({**out, **early[0], **lost[0]}, 0, lost[1] + early[1] + said)
+        emit(out, 0, said)
     if a.what == 'card':   # design/190: every answer of one card in one call. The answers file is the copy kept here until the server has them; then it is marked sent
         given = Path(a.file or '')
         path = given if given.is_absolute() else ws / given
@@ -2667,170 +2437,34 @@ def cmd_visuals(a):
         except OSError:
             pass
         emit(out, 0, (out.get('then') or 'Recorded.') + ' ' + chat_line(out))
-    if a.what == 'page':   # design/204: the treatment answered on a Claude artifact page; design/206: the plan too; the server stays the record, the page is the form
-        folder = ws / 'work' / 'page'
-        folder.mkdir(parents=True, exist_ok=True)
-        url_file, current, made_by = folder / 'url.txt', folder / 'current.txt', folder / 'page-version.txt'   # design/206: which tool's page file is published at the link
-        if getattr(a, 'url', None) and url_file.is_file() and _artifact_id(url_file.read_text(encoding='utf-8')) != _artifact_id(a.url):   # the critic's point 5: the same artifact under another spelling of its link is the same page
-            if not getattr(a, 'new_page', False):   # fix set (d): a publish that did not go to the run's own link is never taken silently as a new page
-                emit({'action': 'refused', 'message': PAGE_OTHER_LINK.format(url=url_file.read_text(encoding='utf-8').strip())}, 2)
-            (folder / 'pictures.json').unlink(missing_ok=True)   # design/210: a page published anew holds no picture yet: every picture is offered again
-        elif getattr(a, 'pictures_again', False):   # design/210 review: the same page: every picture is offered again, under new document names (the page refuses a second write to a document that exists)
-            (folder / 'pictures.json').write_text(json.dumps({'again': _pictures_sent(folder)['again'] + 1, 'thumbs': [], 'zoom': {}}, indent=1) + '\n', encoding='utf-8')
-        if getattr(a, 'url', None):
-            url_file.write_text(a.url.strip() + '\n', encoding='utf-8')
-            made_by.write_text(plugin_version() + '\n', encoding='utf-8')
-            (folder / 'in-chat.txt').unlink(missing_ok=True)   # the page is published: the page path is open again
-            emit({'url': a.url.strip()}, 0, 'The page link is kept for this run. Now send the pictures, when the round has any (step 2 of `how`), and write the round to the page (step 3).')
-
-        def hand(page, more=None, said=''):
-            """This round as one file for the page, and what the assistant needs to put it there. Nothing of its content is typed.
-            design/216 (B2): with many pictures still to fetch, the server's sentence `preparing` is said first and nothing is fetched or written
-            until `--fetch`."""
-            todo = [c for c in _pic_codes(page.get('pictures')) if not (folder / 'pics' / f'{c}.json').is_file() or not (folder / 'zoom' / f'{c}.jpg').is_file()]
-            now = datetime.now(timezone.utc)
-            (folder / 'in-chat.txt').unlink(missing_ok=True)   # the page is wanted again: its checks are said again
-            link = url_file.read_text(encoding='utf-8').strip() if url_file.is_file() else ''
-            old = bool(link) and (made_by.read_text(encoding='utf-8').strip() if made_by.is_file() else '') != plugin_version()   # published from an older page file: it cannot draw today's lines
-            if isinstance(page.get('capabilities'), dict):   # fix set (c): kept, so a page of an older tool can be published again before the page is wanted
-                (folder / 'capabilities.json').write_text(json.dumps(page['capabilities']) + '\n', encoding='utf-8')
-
-            def loading(at):
-                """Fix set (a): the note the page shows while its pictures are sent, as one ready write: a document of `rounds` older than the
-                round, which takes its place. Not on `--fetch`: it was handed with the sentence `preparing`."""
-                L = page.get('loading')
-                if not isinstance(L, dict) or getattr(a, 'fetch', False) or old:   # the critic's point 2: a page of an older tool cannot draw the note (it would replace the round in view with a near-empty one): it is published again first
-                    return {}
-                lid = 'loading-' + at.strftime('%Y%m%d-%H%M%S-%f')
-                doc = {'round': lid, 'at': at.isoformat(), 'run': m['code'], 'step': page['step'], 'open': False, 'summary': '', 'note': str(L.get('note') or ''), 'lines': [],
-                       'loading': {'minutes': L.get('minutes'), 'expected': L.get('expected'), 'late': str(L.get('late') or ''), **({'late_after': L['late_after']} if L.get('late_after') else {})}}
-                (folder / f'{lid}.json').write_text(json.dumps(doc, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
-                return {'loading_write': [{'op': 'set', 'collection': 'rounds', 'doc_id': lid, 'file_path': str(folder / f'{lid}.json')}]}
-            if len(todo) >= PREPARE_MIN and page.get('preparing') and not getattr(a, 'fetch', False):
-                first = loading(now)
-                emit({'preparing': page['preparing'], 'pictures_to_fetch': len(todo), **first, **({'republish': True} if old else {}), **{k: v for k, v in (more or {}).items() if k != 'then'}}, 0,
-                     said + f'Say this to the operator first, as it is: "{page["preparing"]}" ' + (REPUBLISH if old else '')
-                     + ('Then, when the page has a link, send `loading_write` to it (ArtifactData, action "batch", `writes` it, unchanged): the page then says its pictures are being loaded. ' if first else '')
-                     + 'Then run `vw visuals page --fetch`: it fetches the pictures and gives the round. Nothing was written to the page yet.')
-            rnd = page['round']
-            suffix = _doc_suffix(_pictures_sent(folder))
-            vcodes = [str(v.get('code')) for v in page.get('videos') or [] if re.fullmatch(r'v[0-9a-f]{12}', str(v.get('code') or ''))]   # design/217: a drawing's video page copy, offered again with them
-            names = {c: c + suffix for c in _pic_codes(page.get('pictures')) + vcodes} if suffix else {}   # design/210 review: pictures offered again are in other documents; the round says which
-            doc = {'round': rnd, 'at': now.isoformat(), 'run': m['code'], 'step': page['step'], 'open': page['open'], 'summary': page.get('summary') or '',
-                   'note': page.get('note') or '', 'lines': page['lines'], **({'pic_docs': names, 'zoom_docs': names} if names else {}),
-                   **({'layout': page['layout']} if isinstance(page.get('layout'), dict) else {})}   # design/212: how the page lays this step out (step 1 of the references: one thing at a time beside the list)
-            (folder / f'{rnd}.json').write_text(json.dumps(doc, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
-            current.write_text(rnd + '\n', encoding='utf-8')
-            waiting = len([l for l in page['lines'] if l['state'] == 'open'])
-            more = {**(more or {}), **({'republish': True} if old else {}), **page_pictures(m, folder, page.get('pictures'), page.get('videos')),   # design/210: the round's pictures, fetched and ready to send
-                    **({'pictures_failed': page['pictures_failed']} if page.get('pictures_failed') else {})}
-            if more.get('picture_batches') or more.get('zoom_uploads'):   # fix set (a): something is sent before the round: the page says so meanwhile
-                more.update(loading(now - timedelta(seconds=1)))
-            if page.get('not_on_page'):   # fix set (f): the server names a thing that is made and has no line
-                more['not_on_page'] = page['not_on_page']
-            if waiting:   # fix set (b), (e): the link is printed by `--shown` once this round is read back from the page; until then the round counts as not confirmed
-                (folder / 'handed.json').write_text(json.dumps({'round': rnd, 'at': now.isoformat(), 'step': page['step'], 'lines': len(page['lines']), 'waiting': waiting,
-                                                               'say': page.get('say') or ''}, ensure_ascii=False) + '\n', encoding='utf-8')
-                more['after_round'] = AFTER_ROUND
-            else:
-                (folder / 'handed.json').unlink(missing_ok=True)
-            return {'url': link, 'page_file': str(Path(__file__).resolve().parents[1] / 'pages' / 'decisions.html'),
-                    'title': page['title'], 'capabilities': page['capabilities'], 'round': rnd, 'round_file': str(folder / f'{rnd}.json'),
-                    'answers_collection': f'rounds/{rnd}/answers', 'answers_dir': str(folder / 'answers'), 'waiting': waiting, 'note': doc['note'], 'how': page['how'],
-                    **({'say': page['say']} if page.get('say') else {}), **(more or {})}   # design/216 (B1): the message posted with the link, unchanged
-
-        def pictures_line(info):
-            """design/210: what the assistant sends before the round, in words."""
-            n, z = sum(len(b) for b in info.get('picture_batches') or []), sum(len(u) for u in info.get('zoom_uploads') or [])
-            return (('Before the pictures, send `loading_write` first (ArtifactData, action "batch", `writes` it, unchanged): the page then says its pictures are being loaded. ' if info.get('loading_write') else '')
-                    + (info['not_on_page'] + ' ' if info.get('not_on_page') else '')
-                    + (f"Pictures first (step 2 of `how`): {n} small in {len(info.get('picture_batches') or [])} batch(es), {z} large in {len(info.get('zoom_uploads') or [])} upload(s). " if n or z else '')
-                    + (f"These pictures could not be prepared, so their lines cannot be answered on the page: {'; '.join(info['pictures_failed'])}; tell the operator, and ask those lines "
-                       'in the chat (`vw visuals next`). ' if info.get('pictures_failed') else ''))
-
-        if getattr(a, 'uploaded', None):   # design/210: the answer of an upload of large pictures, saved by the assistant as it came
-            path = Path(a.uploaded) if Path(a.uploaded).is_absolute() else ws / a.uploaded
-            if not path.is_file():
-                emit({'action': 'refused', 'message': f"No such file: {path}. Save the upload's answer there first, exactly as it came."}, 2)
-            out = page_uploaded(folder, path.read_text(encoding='utf-8', errors='replace'))
-            rnd = current.read_text(encoding='utf-8').strip() if current.is_file() else ''
-            emit({**out, 'round': rnd, 'round_file': str(folder / f'{rnd}.json')}, 0,
-                 f"{len(out['matched'])} large picture(s) matched by file name"
-                 + (f"; refused: {'; '.join(r['name'] + ': ' + r['why'] for r in out['refused'])}" if out['refused'] else '')
-                 + (f"; not uploaded: {', '.join(out['not_uploaded'])}: for these the large pictures are not available on the page (it shows the small one enlarged); they are offered "
-                    'again with the next round' if out['not_uploaded'] else '')
-                 + ('. Send the batch in `picture_batches` (ArtifactData, action "batch", `writes` the batch, unchanged), then' if out.get('picture_batches') else '. Now')
-                 + f" write the round to the page (step 3 of `how`): {folder / f'{rnd}.json'}.")
-        if getattr(a, 'shown', False):   # fix set (b): the link is given here and nowhere earlier: once the round was written to the page and read back from it
-            h = load_json(folder / 'handed.json', {})
-            if not isinstance(h, dict) or not h.get('round'):
-                emit({'action': 'refused', 'message': 'No round waits for its link: run `vw visuals page` first.'}, 2)
-            back = folder / 'answers' / 'rounds' / f"{h['round']}.json"   # where ArtifactData's get saved the round's document (`after_round`)
-            d = load_json(back, {}) if back.is_file() else {}
-            d = d.get('data') if isinstance(d, dict) and isinstance(d.get('data'), dict) else d
-            if not isinstance(d, dict) or d.get('round') != h['round']:
-                emit({'action': 'refused', 'message': SHOWN_MISSING.format(round=h['round'], file=back)}, 2)
-            got = len(d.get('lines') or [])
-            if got != h.get('lines'):
-                emit({'action': 'refused', 'message': f"The round on the page holds {got} lines, not {h.get('lines')}: write it again from its file (step 3 of `how`), read it back, then "
-                                                      '`vw visuals page --shown` again. If that fails too, tell the operator and ask this step in the chat (`vw visuals next`). The link was not given.'}, 2)
-            link = _page_text(folder, 'url.txt')
-            if not link:
-                emit({'action': 'refused', 'message': 'This run has no page link yet: publish the page and run `vw visuals page --url "<the link>"` first (step 1 of `how`).'}, 2)
-            (folder / 'shown.txt').write_text(h['round'] + '\n', encoding='utf-8')
-            emit({'shown': True, 'url': link, 'round': h['round'], 'say': h.get('say') or ''}, 0,
-                 f"The round is on the page ({got} lines). Now say `say` to the operator, exactly as it is, then this link: {link}")
-        if getattr(a, 'record', False):
-            rnd = current.read_text(encoding='utf-8').strip() if current.is_file() else ''
-            if not rnd:
-                emit({'action': 'refused', 'message': 'No round was written to the page yet: run `vw visuals page` first.'}, 2)
-            answers = []
-            for f in sorted((folder / 'answers' / 'rounds' / rnd / 'answers').glob('*.json')):   # where the list of the page's answers was saved, one file per line
-                d = load_json(f, {})
-                d = d.get('data') if isinstance(d, dict) and isinstance(d.get('data'), dict) else d
-                if isinstance(d, dict) and d.get('key') and d.get('choice'):
-                    answers.append({'line': f.stem[:20], 'key': str(d['key'])[:120], 'item': str(d.get('item') or '')[:200], 'choice': str(d['choice'])[:120], 'notes': str(d.get('notes') or '')[:2000],
-                                    **({'own': d['own']} if isinstance(d.get('own'), (dict, list)) else {}), **({'permission': str(d['permission'])[:300]} if d.get('permission') else {}),
-                                    **({'pics': {str(k)[:80]: str(v)[:8] for k, v in list(d['pics'].items())[:8]}} if isinstance(d.get('pics'), dict) and d['pics'] else {}),   # design/211: a picture answered on its own
-                                    # Minor corrections as an edit: the operator's marks per picture and the tick go to the server as the page saved them; the server checks them
-                                    **({'marks': {str(k)[:80]: [m for m in v[:3] if isinstance(m, dict)] for k, v in list(d['marks'].items())[:8] if isinstance(v, list)}} if isinstance(d.get('marks'), dict) and d['marks'] else {}),
-                                    **({'every': d['every']} if isinstance(d.get('every'), bool) else {}), **({'fix': True} if d.get('fix') is True else {})})
-            answers, own_fetch = page_own(folder, base, answers)   # design/210 part 2: the operator's own pictures reach the server before their lines are recorded
-            out = write(base + '/page/record', {'answers': answers}, wait=PAGE_WAIT)
-            taken = folder / 'answers' / 'rounds' / rnd / 'answers'
-            if taken.is_dir():   # these answers are with the server: set aside, so an answer the operator undid later is never sent from an old file
-                try:
-                    taken.rename(taken.with_name('answers.sent'))
-                except OSError:
-                    pass
-            done = (f"{len(answers)} answer(s) read from the page; recorded: {', '.join(out['recorded']) or 'none'}"
+    if a.what == 'page':   # SK, 8 Dec 2026: the approvals page is served by the server at one address a film; the tool makes the page call and signs the link. Before (design/204, 210, 216): a Claude artifact page the assistant published and filled
+        link = lambda: signed_link(approvals_page_url(m['code']))   # made anew at each call: its ticket is used once and lasts ten minutes
+        if getattr(a, 'record', False):   # the operator said done: what was sent from the page since the last ask, handed over once; answers saved and not sent are sent first, on the server
+            out = write(base + '/page/sent', {}, wait=PAGE_WAIT)
+            out.pop('page', None)
+            for g in out.get('guides') or []:   # section 16: the reference pictures the operator gave with an answer that has something made again
+                g['paths'] = [_download(m, f['key'], 'work/page/guides/' + Path(f['key']).stem + '-' + re.sub(r'[^A-Za-z0-9._-]', '-', str(f.get('name') or 'picture'))) for f in g.get('files') or []]
+            by = ', '.join(out.get('by') or [])
+            done = ((f"{out.get('answers') or 0} answer(s) sent from the page" + (f' by {by}' if by else '') if out.get('sent') else 'Nothing new was sent from the page')
+                    + f"; recorded: {', '.join(out.get('recorded') or []) or 'none'}"
                     + (f"; kept, not recorded yet: {', '.join(out['kept'])}" if out.get('kept') else '')
                     + (f"; refused: {'; '.join(r['key'] + ': ' + r['message'] for r in out['refused'])}" if out.get('refused') else '')
                     + (f"; not recorded, the line changed since: {', '.join(out['stale'])}" if out.get('stale') else '')
                     + (f"; dropped with the Direction: {', '.join(out['dropped'])}" if out.get('dropped') else '') + '. ')
-            if own_fetch:   # design/210 review: one instruction only. The server's "what next" and the new round wait for the second `--record`: the operator is not sent back to the page for a line they answered
-                link = url_file.read_text(encoding='utf-8').strip() if url_file.is_file() else ''
-                emit({**{k: out[k] for k in ('recorded', 'kept', 'stale', 'refused', 'dropped') if k in out}, 'url': link, 'own_fetch': own_fetch, 'own_dir': str(folder / 'own')}, 0,
-                     done + f"{len(own_fetch)} picture(s) the operator added on the page are still to fetch. For each id, the Artifact tool: action \"read\", `url` {link or 'the page link'}, "
-                            f"`path` the id, `out_dir` {folder / 'own'}. The ids: " + ', '.join(f'`path` {i}' for i in own_fetch) + '. Then run `vw visuals page --record` again: their lines '
-                            'are recorded then. Nothing is recorded for those lines yet.')
-            if out['page'].get('closed'):   # design/221 row 18: step 6 is still being made: nothing is written to the page
-                emit({k: out[k] for k in ('recorded', 'kept', 'stale', 'refused', 'dropped', 'then') if k in out}, 0, done + out['then'] + ' ' + out['page']['how'])
-            info = hand(out['page'], {k: out[k] for k in ('recorded', 'kept', 'stale', 'refused', 'dropped', 'then') if k in out}, said=done + (out.get('then') or '') + ' ')
-            emit(info, 0, done + f"{out['then']} " + (REPUBLISH if info.get('republish') else '') + pictures_line(info) + f"New round {info['round']}: write it to the page (step 3 of `how`): {info['round_file']}."
-                          + (' Then do `after_round`: the link is given again only by `vw visuals page --shown`.' if info.get('after_round') else ''))
+            given = ''.join(f"The operator gave {len(g['paths'])} reference picture(s) for \"{g['name']}\"" + (f", with the words \"{g['words']}\"" if g.get('words') else '')
+                            + f": look at each before anything is made again: {'; '.join(g['paths'])}. " for g in out.get('guides') or [])
+            url = link()
+            emit({**out, 'url': url}, 0, done + (out['tell'] + ' ' if out.get('tell') else '') + given + (out.get('then') or '') + f" The page keeps its address; its link, if the operator asks for it: {url}")
         out = write(base + '/page', {'one': False}, wait=PAGE_WAIT)
-        if out.get('closed'):   # design/221 row 18: the answer is the line of counts, not a page; nothing is published or written
-            if isinstance(out.get('capabilities'), dict):
-                (folder / 'capabilities.json').write_text(json.dumps(out['capabilities']) + '\n', encoding='utf-8')
-            early = republish_now(ws)   # fix set (c): while things are still being made, long before the page is wanted
-            emit({'closed': True, 'say': out.get('say') or '', 'then': out['then'], **early[0]}, 0, early[1] + out['then'] + ' ' + out['how'])
-        lost = page_unconfirmed(ws, 'This call gives the round anew: fill the page as `how` says; if it cannot be filled, ask this step in the chat (`vw visuals next`).')   # fix set (e)
-        info = hand(out, {**lost[0], **({'then': out['then']} if out.get('then') else {})} or None, said=lost[1])   # design/210 part 2: what the assistant does when nothing waits on the page (start the round; wait for the sets)
-        emit(info, 0, lost[1] + f"{out.get('step') or 'Decisions'} page: {info['waiting']} line(s) to answer. {info['note']} " + (out['then'] + ' ' if out.get('then') else '')
-                      + ('Publish the page first (step 1 of `how`). ' if not info['url'] else 'The page has its link (`url`): it is for your tool calls only; the operator gets it from `vw visuals page --shown`, '
-                                                                                             'once the round is on the page. ' if info.get('after_round') else 'The page has its link (`url`). ')
-                      + (REPUBLISH if info.get('republish') else '') + pictures_line(info) + f"Round {info['round']}: {info['round_file']}. " + out['how'])
+        if out.get('closed'):   # design/221 row 18: the answer is the line of counts, not a page
+            emit({'closed': True, 'say': out.get('say') or '', 'then': out['then']}, 0, out['then'] + ' ' + out['how'])
+        info = {'url': link(), 'step': out.get('step') or '', 'waiting': len([l for l in out['lines'] if l['state'] == 'open']), 'note': out.get('note') or '',
+                **{k: out[k] for k in ('say', 'then', 'pictures_failed', 'not_on_page', 'how') if out.get(k)}}
+        emit(info, 0, f"{info['step'] or 'Decisions'} page: {info['waiting']} line(s) to answer. {info['note']} " + (out['then'] + ' ' if out.get('then') else '')
+                      + (out['not_on_page'] + ' ' if out.get('not_on_page') else '')   # fix set (f): the server names a thing that is made and has no line
+                      + (f"These pictures could not be prepared, so their lines cannot be answered on the page: {'; '.join(out['pictures_failed'])}; tell the operator, and ask those lines "
+                         'in the chat (`vw visuals next`). ' if out.get('pictures_failed') else '')
+                      + f"The page: {info['url']} " + out['how'])
     if a.what == 'decide':   # design/188: the operator's answer to that one decision; any other item is refused by the server
         if not (getattr(a, 'item', None) and getattr(a, 'choice', None)):
             emit({'action': 'refused', 'message': 'Give the item and the button chosen: `vw visuals decide --item <id from vw visuals next> --choice <the button\'s choice> --quote "<their words>"`.'}, 2)
@@ -3273,8 +2907,7 @@ def cmd_visuals(a):
                         + f"ask {'the others' if paged else 'them'} one at a time with `vw visuals next` (design/188), never from this list")) if wt else ''
         due_line = (f"; {st['answers_due']}" if st.get('answers_due') else '') + (f"; {st['round_due']}" if st.get('round_due') else '')   # release 1 of 27 Nov 2026, part F: an answer not applied, said first   # design/151 hotfix: a kept film's round is next, said before the waiting specs
         six = (f"; step 6 (say this to the operator each time it changes, as it is, and ask nothing with it): {st['step6']}" if st.get('step6') else '')   # design/221 row 18
-        early = republish_now(ws)   # fix set (c): said while things are being made, long before the page is wanted
-        emit({**_short_status(st, a.shot, a.gap), **early[0]}, 0, early[1] + 'Visuals: ' + line + round_line + due_line + waiting_line + six + '; one line per job above, the whole status in work/visuals/status.json')
+        emit(_short_status(st, a.shot, a.gap), 0, 'Visuals: ' + line + round_line + due_line + waiting_line + six + '; one line per job above, the whole status in work/visuals/status.json')
     if a.what == 'fetch':
         if a.ref:
             st = call('GET', base)
@@ -4708,13 +4341,11 @@ def build_parser():
     s.add_argument('--rest', action='store_true', help="round: make the other sets, on the operator's word (design/211)"); s.add_argument('--rewrite', nargs='?', const=True, default=None, help='round: alone, list the sets that wait for a where line or a rewrite and fetch their pictures; with a file, send the rows {element_id, where} (Minor corrections) or {element_id, prompt} (Make again)')
     s.add_argument('--looks', nargs='?', const=True, default=None, help='round: alone, list the sets to look at and fetch their pictures; with a file, record the looks (design/211)')
     s.add_argument('--stand-in', dest='stand_in', action='store_true', help='likeness: the person is a stand-in again, made from the description (design/207)')
-    s.add_argument('--record', action='store_true', help='page: record the answers the operator gave on the artifact page (design/204)')
+    s.add_argument('--record', action='store_true', help='page: hand over what the operator sent from the approvals page (SK, 8 Dec 2026)')
     s.add_argument('--things', nargs='?', const=True, default=None, help="round: with no file, what to read to name the things shown in each place; with a file, rows {element_id, things, reason} (design/216b)")
-    s.add_argument('--fetch', action='store_true', help='page: fetch the pictures now, after saying the sentence `preparing` (design/216)')
-    s.add_argument('--shown', action='store_true', help='page: the round was written to the page and read back: check it and print the link for the operator (fix set, 20 Nov 2026)')
-    s.add_argument('--new-page', dest='new_page', action='store_true', help='page --url: the link is a NEW page, on the operator\'s word (a link other than the run\'s own is refused without it)')
     s.add_argument('--every-picture', dest='every_picture', action='store_true', help='round --answer with --verdict correct: the words apply to every picture of this thing (design/216; the page\'s tick)')
-    s.add_argument('--pictures-again', dest='pictures_again', action='store_true', help='page: offer every picture of the round again, under new document names: for a batch that failed or a picture that stays grey on the page (design/210)')
+    for gone in ('--fetch', '--shown', '--new-page', '--pictures-again'):   # retired with the artifact page (8 Dec 2026): still read, so each is refused in plain words
+        s.add_argument(gone, action='store_true', help='page: retired')
     s.add_argument('--one', action='store_true', help='next, decide, card: ask what comes next one at a time, never on a card (design/190)')
     s.add_argument('--rebuild', action='store_true', help='plan-join: drop the hand edits of out/visual-plan.json and rebuild it from the base and the gap files (design/149 B7)')
     s.add_argument('--download', action='store_true', help='scene: bring back the shot\'s scene as the server last rendered it (design/117)')

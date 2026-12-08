@@ -44,27 +44,3 @@ def test_rewrite_with_a_file_sends_where_lines_and_requests_and_refuses_a_row_wi
     calls = server(monkeypatch, {})
     code, out, err = run(args(what='round', rewrite='out/bad.json'), capsys)
     assert code == 2 and calls == [] and '{element_id, where}' in out['message']
-
-
-def test_record_carries_the_marks_and_the_tick_as_the_page_saved_them(harness, monkeypatch, capsys):
-    ws, _ = harness
-    marks = {'s-1': [RECT, STROKE, RECT, RECT, 'x'], 's-1-2': [STROKE], 'bad': 'no list'}
-    calls = begin(ws, monkeypatch, capsys, [doc('set:T_LAY', 'set:T_LAY:s-1', 'correct', notes='Take the stains off.', marks=marks, every=False),
-                                            doc('set:FAN', 'set:FAN:s-2', 'no', notes='Make it smaller.', every='yes', marks=[])])
-    rc, out, err = record(capsys)
-    got = sent(calls)
-    assert rc == 0 and got[0] == {'line': 'l01', 'key': 'set:T_LAY', 'item': 'set:T_LAY:s-1', 'choice': 'correct', 'notes': 'Take the stains off.',
-                                  'marks': {'s-1': [RECT, STROKE, RECT], 's-1-2': [STROKE]}, 'every': False}     # three a picture; what is no mark is left out; the server checks the rest
-    assert got[1] == {'line': 'l02', 'key': 'set:FAN', 'item': 'set:FAN:s-2', 'choice': 'no', 'notes': 'Make it smaller.'}   # "Make again" keeps its comment
-
-
-def test_marks_on_the_operators_own_picture_are_named_by_the_servers_id(harness, monkeypatch, capsys):
-    ws, _ = harness
-    calls = begin(ws, monkeypatch, capsys, [doc('set:E1', 'set:E1:s-1', 'own', own=[own(ID, name='front.jpg'), own(ID2, name='side.png')], notes='Take the pole out.',
-                                                fix=True, every=True, marks={ID2: [RECT], 'f' * 32: [RECT]})])
-    served(monkeypatch, calls)
-    files(ws, f'{ID}.jpg', f'{ID2}.png')
-    rc, out, err = record(capsys)
-    got = sent(calls)[0]
-    assert rc == 0 and got['own_refs'] == ['own-front.jpg', 'own-side.png'] and got['marks'] == {'own-side.png': [RECT]} and got['fix'] is True and got['every'] is True
-    assert got['notes'] == 'Take the pole out.' and 'own' not in got

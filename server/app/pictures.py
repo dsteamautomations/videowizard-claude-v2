@@ -100,10 +100,10 @@ W = {
     # the step's sentences
     'say_need': '{n} need your answer:', 'say_need_one': '1 thing needs your answer:', 'say_failed': '{n} could not be made: they are listed apart.',
     'say_failed_one': '1 could not be made: it is listed apart.', 'say_done': 'Then say done here.', 'say_nothing': 'Nothing waits for you on the page now.',
-    'summary': '{n} to answer, {c} could not be made.', 'note': 'Answer each line, then say done in the chat.', 'nothing': 'Nothing waits for you now.',
+    'summary': '{n} to answer, {c} could not be made.', 'note': 'Answer each line, then press Send my answers.', 'nothing': 'Nothing waits for you now.',
     'failed': 'It could not be made. Claude tells you in the chat what happens to it.',
     'count': '{n} of {m} pictures and drawn graphics are on this page.', 'answered_note': 'Answered earlier, in the chat.',   # fix set (f), SK 20 Nov 2026
-    'help': ['Each line on the left needs one answer. Answer them in any order, then say done in the chat.',
+    'help': ['Each line on the left needs one answer. Answer them in any order, then press Send my answers.',
              'A still is a picture that fills one shot of the film. A graphic in steps is shown as it plays: step 1, then step 2. A drawn graphic is a short video; its frames are one click away.',
              'Your footage before and after the shot is shown so you can judge whether the new picture fits between them. It needs no answer.',
              'This page opens when everything of the step is made; before that, on each half hour, with what was made 30 minutes or more earlier. Claude checked each picture and drawing first.'],
@@ -169,8 +169,8 @@ PAGE = {   # layout.words.pictures: the page's chrome
     'loading': 'Loading…', 'missing': 'Not available', 'no_large': 'The large picture is not available.', 'gate_wait': 'The buttons work when every picture has shown.',
     'gate_bad': 'A picture is missing: {pics}. This line cannot be answered here: tell the assistant in the chat.', 'words_need': 'Write what should change first.',
     'left_one': '1 answer still needed', 'left_many': '{n} answers still needed', 'left_note': 'Choose one from the list on the left.',
-    'end_head': 'All answered', 'end_note': 'Go back to the chat and say done. This is what will happen then:', 'end_foot': 'Nothing is recorded or made before you say done.',
-    'foot': '{n} of {m} answered.', 'foot_wait': 'When all are answered, say done in the chat. Nothing is made before that.', 'foot_done': 'Go back to the chat and say done.',
+    'end_head': 'All answered', 'end_note': 'Press Send my answers. This is what will happen then:', 'end_foot': 'Nothing is recorded or made before you send.',
+    'foot': '{n} of {m} answered.', 'foot_wait': 'When all are answered, press Send my answers. Nothing is made before that.', 'foot_done': 'Press Send my answers.',
     'help': 'How this works', 'keys': 'Keys: the left and right arrows move between the things that need an answer. Escape closes what is open.', 'close': 'Close'}
 
 # ---------- Claude's check: the refusals (design/214's sentences, said of pictures) ----------

@@ -109,13 +109,6 @@ def test_the_same_picture_on_two_lines_has_one_code_and_is_listed_once_and_a_bro
     assert 'pictures' not in plain and 'pictures_failed' not in plain   # a round with no pictures is as before
 
 
-def test_the_page_may_use_its_file_store_and_is_told_the_order():
-    assert P.CAPABILITIES['assets'] == {} and P.CAPABILITIES['user'] == {} and {'pics', 'zoom', 'rounds'} <= {r['path'] for r in P.CAPABILITIES['db']['rules']}
-    how = P.HOW
-    assert how.index('picture_batches') < how.index('zoom_uploads') < how.index('--uploaded') < how.index('collection "rounds"') < how.index('Say to the operator `say`')
-    assert '`capabilities` again, exactly as given' in how and 'large pictures are not available' in how and 'vw visuals next' in how
-
-
 # ---------- the step ----------
 
 def test_with_no_drawing_set_waiting_the_step_is_skipped():
@@ -139,7 +132,7 @@ def test_a_set_with_one_sheet_is_the_chats_own_item_with_its_picture_its_facts_a
     pic = p['pictures'][0]
     assert p['pictures'] == [{'code': line['pics'][0]['code'], 'thumb': pic['thumb'], 'zoom': pic['zoom']}] and pic['thumb'].startswith('r1/') and pic['zoom'].startswith('r1/')
     assert max(Image.open(io.BytesIO(store.d[pic['thumb']])).size) == 360 and Image.open(io.BytesIO(store.d[pic['zoom']])).size == (600, 400)
-    assert '1 thing: 1 to answer' in p['summary'] and 'say done' in p['note'] and len(json.dumps(p['lines']).encode()) < P.ROUND_BYTES
+    assert '1 thing: 1 to answer' in p['summary'] and 'press Send my answers' in p['note'] and len(json.dumps(p['lines']).encode()) < P.ROUND_BYTES
 
 
 def test_a_set_with_eight_sheets_shows_all_of_them_in_their_order():

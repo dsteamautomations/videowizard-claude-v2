@@ -25,46 +25,7 @@ def png():
     return out.getvalue()
 
 
-# ---------- (a) what the page says while its pictures are sent ----------
-
-def test_a_round_with_pictures_comes_with_the_loading_note_the_minutes_and_the_late_sentence():
-    store = H.Store()
-    lines = []
-    for n in range(19):
-        store.put(f'r1/{n}.png', png())
-        lines.append({'title': f'Thing {n}', 'state': 'open', 'pics': [PF.pic(f'r1/{n}.png', 'Front')]})
-    got = PF._with_pictures(store, {'step': 'Pictures and drawn graphics', 'lines': lines})
-    assert got['preparing'] == 'Preparing 19 pictures for the page, about 2 minutes.'
-    assert got['loading'] == {'note': 'The pictures of this step are being loaded: 19 lines, about 2 minutes. This page fills itself: there is no need to reload it.',
-                              'late': LATE, 'minutes': 2, 'expected': 19, 'late_after': 10}
-    one = PF._with_pictures(store, {'lines': lines[:1]})['loading']
-    assert one['minutes'] == 1 and one['expected'] == 1 and '1 line, about 1 minute.' in one['note']
-
-
-LATE = 'This is taking longer than expected. Nothing is lost and the page still fills itself: wait a little longer, or ask the assistant once its turn in the chat has ended.'
-
-
-def test_a_load_is_late_only_after_ten_minutes_or_three_times_the_minutes_stated():
-    """The critic's point 1: the minutes stated cover the server's copies only; the laptop's fetch, the uploads and the round come after them."""
-    assert [PF.late_after(m) for m in (1, 2, 3, 4, 7)] == [10, 10, 10, 12, 21]
-    assert 'interrupt' not in LATE and CF.WORDS['loading_late'] == LATE and 'ask the assistant in the chat.' not in LATE
-
-
-def test_a_round_with_no_picture_has_no_loading_note():
-    assert 'loading' not in PF._with_pictures(H.Store(), {'lines': [{'title': 'A gap', 'state': 'open'}]})
-
-
-# ---------- (b), (d) the order the assistant is told ----------
-
-def test_how_puts_the_loading_note_first_the_link_last_and_names_one_path_for_a_failed_publish():
-    how = PF.HOW
-    assert how.index('loading_write') < how.index('picture_batches') < how.index('collection "rounds"') < how.index('after_round') < how.index('Say to the operator `say`, exactly as it is, then the link')
-    assert 'only once `vw visuals page --shown` has printed it' in how and 'one progress line, without the link' in how
-    assert ('If a publish fails, or its answer names another link than `url`, stop: never go on with a new page. Tell the operator that the page is not available, '
-            'run `vw visuals next` and ask this step in the chat.') in how
-    assert 'If `republish` is true' in how and 'as soon as an answer of the tool says so' in how   # (c): done early, checked again when the page is wanted
-    assert how.count('`loading_write`') == 1 and how.count('`after_round`') == 2
-
+# (a), (b), (d): retired on 8 Dec 2026 with the approvals page on the server (no loading note, no order of publishing): see test_approvals_words_pure.py
 
 # ---------- (f) every finished item is offered and counted ----------
 
@@ -131,15 +92,16 @@ def test_the_round_of_step_7_counts_its_takes_and_the_ones_answered_earlier_are_
 
 def test_the_served_text_and_the_command_text_say_it_and_the_replaced_sentences_are_retired():
     import fixset5_wording as W
-    stage = next(s for s in _core.for_footage(json.loads((ROOT / 'server' / 'procedures' / 'v3.json').read_text(encoding='utf-8')), 'own')['stages'] if s['name'] == 'visuals')
+    import approvals_page_wording as APP   # the approvals page on the server (8 Dec 2026): a later script that replaces the artifact sentences; the text as it was before it
+    stage = APP.before(next(s for s in _core.for_footage(json.loads((ROOT / 'server' / 'procedures' / 'v3.json').read_text(encoding='utf-8')), 'own')['stages'] if s['name'] == 'visuals'))
     st = json.loads(json.dumps(stage))
     assert W.apply(st['prompt'], st['parts']) == stage['prompt'] and st['parts'] == stage['parts']   # applying twice changes nothing
     assert stage['prompt'].count(W.SAY_NEW) == 1 and W.SAY_NEW not in W.before(stage)['prompt'] and W.before(stage)['prompt'].count(W.SAY) == 1
     for said in ('only when `vw visuals page --shown` prints it', 'When the tool says `republish_now`', 'is never a new page'):
         assert said in stage['prompt'], said
     md = (ROOT / 'plugin' / 'commands' / 'vw.md').read_text(encoding='utf-8').replace('\r\n', '\n')
-    for file, old, new in W.HELPERS:
-        assert md.count(new) == 1 and old not in md.replace(new, ''), old[:50]
+    for file, old, new in W.HELPERS:   # the approvals page on the server (8 Dec 2026): both sentences of the command text spoke of publishing the page; neither is there now. Before: the new one once
+        assert new not in md and old not in md, old[:50]
     everything = stage['prompt'] + ''.join(p['text'] for p in stage['parts'])
     retired = json.loads((ROOT / 'server' / 'retired-sentences.json').read_text(encoding='utf-8'))['sentences']
     assert W.RETIRED and all(s in retired and s not in everything and s not in md for s in W.RETIRED)
@@ -148,7 +110,6 @@ def test_the_served_text_and_the_command_text_say_it_and_the_replaced_sentences_
 
 
 def test_the_words_and_the_older_ways_are_in_the_decision_log():
-    assert CF.WORDS['loading'].startswith('The pictures of this step are being loaded') and CF.WORDS['loading_late'].startswith('This is taking longer than expected')
     log = (ROOT / 'design' / '35-decision-log.md').read_text(encoding='utf-8')
     assert all(f'| {n} |' in log for n in range(265, 271))
     for name in ('loading_write', '--shown', '--new-page', 'republish_now', 'not_on_page', 'layout.count'):

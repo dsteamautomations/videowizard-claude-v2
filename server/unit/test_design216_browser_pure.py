@@ -1,4 +1,4 @@
-"""design/216, the page checks: step 5 of the references ("the sets") as on the trial SK corrected, `plugin/pages/decisions.html` drawn in a
+"""design/216, the page checks: step 5 of the references ("the sets") as on the trial SK corrected, `server/app/templates/approvals.html` drawn in a
 headless browser from a local copy with VW-24's round of 18 Nov (`d216_sets_round.json`, text only, in the shape the 0.113.0 server sends) and
 with the round the server builds from the shared fixture (`d213_sets_round.json`, every case), and the stand-in for the page's database of
 design/212's page checks (no product server, no network). Every label is read from the round file: the page holds none of its own.

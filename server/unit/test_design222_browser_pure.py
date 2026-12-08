@@ -1,4 +1,4 @@
-"""design/222, the page checks: step 7, "AI video" (`layout.kind === 'takes'`), `plugin/pages/decisions.html` drawn in a headless browser from a
+"""design/222, the page checks: step 7, "AI video" (`layout.kind === 'takes'`), `server/app/templates/approvals.html` drawn in a headless browser from a
 local copy with the frozen round (`d222_takes_round.json`) and the stand-in database of design/217 (no product server). Every take's video is the
 short webm the browser records itself. Every label is read from the round file: the page holds none of its own. The fit: at page areas of
 1536 x 510 and 1900 x 830 the player (at least 150 px high), the check line, the buttons and the two links are in view with no scrolling of the

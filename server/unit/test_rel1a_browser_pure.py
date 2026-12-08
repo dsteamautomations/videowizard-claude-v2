@@ -1,4 +1,4 @@
-"""Release 1, section A (A5): the page as it is published today (`plugin/pages/decisions.html`, not changed by this part of the release) draws
+"""Release 1, section A (A5): the page as it is published today (`server/app/templates/approvals.html`, not changed by this part of the release) draws
 a round whose check blocks carry the new field `na` (the lines that did not apply) and `who`: it ignores them, shows the check line as before
 and raises no error. The page's own fold "N lines did not apply" is another part of the release. Skipped where Playwright is not installed."""
 import pytest

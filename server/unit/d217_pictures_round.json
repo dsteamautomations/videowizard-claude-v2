@@ -5,13 +5,13 @@
  "title": "VideoWizard decisions VW-99",
  "open": true,
  "summary": "8 to answer, 4 still being made or checked.",
- "note": "Answer what is ready, then say done in the chat.",
+ "note": "Answer what is ready, then press Send my answers.",
  "say": "8 things need your answer:\n- The kiln picture shows the action too early\n- The look of the graphics\n- The finished three-storey building\n- The kiln worker with the clay pan\n- Fewer bricks, fewer resources\n- What the cavities do\n- The wall builds itself\n- The housing site\n4 could not be made: they are listed apart. Then say done here.",
  "preparing": "Getting 21 pictures ready for the page: about 2 minutes.",
  "layout": {
   "kind": "pictures",
   "help": [
-   "Each line on the left needs one answer. Answer them in any order, then say done in the chat.",
+   "Each line on the left needs one answer. Answer them in any order, then press Send my answers.",
    "A still is a picture that fills one shot of the film. A graphic in steps is shown as it plays: step 1, then step 2. A drawn graphic is a short video; its frames are one click away.",
    "Your footage before and after the shot is shown so you can judge whether the new picture fits between them. It needs no answer.",
    "This page opens when everything of the step is made; before that, on each half hour, with what was made 30 minutes or more earlier. Claude checked each picture and drawing first."
@@ -39,8 +39,8 @@
     "gate_bad": "A picture is missing: {pics}. This line cannot be answered here: tell the assistant in the chat.",
     "words_need": "Write what should change first.",
     "left_one": "1 answer still needed", "left_many": "{n} answers still needed", "left_note": "Choose one from the list on the left.",
-    "end_head": "All answered", "end_note": "Go back to the chat and say done. This is what will happen then:", "end_foot": "Nothing is recorded or made before you say done.",
-    "foot": "{n} of {m} answered.", "foot_wait": "When all are answered, say done in the chat. Nothing is made before that.", "foot_done": "Go back to the chat and say done.",
+    "end_head": "All answered", "end_note": "Press Send my answers. This is what will happen then:", "end_foot": "Nothing is recorded or made before you send.",
+    "foot": "{n} of {m} answered.", "foot_wait": "When all are answered, press Send my answers. Nothing is made before that.", "foot_done": "Press Send my answers.",
     "help": "How this works", "keys": "Keys: the left and right arrows move between the things that need an answer. Escape closes what is open.", "close": "Close"
    }
   }
