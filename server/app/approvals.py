@@ -223,7 +223,7 @@ def send(conn, store, user, run, outputs):
     out = P.page_record(conn, store, user, run, outputs, answers)
     result = {**{k: v for k, v in out.items() if k != 'page'}, 'id': uuid.uuid4().hex[:12], 'at': datetime.now(timezone.utc).isoformat(), 'by': user['name'], 'answers': len(answers)}
     session = V.session_of(store, run, outputs)
-    given = [{k: g[k] for k in ('name', 'words', 'files')} for a in answers if a.get('guides') and a['key'] in (out.get('recorded') or []) for g in [(session.get('guides') or {}).get(a['key'])] if g]
+    given = [{k: g[k] for k in ('name', 'words', 'files')} for a in answers if a.get('guides') and a['key'] in (out.get('recorded') or []) for g in [(session.get('given_pictures') or {}).get(a['key'])] if g]
     if given:   # section 16 R3: the operator's reference pictures, for the assistant: which line, their words, each file
         says = ' '.join(PW['guides_tell'].format(n=len(g['files']), pictures='picture' if len(g['files']) == 1 else 'pictures', name=g['name']) for g in given)
         result.update(guides=given, tell=' '.join(x for x in (result.get('tell'), says) if x))

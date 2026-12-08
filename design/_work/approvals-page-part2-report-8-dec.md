@@ -58,6 +58,7 @@ Found by a second look at the approved test list, line by line:
 8. The count on the Sent card was proven for step 6 only. Two server tests now prove it for the sets screen (a judged set stays in view as kept and does not count) and for the AI video screen (after an accept the page closes until the full-size copy is back; the copy is then a new line). The behaviour was right on both. A send that is cut off with an operator's own picture hands the picture over once (test written; right).
 9. Test S15 was half there, and so was the code. Written now, with the database: the admin opens the page, a sign-in that ended is refused and saves nothing, a film that is not there gives the server's answer and never the page, and something unexpected in any route of the page reaches the page as the server's one plain sentence with no key name. The last part failed for a save, an undo, a held picture and the news (only the page's data and Send had the rule): the test was seen to fail, then every route was put behind the same rule (`_page_call`, one line each).
 10. A fault in the tool, corrected (test first, seen to fail): if a download of reference pictures stopped and the operator sent more answers before the command was run again, the kept reference pictures were deleted unread. Now they go with the new hand-over. Only the pictures and the operator's words about them carry over: the list of what the cut-off hand-over recorded, and its sentence on what to do next, are not printed again (the answers are recorded on the server and the new hand-over says what is next).
+11. Found while reading the picture-making path for test S29, corrected (test first, seen to fail): the operator's reference pictures were kept in the same field of the film's record as the guides of the AI video shots (`guides`), under the line's key. Nothing failed, but code that walks the video guides would have met them. They are now kept apart (`given_pictures`).
 
 Where the tests of three lines of the list are, for a reader who looks for them:
 - B11 (step 7's player, "Go to N s", words in time, play both): `test_design222_browser_pure.py` and `test_design223_browser_pure.py`, adapted to the server's page.
@@ -68,7 +69,7 @@ Where the tests of three lines of the list are, for a reader who looks for them:
 
 | Left out | Why, and what it means |
 |---|---|
-| The request for a new try does not attach the operator's reference pictures by itself (test S29) | It needs a rule from SK (the question below). Today the pictures are kept with the rejection, named on the earlier try, and handed to the assistant with their files and the sentence to look at each before anything is made again |
+| The request for a new try does not attach the operator's reference pictures by itself (test S29) | SK gave the rule on 8 Dec (the film's approved references stay; the operator's pictures fill the room left; the server says which did not fit). The build waits for his approval of section 18 of the requirement file. Today the pictures are kept with the rejection, named on the earlier try, and handed to the assistant with their files and the sentence to look at each before anything is made again |
 | A hand-over whose answer never reaches the laptop (the tool's call is cut off after the server marked the result as handed) | The answers are recorded and the next step is right at the next `vw visuals page`. But the sentence about reference pictures of that one hand-over is not printed again, so they can go unused. The tool keeps a hand-over only once it has arrived (`work/page/handed.json`, until its pictures are fetched). Add a repeat of the last hand-over on the server when this is seen once |
 | "Being sent by NAME" for a second person while a Send runs | Not built. The other page keeps its screen and shows the result when it is there |
 | References step 1: the Send button is not switched off while things are unanswered | The server keeps the answers until every thing is answered, as it did after "done"; the Sent card says how many still wait. The page holds no rule of its own |
@@ -81,11 +82,11 @@ Where the tests of three lines of the list are, for a reader who looks for them:
 
 ## What needs SK's word
 
-1. The rule for reference pictures on a new try (the question below).
+1. His approval of the list for test S29: section 18 of the requirement file (what changes, edge cases, failures, tests). The rule itself is answered (below).
 2. The deploy: server and plugin together. It is a stable release, because every operator's laptop needs the new plugin (an older tool is refused with "update"). It includes migration `016_page_drafts.sql` on the live database and a restart of the server and the workers.
 3. A look at the VM's proxy setting for the largest upload (read only).
 
-## The one question
+## The one question (answered by SK on 8 Dec: "Yes, they stay")
 
 **When the operator gives reference pictures with "No, make another", and the picture model cannot take them all beside the film's own approved references, which give way?**
 

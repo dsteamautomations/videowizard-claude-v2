@@ -1127,10 +1127,10 @@ def _pictures_answer(ctx, a, choice, words):
 
 def _keep_guides(ctx, line, a, words, was):
     """Section 16 R3 (SK, 8 Dec 2026): the reference pictures the operator gave with an answer that has something made again. Kept with the film
-    under the line's key (`session['guides']`: the line in the operator's words, their words, each picture's file), and with the picture this answer
+    under the line's key (`session['given_pictures']`, apart from `guides`, the AI video shots' own: the line in the operator's words, their words, each picture's file), and with the picture this answer
     rejected, so the earlier try names them. They are a guide for the assistant; nothing sends them to the picture service by itself."""
     session = V.session_of(ctx['store'], ctx['run'], ctx['outputs'])
-    session.setdefault('guides', {})[a['key']] = {'name': line['name'], 'words': words, 'files': [{'key': g['key'], 'name': g['name']} for g in a['guides']],
+    session.setdefault('given_pictures', {})[a['key']] = {'name': line['name'], 'words': words, 'files': [{'key': g['key'], 'name': g['name']} for g in a['guides']],
                                                  'at': datetime.now(timezone.utc).isoformat(), 'by': ctx['user']['id']}
     for k, r in session['references'].items():   # the picture rejected by this answer (a step corrected: that step, not the later ones made again with it)
         if r.get('status') == 'rejected' and k not in was and not (r.get('rejection') or {}).get('cause'):

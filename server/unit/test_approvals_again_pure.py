@@ -124,6 +124,7 @@ def test_at_send_they_are_kept_with_the_rejection_named_on_the_earlier_try_and_g
     assert out['refused'] == [] and k1['status'] == 'rejected' and k1['rejection']['notes'] == 'Like this, at dusk.'
     assert [g['name'] for g in k1['rejection']['guides']] == ['dusk.png', 'second.png'] and all(server['store'].exists(g['key']) for g in k1['rejection']['guides'])
     assert P._why(k1) == 'You said: Like this, at dusk. With 2 reference pictures.'
+    assert list(server['s']['given_pictures']) == [still['key']] and 'guides' not in server['s']   # kept apart from `guides`, which holds the AI video shots' guides by shot (before: in that same field, under the line's key)
     given = out['guides']   # what the assistant is given: the line in the operator's words, the operator's words, each picture's file
     assert given == [{'name': STILL, 'words': 'Like this, at dusk.', 'files': [{'key': g['key'], 'name': g['name']} for g in k1['rejection']['guides']]}]
     assert 'reference picture' in out['tell'] and STILL in out['tell']

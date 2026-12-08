@@ -643,3 +643,84 @@ Found by the browser tests of Part 2 and corrected in the page file: the box for
 | The page against the real routes in one browser run | The browser tests drive the real page file against a stand-in at `fetch`; the routes are tested by the server tests. The two meet only on the live server |
 | A click on the page is not a line of the run's log | Send is (as "done" was). Add when a click must be traced |
 | `plugin/` tests of the retired options | 74 tests of the artifact way and 5 test files were removed with it; their names are in the builder's archive (`plugin-tests-retired.txt`) |
+
+## 18. Test S29: the operator's reference pictures go to the picture model (for SK's approval, 8 Dec)
+
+**Not built. No code is written until SK approves this list.**
+
+### The requirement, restated
+
+Section 16 R3 is approved: with an answer that has something made again, the operator may give up to 3 reference pictures, and "the request for the new try carries it as a reference picture". Today the request does not carry it: the assistant looks at the picture and writes words.
+
+SK's rule (8 Dec, "Yes, they stay"): **when the picture model has no room for all pictures, the film's approved references stay. The operator's pictures fill the room that is left. The server says which did not fit.**
+
+### What will change
+
+1. **The server adds the pictures by itself.** When a picture is ordered for a line whose last try the operator rejected with reference pictures, the server adds those pictures to the request. The assistant has nothing to remember, and no word is added to the capped instruction text. (The code path exists: the look board of a film with no camera footage is added the same way, `look_parent`.)
+2. **Order of the input pictures:** the film's approved references, then the faces and the look board the server adds today, then the operator's pictures in the order they were given.
+3. **Room:** GPT Image takes 16 input pictures. Gemini takes 14, and of those 6 of objects, 5 of people, 3 of style. An operator's picture counts as a person when "A real person is in this picture" is ticked, else as an object.
+4. **Each added picture gets its own job line in the prompt**, written by the server:
+   - with the operator's words: `Image k is a guide the operator gave for this try. Take from it only what these words ask: "<the operator's words>". Keep the film's approved look and every approved reference as it is.`
+   - with no words: `Image k is a guide the operator gave for this try: it shows the subject and the arrangement they want. Keep the film's approved look and every approved reference as it is.`
+5. **For this line's next try only** (as approved in R3). The pictures go with the first request ordered after the rejection. They are not used for other shots and do not become a reference of the film.
+6. **What the server says.** The answer to the order says how many of the operator's pictures went in, and names each that did not fit, in one plain sentence. The same sentence is a line of the run's log.
+7. **A motion graphic (HyperFrames)** is rebuilt by a helper, not by a picture model. The files are put in the helper's brief by the server (today the assistant passes them on).
+8. **AI video (step 7) is unchanged.** A video model takes a first frame and words, not guide pictures. The assistant looks at the pictures, as today.
+
+### Requirements nobody stated but everybody expects
+
+- A request with no operator picture is byte for byte as today (prompt, inputs, cost).
+- The film's references are never dropped, cropped or reordered to make room.
+- The operator's picture is sent as the operator gave it, made smaller only if the picture service needs it (the same preparation an own picture gets).
+- A picture with a real person goes only with the tick and the words of permission (the rule of an own photo, as today).
+- The cost: the price shown before an order is flat for one picture, as today. Each input picture adds a small real cost at the picture service, and the finished job's cost counts it in the film's spend, as it does for every input picture today (`image_cost_inr`). So a try with 3 operator pictures costs a little more than the price shown before it.
+- Old films and old rejections (no reference pictures kept) behave as before.
+
+### Edge cases
+
+| Case | Outcome |
+|---|---|
+| No room at all | No operator picture goes in. The sentence says so. The assistant has still looked at each (today's way) |
+| Room for some | The first ones in the operator's order go in; the rest are named as not fitting |
+| Gemini: total room is left, but the room of that kind is full (6 objects, or 5 people) | The picture does not go in; named as not fitting |
+| Two candidates of one start picture | Both carry the pictures |
+| A start picture is made again, and its end is then made from it | The start's request carries them. The end is an edit of the new start and does not |
+| "Correct it" (a fix of the same picture) | The fix request carries them |
+| A graphic in steps: step 2 corrected | The request of that step carries them; the later steps made again from it do not |
+| The new try is rejected again, with no new pictures | Nothing is carried on (approved in section 16) |
+| The new try is rejected again, with new pictures | Only the new ones go with the next request |
+| The same line rejected twice before anything is ordered | The pictures of the last rejection |
+| The operator answered in the chat card | No pictures (the chat takes words only, section 16) |
+| A picture's file is no longer in storage | Left out and named; the request is still made |
+| The order is sent twice (the same request id) | One request, as today |
+| A film of before this release, or a run that is taken over on another laptop | The pictures are with the film on the server; nothing is on the laptop |
+
+### Failure modes
+
+| Failure | Handling |
+|---|---|
+| The picture service refuses the request (a person's likeness, its safety rule) | The job fails as any refused request does today. Its sentence adds: "An operator's reference picture was attached." The next order for the line goes without the pictures (they were for one try), and the answer says so |
+| The picture service fails for another reason and the server sends the same job again | The same request, with the pictures |
+| The picture cannot be read or made smaller | Left out and named; the request is still made |
+| The model copies too much from the operator's picture (the film's look is lost) | Not something a test can see. Seen only on a real, paid try. The job line above is the control; its wording is checked on the first real film |
+
+### Tests (written first, seen to fail)
+
+- S29a: a rejection with 2 pictures, then the order: the request has the film's references first and the 2 pictures last, each with its job line (with words, without words).
+- S29b: GPT Image with 15 references and 3 pictures: 1 goes in, 2 are named. With 16: none. Gemini at 14, and at 6 objects, and a ticked person at 5 people.
+- S29c: for one try only: the second order for the line carries none; another shot's order carries none.
+- S29d: a fix, two candidates, a start with its end, a step of a graphic.
+- S29e: a missing file; a request with no operator picture is unchanged (the request compared whole with today's).
+- S29f: a motion graphic: the helper's brief names the files.
+- S29g: the sentence of what went in and what did not, in the answer and in the log.
+
+### Not covered
+
+- The effect on the picture itself: needs a paid call on a real film, on SK's word.
+- AI video: unchanged, by decision above.
+- Marking a place on an operator's reference picture: not part of this release (asked by SK on 8 Dec; needs its own requirement).
+- Many answers with pictures in one Send (36 lines with 3 each) filling the assistant's chat: not measured.
+
+### The older way
+
+Before: the operator's reference pictures were kept with the rejection and handed to the assistant, who looked at each and wrote the new request in words; nothing sent them to the picture service. That stays as the fallback when a picture does not fit, and for AI video.
