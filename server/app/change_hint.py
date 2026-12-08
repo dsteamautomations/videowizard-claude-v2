@@ -181,7 +181,7 @@ def of_item(session, plan, jobs, item):
         if not job:
             return None
         return of(session, plan, jobs, 'take', job)   # a rendered drawing judged as a take: its own render is the thing judged, not a thing made from it
-    if kind in ('still end-frame', 'held drawing', 'graphics'):
+    if kind in ('still end-frame', 'held still', 'held drawing', 'graphics'):
         return of(session, plan, jobs, 'drawing', part[1].split(','))
     if kind == 'drawing':
         return of(session, plan, jobs, 'thing', part[1])

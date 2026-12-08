@@ -15,7 +15,7 @@ SESSION = {
     'references': {'k1': {'kind': 'keyframe', 'status': 'approved'}, 'sh1': {'kind': 'sheet', 'status': 'approved'}},
     'round': {'v': 2, 'pass': 'complete'}, 'golden': {'E1': 'sh1'}, 'treatment': {'digest': 't'}, 'font': {'name': 'NotoSans.ttf', 'key': 'f'},
     'motion_projects': {'a' * 64: {'shot_id': 'MO1', 'key': 'p.zip'}}, 'motion_checks': {'MO1': [{'round': 1}]}, 'motion_bound': {'MO1': 'a' * 64},
-    'motion_stills': {'MO1': {'png': 'p'}}, 'motion_parts': {'sha256': 'p'}, 'motion_parts_approved': {'sha256': 'p'}, 'motion_held': {'MO1': {'answer': 'select'}},
+    'motion_stills': {'MO1': {'png': 'p'}}, 'motion_waived': {'MO1': {'r1': 'q'}}, 'still_held': {'MO1': {'answer': 'redo'}}, 'motion_parts': {'sha256': 'p'}, 'motion_parts_approved': {'sha256': 'p'}, 'motion_held': {'MO1': {'answer': 'select'}},
     'motion_more': {'MO1': True}, 'motion_finish_off': {'MO2': {}}, 'drawings_shown': {'MO1': 'job-7'}, 'drawing_notes': [{'text': 'n', 'shots': ['MO1']}],
     'added_colours': {'c1': {'shots': ['MO1']}},
     'preparations': {'MO1': {'preparation_id': 'r1', 'drawn': True}, 'VS1': {'preparation_id': 'v1'}},

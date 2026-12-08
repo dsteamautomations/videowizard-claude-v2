@@ -80,7 +80,7 @@ def test_the_still_and_the_shoot_card_of_an_ai_video_shot_carry_the_voiceover(ta
 
 def test_the_assistants_own_question_on_a_shot_carries_its_name_and_voiceover(take_film):
     store, conn = with_a_still(take_film)
-    V.ask(store, USER, NEW, [], 'VS1', 'A still with a push-in, or a trial AI video?', ['Still with push-in', 'Trial AI video'])
+    V.ask(store, USER, NEW, [], 'VS1', 'A still with a push-in, or a trial AI video?', ['Still with push-in', 'Trial AI video'], keeps='none')
     msg = card(conn, store, 'question:VS1')['message']
     assert f'Voiceover: {SAID}' in msg and '(VS1)' in msg
 
@@ -90,7 +90,7 @@ def test_a_question_on_a_thing_lists_the_shots_that_show_it(take_film):
     s = saved(store)
     plan = V.current_plan(store, s)
     thing = next(e for sh in [sh for g in plan['gaps'] for sc in V.all_scenes(g) for sh in sc['shots'] if sh['id'] == 'VS1'] for e in sh['element_ids'])
-    V.ask(store, USER, NEW, [], thing, 'Which finish does it have?', ['Rough', 'Smooth'])
+    V.ask(store, USER, NEW, [], thing, 'Which finish does it have?', ['Rough', 'Smooth'], keeps='none')
     msg = card(conn, store, f'question:{thing}')['message']
     assert f'Voiceover: {SAID}' in msg and '(VS1)' in msg
 

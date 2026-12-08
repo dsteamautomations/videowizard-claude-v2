@@ -14,7 +14,7 @@ Q, CHOICES = 'A still with a push-in, or a trial AI video?', ['Still with push-i
 
 
 def asked(store, item='VS1', words='Still with push-in', keeps=None):
-    V.ask(store, USER, RUN, [], item, Q, CHOICES, keeps=keeps)
+    V.ask(store, USER, RUN, [], item, Q, CHOICES, keeps=keeps or 'none')   # fix set of 7 Dec 2026, F1: a question names its keep-word, or none
     return V.answer(store, USER, RUN, [], item, words)
 
 

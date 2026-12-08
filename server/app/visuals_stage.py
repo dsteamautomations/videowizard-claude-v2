@@ -3253,8 +3253,11 @@ def _no_question(session, *items):
 
 
 NOT_APPLIED = ('{item}: the operator answered "{answer}" to "{question}" and the answer is not applied yet. Nothing more is made from {held} until '
-               'it is: propose the plan change the answer asks for with `--answers {item}` (the change must alter {held}). If the operator changed their '
-               'mind, ask again with `vw visuals ask`.')
+               'it is: propose the plan change the answer asks for with `--answers {item}` (the change must alter {held}). If the answer leaves {held} as it is, '
+               'or the operator changed their mind, ask the same question again with `vw visuals ask` and `--keeps "<the choice that changes nothing>"`: that answer '
+               'holds nothing.')   # fix set of 7 Dec 2026, F1: the keep-word way out is named (older way: "ask again" only; VW-29 was held twice)
+KEEPS_NEEDED = ('Say which choice leaves {item} as it is: `--keeps "<that choice, word for word>"` ({choices}), or `--keeps none` if every choice changes '
+                'something. Nothing was recorded: ask again with it.')
 
 
 def unapplied(session):
@@ -3301,8 +3304,9 @@ def ask(store, user, run, outputs, item, question, choices, cost_inr=None, keeps
     need(_item_kind(store, session, item), f'{item} is not a picture, a shot or an element of this run.')
     q = _open(session, item, question, choices, user['id'], cost_inr)
     keeps = str(keeps or '').strip()
-    need(not keeps or keeps in q['choices'], f"`--keeps` names one of the choices, word for word: the one that leaves {item} as it is ({' | '.join(q['choices'])}).")
-    if keeps:
+    need(keeps, KEEPS_NEEDED.format(item=item, choices=' | '.join(q['choices'])))   # fix set of 7 Dec 2026, F1. Older way: a question with no keep-word was taken, and every answer to it held the item
+    need(keeps in q['choices'] or keeps == 'none', f"`--keeps` names one of the choices, word for word: the one that leaves {item} as it is ({' | '.join(q['choices'])}); or `none`.")
+    if keeps in q['choices']:
         q['keeps'] = keeps
     for r in unapplied(session):   # asked again: the newest answer counts
         if r['item'] == item:
@@ -3310,7 +3314,7 @@ def ask(store, user, run, outputs, item, question, choices, cost_inr=None, keeps
     save_session(store, run, session)
     return {**q, 'next': f"Question recorded on {item}: the server hands it to the operator in the chat, in its turn: `vw visuals next`; "
                          f"nothing is made from {item} until then. After the answer "
-                         + (f'"{keeps}" the work goes on; after any other answer ' if keeps else '')
+                         + (f'"{keeps}" the work goes on; after any other answer ' if q.get('keeps') else '')
                          + f"nothing is made from {item} until a plan change proposed with `--answers {item}` applies it."}
 
 
@@ -3689,6 +3693,9 @@ def waiting(session, plan, code, take_rows, budget=None, gate=True):
         carded |= set(ids)
         add(shots[ids[0]]['start_frame'], 'Still end-frames · ' + ', '.join(ids) if len(ids) > 1 else f'Still end-frame · {sid}{title(shots[sid])}', 'takes', ids[0], ','.join(ids),
             'still end-frame to approve')
+    for sid, sh in shots.items():   # fix set, section 18: a still that failed three checks: the operator's card (never held back: it is an early decision)
+        if sid in gap_of and still_held(session, sid) and drawn_turn(session, plan, gap_of[sid], sh, shots) == ('', ''):
+            add(sh['start_frame'], f'Held still · {sid}{title(sh)}', 'takes', sid, sid, 'held still to answer')
     for e in plan.get('elements') or []:   # design/111 F10: approved once, on the References step, on the material's own card
         if e.get('material_spec') and not material_approved(session, e) and not correction_pending(session, material_key(e['id']), e['material_spec']):
             add(-1, f"Material spec to approve · {e['id']}", 'references', e['id'], 'specs', 'material spec to approve')
@@ -7109,6 +7116,7 @@ def set_motion(store, user, run, outputs, shot_id, name, content, rules_text='',
     own = [p['id'] for p in shared if re.search(r'\bid\s*=\s*["\']' + re.escape(p['id']) + r'["\']', text)]
     missing = [PARTS_OWN_ID.format(shot=shot_id, ids=', '.join(own))] if own else []   # release 1 of 27 Nov 2026, phase 3 part H: one refusal names every part (was: one upload for each)
     plan = guarded(lambda: current_plan(store, session))
+    need(not (still and still_held(session, shot_id)) or drawn_turn(session, plan, gap, shot, {shot_id: shot})[0] == 'still', STILL_WAITS.format(shot=shot_id))   # section 18
     prev = continues_from(plan, session, gap, shot)   # the critic's point 7: the still opens on the earlier drawing's approved still; the motion is built on its passed project
     on = opens_on(session, prev) if prev and still else {}
     if prev and still:   # release 2, F1: no still of a continuing drawing while the earlier one has no still in force (nor a passed project, the older order)
@@ -8325,6 +8333,120 @@ def held_answer(conn, store, user, run, outputs, shot_id, job_id, choice, quote,
             + ' Give a new `vw-motion-shot` helper the open musts' + (' and these words' if words else '') + ' to rebuild it, and check it again from round 1.'}
 
 
+STILL_ASK = 3   # fix set of 7 Dec 2026, row 4: after this many failed checks of a shot's still in a row, the operator is asked
+APPROVE_HOW = ' If the operator says to use it as it is, do not redo it: send their words (`vw visuals approve-against --shot {shot} --quote "<their words>"`).'   # said with every failed check of a drawn shot, so the operator's word reaches the server at once
+APPROVE_NOT_SEEN = '{shot}: a rule of its latest check is "not seen": take the frames it asks for and send the answer of the checker first; then approve against what fails.'
+APPROVE_NONE = '{shot}: nothing fails on its latest check; there is nothing to approve against. Run `vw visuals next`.'
+APPROVE_UNCHECKED = ('{shot}: its latest upload has no check yet: check it first and send the verdict; then, if a rule fails and the operator accepts it, approve against it.')
+APPROVE_ICON = '{shot}: its icon-style rule failed: that one is decided on its own card (keep it, change it or drop it), not here.'
+APPROVE_ALREADY = '{shot} is approved against its check already: nothing changed.'
+
+
+def failed_still_checks(session, shot_id):
+    """Fix set of 7 Dec 2026, row 4: how many checks of this shot's still failed a must in a row, up to now, counted from what the server holds
+    (the round number a still's verdict sends is not a count)."""
+    n, checks = 0, (session.get('motion_checks') or {}).get(shot_id) or []
+    for c in reversed(checks):
+        if not (c.get('still') and held_rules(c)) or c.get('brief_at') != checks[-1].get('brief_at'):   # section 18: other brief lines, other rules: the count starts again
+            break
+        n += 1
+    return n
+
+
+STILL_WAITS = '{shot}: its still has failed its check three times or more: the operator decides first on its card (`vw visuals next`). No new still until they answer.'
+STILL_CARD = ('{n} checks of this still have failed: the operator decides on its card (`vw visuals next`): use it as it is, or redo it with their words. '
+              'Do not redraw {shot} and do not ask them yourself.')
+STILL_ANSWERS = 'Answer with one of the buttons: Use it as it is, or Redo it (with what to change).'
+
+
+def still_held(session, shot_id):
+    """Fix set, section 18 (SK, 8 Dec 2026): the latest check of the shot when its still has failed `STILL_ASK` checks in a row and the operator
+    has not answered that check's card with "Redo it"; else None. The server's own stop: `drawn_turn` gives it no builder's turn, `set_motion`
+    takes no new still, the chat hands out its card. A failed icon-style must keeps its own way; a rule still "not seen" is answered first.
+    Older way (7 Dec): a sentence told the assistant to stop and ask, and nothing held it."""
+    rec = ((session.get('motion_checks') or {}).get(shot_id) or [None])[-1]
+    if not rec or failed_still_checks(session, shot_id) < STILL_ASK or icon_failed(rec) or any(r.get('pass') == NOT_SEEN for r in rec.get('rules') or []):
+        return None
+    return None if ((session.get('still_held') or {}).get(shot_id) or {}).get('at') == rec.get('at') else rec
+
+
+def still_held_answer(conn, store, user, run, outputs, shot_id, choice, quote, words=''):
+    """Section 18: the operator's answer on the card of a still that failed three checks: `use` approves it against its check (`approve_against`,
+    the card's answer as their words); `redo` with their words allows one more still, and a further failed check brings the card back at once."""
+    need(choice in ('use', 'redo'), STILL_ANSWERS)
+    if choice == 'use':
+        return approve_against(conn, store, user, run, outputs, shot_id, str(quote or '').strip() or 'Use it as it is')
+    need_free(conn, store, run, [shot_id])
+    session = session_of(store, run, outputs)
+    rec = still_held(session, shot_id)
+    if not rec:
+        last = ((session.get('motion_checks') or {}).get(shot_id) or [{}])[-1]
+        need(((session.get('still_held') or {}).get(shot_id) or {}).get('at') == last.get('at') and last.get('at'), f'{shot_id} has no still waiting for this answer.')
+        return {'recorded': True, 'already': True, 'for_the_assistant': f'{shot_id}: "Redo it" is recorded already: nothing changed.'}
+    need(str(words or '').strip(), "Say what to change in the still, in the operator's words.")
+    said = str(words).strip()
+    session.setdefault('still_held', {})[shot_id] = {'at': rec['at'], 'answer': 'redo', 'words': said, 'quote': quote, 'by': user['id'], 'when': datetime.now(timezone.utc).isoformat()}
+    save_session(store, run, session)
+    return {'recorded': True, 'for_the_assistant': f'{shot_id}: the operator wants the still redone: "{said}". Give these words to a `vw-motion-shot` helper for one more still, '
+                                                   'then upload it again with --still.'}
+
+
+def approve_against(conn, store, user, run, outputs, shot_id, quote):
+    """Fix set of 7 Dec 2026 (SK: the operator's approval wins over the server's check): the operator's words that a drawn shot is right as it
+    is, on its latest uploaded project. Its failed musts become notes on that check and stay let pass for the shot (`motion_waived`, read by
+    `motion_verdict`). A still (row 1) is stored as approved against the check, so its motion can start; a motion (row 2) is bound, to be
+    rendered and shown on its usual card. Older way: a still was redrawn with no end and no card; a motion waited for round 3."""
+    from . import motion, pictures
+    _motion_run(run)
+    need_free(conn, store, run, [shot_id])
+    need(str(quote or '').strip(), "Give the operator's own words that approve it (--quote).")
+    session = session_of(store, run, outputs)
+    _, _, _, shot = guarded(lambda: locate(store, session, shot_id or ''))
+    mine = sorted((p.get('at') or '', sha) for sha, p in (session.get('motion_projects') or {}).items() if p.get('shot_id') == shot['id'])
+    need(mine, APPROVE_UNCHECKED.format(shot=shot['id']))
+    sha = mine[-1][1]
+    row = session['motion_projects'][sha]
+    rec = next((c for c in reversed((session.get('motion_checks') or {}).get(shot['id']) or []) if c.get('sha256') == sha), None)
+    need(rec, APPROVE_UNCHECKED.format(shot=shot['id']))
+    names = held_rules(rec)
+    if rec.get('against') and not names:
+        return {'recorded': True, 'already': True, 'for_the_assistant': APPROVE_ALREADY.format(shot=shot['id'])}
+    need(not icon_failed(rec), APPROVE_ICON.format(shot=shot['id']))
+    need(not any(r.get('pass') == NOT_SEEN for r in rec.get('rules') or []), APPROVE_NOT_SEEN.format(shot=shot['id']))   # a rule not seen is not judged yet: nothing of it can be let pass
+    need(names, APPROVE_NONE.format(shot=shot['id']))
+    frame = ''
+    if row.get('still'):   # the card of an approved still shows its last frame, as a passed still's does
+        last = last_second(shot, session['source']['fps'])
+        frame = rec.get('frame_key') or (last_frame_key(conn, run, shot['id'], sha, last) if conn is not None else '')   # section 18: the frame the check was made on, kept with it
+        need(frame, STILL_FRAME.format(shot=shot['id'], sha=sha, last=last))
+    at = datetime.now(timezone.utc).isoformat()
+    let_pass = session.setdefault('motion_waived', {}).setdefault(shot['id'], {})
+    for r in rec.get('rules') or []:
+        if r.get('pass') is False and r.get('class') != 'should':
+            let_pass[pictures.rule_id(r['rule'])] = r['rule']
+            r['class'] = 'should'
+    for label in rec.pop('label_musts', None) or []:
+        let_pass[pictures.rule_id(label)] = label
+    rec['against'] = {'rules': names, 'quote': str(quote).strip(), 'by': user['id'], 'at': at}
+    said = '; '.join(f'"{n}"' for n in names)
+    if row.get('still'):
+        try:
+            png = hashlib.sha256(store.get(frame)).hexdigest()
+        except Problem:
+            png = frame
+        session.setdefault('motion_stills', {})[shot['id']] = {
+            'sha256': sha, 'frame_key': frame, 'png': png, 'parts': parts_in_force(session, motion.unpack(store.get(row['key']))).get('used') or {}, 'at': at,
+            **{k: v for k, v in row.items() if k in ('opens_on', 'opens_from')}, 'approved': {'png': png, 'quote': str(quote).strip(), 'by': user['id'], 'at': at, 'against': names}}
+        tell = (f"The still end-frame of {shot['id']} is approved against its check, on the operator's words: build its motion now without changing what the still shows, and "
+                f"upload it without --still. Let pass, and notes from now on for this shot: {said}.")
+    else:
+        session.setdefault('motion_bound', {})[shot['id']] = sha
+        tell = (f"{shot['id']} is taken as it is, on the operator's words: render it (`vw motion render --shot {shot['id']}`); its card then comes in the chat "
+                f"(`vw visuals next`). Let pass, and notes from now on for this shot: {said}.")
+    save_session(store, run, session)
+    return {'recorded': True, 'let_pass': names, 'for_the_assistant': tell, 'log': f"{shot['id']} approved against its check: {said}"}
+
+
 def passed_project(session, shot):
     """design/221 row 2: the sha of the shot's project that passed its fact check (the bound one, else the plan's with a clean verdict), else ''."""
     sha = (session.get('motion_bound') or {}).get(shot['id']) or ((shot.get('scene_motion') or {}).get('sha256') or '')
@@ -8356,6 +8478,8 @@ def drawn_turn(session, plan, gap, shot, shots):
     if not rec or any(r.get('pass') == NOT_SEEN for r in rec.get('rules') or []):
         return ('check-still' if row.get('still') else 'check'), ''
     if held_rules(rec):   # a failed must: its redo, unless the drawing is held after its last round
+        if row.get('still') and still_held(session, sid):
+            return '', ''   # section 18: three failed checks of the still: the operator's card, no builder
         if row.get('still') or int(rec.get('round') or 1) < HELD_ROUNDS + bool((session.get('motion_more') or {}).get(sid)):
             return kind, ''
         ans = (session.get('motion_held') or {}).get(sid) or {}   # release 2, F4: held, and the operator answered its card with Reject: rebuilt
@@ -8450,6 +8574,8 @@ def motion_verdict(store, user, run, outputs, body, conn=None):
     top = HELD_ROUNDS + bool((session.get('motion_more') or {}).get(shot['id']))   # design/221 row 18: round 4 only after "One more round"
     need(still or rnd <= top, HELD_LIMIT.format(shot=shot['id'], rnd=rnd, top=top))
     prev = ((session.get('motion_checks') or {}).get(shot['id']) or [None])[-1]
+    if still and prev and prev.get('still') and prev.get('sha256') == sha and any(r.get('pass') == NOT_SEEN for r in prev.get('rules') or []):
+        rnd = int(prev.get('round') or 1)   # section 18: nothing was redrawn: the check after a "not seen" is that check's round whatever number is sent, as for the animation. Older way: a new number looped for ever (VW-29, SH04's still)
     said = {pictures.rule_id(r.get('rule')): r for r in (prev or {}).get('rules') or []}
     fresh = {i for i, c in cmp.items() if c['state'] == 'ready' and said.get(i, {}).get('with_png') != c['png']} - idle   # fix set A1.2: a comparison not yet answered against the other drawing's picture as it is now
     same = (bool(prev) and prev.get('sha256') == sha and int(prev.get('round') or 1) == rnd
@@ -8462,7 +8588,9 @@ def motion_verdict(store, user, run, outputs, body, conn=None):
                    and (marks.get(i) == 'still' or (e.get('pass') != NOT_SEEN and not str(e.get('where') or '').startswith('not seen twice')))}
     got = {i: ({**r, 'pass': False, 'twice': True, 'where': f"not seen twice in round {rnd} ({r.get('need')})"} if same and r['pass'] == NOT_SEEN and earlier.get(i, {}).get('pass') == NOT_SEEN else r)
            for i, r in ((pictures.rule_id(r.get('rule')), r) for r in rules)}   # design/221 (the critic's A4): not seen twice in a round is a failed must
-    out_ = idle | ({i for i, r in got.items() if r.get('twice')} if still else set())   # the carry-over c1: on a still a rule not seen twice is left out (the animated drawing answers it): a still never loops on "not seen"
+    gone = set(prev.get('unseen') or []) if still and prev and prev.get('still') and prev.get('sha256') == sha else set()   # section 18: left out as "not seen twice" on this same still before: left out again, never asked a third time
+    unseen = {i for i, r in got.items() if r.get('twice') or (i in gone and r['pass'] == NOT_SEEN)} | (gone - set(got)) if still else set()
+    out_ = idle | unseen   # the carry-over c1: on a still a rule not seen twice is left out (the animated drawing answers it): a still never loops on "not seen"
     got, earlier = {i: r for i, r in got.items() if i not in out_}, {i: e for i, e in earlier.items() if i not in out_}
     judged = [(r['rule'], earlier[i]['pass']) for i, r in got.items() if r['pass'] == NA and i in earlier and isinstance(earlier[i].get('pass'), bool)]   # release 1, A4: a rule that passed or failed before keeps the existing rules
     need(not judged, MOTION_RULE_NA_JUDGED.format(shot=shot['id'], rule=str(judged[0][0])[:160], was='passed' if judged[0][1] else 'failed') if judged else '')
@@ -8485,6 +8613,9 @@ def motion_verdict(store, user, run, outputs, body, conn=None):
     musts = {pictures.rule_id(r.get('rule')) for c in (session.get('motion_checks') or {}).get(shot['id']) or [] for r in c.get('rules') or [] if r.get('class') == 'must'}
     rules = [{**r, 'class': 'must'} if r.get('twice') or pictures.rule_id(r['rule']) in musts else r for r in rules]   # design/221 (the critic's A5): once a must, always a must
     labels = label_musts(conn, store, session, run, plan, gap, shot, sha) if conn is not None else []   # row 17
+    let_pass = (session.get('motion_waived') or {}).get(shot['id']) or {}   # fix set of 7 Dec 2026, row 3: a rule the operator let pass on this shot (`approve_against`) is a note from then on, on the still and on the motion, while its words are the same. Older way: it failed again on the next check
+    rules = [{**r, 'class': 'should'} if pictures.rule_id(r['rule']) in let_pass else r for r in rules]
+    labels = [l for l in labels if pictures.rule_id(l) not in let_pass]
     failed = [r for r in rules if r['pass'] is False and r['class'] == 'must']
     notes = [r['rule'] for r in rules if r['pass'] is False and r['class'] == 'should']
     blind = [{'rule': r['rule'], 'need': str(r.get('need') or '')} for r in rules if r['pass'] == NOT_SEEN]
@@ -8493,7 +8624,7 @@ def motion_verdict(store, user, run, outputs, body, conn=None):
            'rules': [{k: (str(r.get(k))[:500] if k not in ('pass', 'carried') else r[k]) for k in ('n', 'group', 'rule', 'pass', 'class', 'kind', 'where', 'fix', 'need', 'why', 'carried', 'with_png') if k in r}
                      for r in rules][:80],
            **({'label_musts': labels} if labels else {}), 'answered': answered((session.get('motion_projects') or {}).get(sha)), 'brief_at': brief_at,   # the critic's A1: the rules and brief it answered
-           **({'still': True} if still else {'round_said': sent}), 'by': user['id'], 'at': datetime.now(timezone.utc).isoformat()}
+           **({'still': True, **({'frame_key': frame} if frame else {}), **({'unseen': sorted(unseen)} if unseen else {})} if still else {'round_said': sent}), 'by': user['id'], 'at': datetime.now(timezone.utc).isoformat()}
     session.setdefault('motion_checks', {}).setdefault(shot['id'], []).append(rec)
     names = [r['rule'] for r in failed] + labels
     bound = session.setdefault('motion_bound', {})   # the critic's A1: the server notes the passed project for its shot; the render follows with no plan change
@@ -8522,15 +8653,17 @@ def motion_verdict(store, user, run, outputs, body, conn=None):
         nxt = (f"Held after round {rnd}: {len(names)} must rule{' still fails' if len(names) == 1 else 's still fail'}. Render it (`vw motion render --shot {shot['id']}`): "
                "the operator decides on its card in the chat (`vw visuals next`): select it anyway with a reason, reject it, or one more round"
                + ('.' if top > HELD_ROUNDS else ' (once).'))
+    elif still and names and failed_still_checks(session, shot['id']) >= STILL_ASK:   # fix set of 7 Dec 2026, row 4. Older way: redo, with no end (VW-29: seven failed checks of one still)
+        nxt = STILL_CARD.format(n=failed_still_checks(session, shot['id']), shot=shot['id'])   # section 18: the server's card. Older way (7 Dec): STILL_STOP, a sentence for the assistant
     elif still and names:
         nxt = (f"{len(names)} rules failed on the still: give them to a vw-motion-shot helper for {shot['id']} to redo the still (the still's rounds do not count "
-               "against the animation's three).")
+               "against the animation's three)." + APPROVE_HOW.format(shot=shot['id']))
     elif still and not blind:
         nxt = (f"The still end-frame passed ({n_notes}): the operator approves it in the chat (`vw visuals next`); build the motion only after the approval, "
                "without changing what the still shows." + (' Its approval stays: the picture is the same as the one approved.' if still_approved(session['motion_stills'][shot['id']]) else ''))
     elif names:
         nxt = (f"{len(names)} rules failed: give them to a vw-motion-shot helper for {shot['id']} to redo (round {rnd + 1}; after round 3 the drawing is held)"
-               + (f", with the {n_notes} to fix in the same redo." if notes else '.') + (f" {len(blind)} rules not seen are answered in the next round." if blind else ''))
+               + (f", with the {n_notes} to fix in the same redo." if notes else '.') + (f" {len(blind)} rules not seen are answered in the next round." if blind else '') + APPROVE_HOW.format(shot=shot['id']))
     elif blind:
         nxt = (f"{len(blind)} rules not seen: take these frames (`vw motion snapshot --shot {shot['id']} --at … --crop …`) and give them to the same checker for these rules "
                f"only, then send its verdict with the same round ({rnd}); nothing is rebuilt: " + '; '.join(f"\"{b['rule']}\": {b['need']}" for b in blind))

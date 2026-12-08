@@ -1379,6 +1379,8 @@ def expected(session, plan, take_rows, now=None):
             state = _pictures_state(session, plan, mine, now, len(sh.get('states') or []) if kind == 'steps' else 1)
         if kind == 'drawn' and state in ('none', 'making', 'checking', 'redo'):
             turn = V.drawn_turn(session, plan, gap, sh, shots)   # fix set A1.4: whose turn it is
+            if turn == ('', '') and V.still_held(session, sid):
+                state = 'held'   # fix set, section 18: its still failed three checks: it waits for the operator's card, not for a builder (and is never called stuck for want of one)
             if state == 'redo' and turn == ('', '') and _rejected_take(session, sid, take_rows):
                 turn = ('motion', '')   # F15: the operator rejected its render: its builder
             wait = V.parts_wait(plan, session) if wait is None else wait

@@ -1528,7 +1528,7 @@ def _round_v2(ctx, every, step):
                 return V.set_aside(store, user, run, outputs, eid, words or quote)
             unmade.append(_v2_item(f'setmake:{eid}', 'reference set to make', '', names[eid], WORDS['ask_make'], run_, chat, line, _key=f'set:{eid}', _eid=eid, _person=person))
     items = back + sorted(sets, key=lambda i: not i['_first']) + unmade   # "To judge": the sets Claude suggests making again or is unsure of first; then "Could not be made"
-    if waiting and step in (2, 'rewrite'):   # (also while a sent-back set waits for its rewrite: ref_sets.round_rest takes it then, the operator answers both in one visit) the first sets are judged before the others are ordered
+    if waiting and ref_sets.rest_open(session, rd):   # fix set of 6 Dec 2026, C: asked exactly when ref_sets.round_rest takes the yes, also while a sent-back set is made again (older way: only at step 2 or 'rewrite'); the first sets are judged before the others are ordered
         many = len(waiting) != 1
         # design/211 review, C5: a person shown in a made picture always gets a set, so "Leave out" never covers one; the line names the shots that lose a reference
         wf = {e: facts(e) for e in waiting}
@@ -2066,6 +2066,23 @@ def _waiting_cards(ctx):
                                f"{title(group)}: held after round {rec.get('round')}: {len(musts)} must rule{' still fails' if len(musts) == 1 else 's still fail'}. What do you decide?",
                                run_, buttons, text='\n'.join('- ' + m for m in musts),
                                show=[{'key': k, 'name': f'{group}-{n}'} for k, n in ((res.get('key'), 'drawing.mp4'), (res.get('sheet_key'), 'frames.jpg')) if k], name=title(group), head=P.heading_text(session, plan, [group])))
+        elif kind == 'held still to answer':   # fix set, section 18 (SK, 8 Dec 2026): a still end-frame that failed its check three times: the still, the failed rules in full, two answers
+            rec = V.still_held(session, group)
+            if not rec:
+                continue
+            n = V.failed_still_checks(session, group)
+
+            def run_(choice, quote, words, group=group):
+                out = V.still_held_answer(conn, store, user, run, outputs, group, choice, quote, words)
+                if not out.get('already'):
+                    _decided(conn, run, user, f'shot {group}', 'fix set, section 18 (a still that failed three checks, decided in the chat)',
+                             'the still used as it is, against its check' if choice == 'use' else f'the still to be redone: "{words}"', words or quote)
+                return out
+            items.append(_item(f"held-still:{group}:{str(rec.get('sha256'))[:10]}:{n}", 'held still', where,
+                               f"{title(group)}: this still has failed its check {n} times. Use it as it is, or redo it?", run_,
+                               [_button('Use it as it is', 'use'), _button('Redo it', 'redo', words=True, tell='Ask the operator what to change in the still, in their words.')],
+                               text='\n'.join('- ' + m for m in V.held_rules(rec)) + ('' if rec.get('frame_key') else '\n(The picture of the still could not be shown here.)'),
+                               show=[{'key': rec['frame_key'], 'name': f'{group}-still-end.png'}] if rec.get('frame_key') else [], name=title(group), head=P.heading_text(session, plan, [group])))
         elif kind in ('drawing spec to approve', 'material spec to approve'):
             key = V.material_key(group) if kind.startswith('material') else group
             specs = specs or {v['key']: v for v in _spec_views(ctx)}   # design/209: the plain words the page shows, a size the operator approved earlier in the film said once
@@ -2247,7 +2264,10 @@ def _gap_mark(session, shots):
 def gap_waits(session):
     """Release 1 of 27 Nov 2026, part H: the next-step sentence for each gap the operator did not record yet, with their comment."""
     rows = [(gid, w.get('words') if isinstance(w, dict) else w) for gid, w in (session.get('chat_record_wait') or {}).items() if gid not in (session.get('recorded_gaps') or {})]
-    return ' '.join(f'Gap {gid} is not recorded: the operator said "{words}". Change what they ask; the gap is then asked again.' for gid, words in rows)
+    return ' '.join(f'Gap {gid} is not recorded: the operator said "{words}". Change what they ask; the gap is then asked again. ' + GAP_WAY_OUT.format(gap=gid) for gid, words in rows)
+
+
+GAP_WAY_OUT = 'If they want nothing changed, record it with their words: `vw visuals record --gaps {gap} --quote "<their words>"`.'   # fix set of 7 Dec 2026, F2. Older way: no way out was named; a gap whose comment asked no change was never asked again (VW-29, defect 95)
 
 
 def _footage_items(ctx):
@@ -2305,7 +2325,7 @@ def _record_items(ctx):
             s = V.session_of(ctx['store'], ctx['run'], ctx['outputs'])
             s.setdefault('chat_record_wait', {})[gid] = {'words': words, 'mark': mark}
             V.save_session(ctx['store'], ctx['run'], s)
-            return {'for_the_assistant': words}
+            return {'for_the_assistant': words, 'next': GAP_WAY_OUT.format(gap=gid)}
         ids = [s['id'] for s in shots]
         names = V.shot_names(plan, session)
         head = (f'{V.coded(names, ids[0])}\n' if len(ids) == 1 else '') + P.heading_text(session, plan, ids)

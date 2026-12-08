@@ -1539,8 +1539,8 @@ class MotionTool(Write):   # design/130: a helper's check or snapshot, run on th
 class MotionVerdict(Write):   # design/130 §4 step 5: the fact checker's verdict on one uploaded project
     shot_id: str
     sha256: str = Field(pattern=r'^[0-9a-f]{64}$')
-    round: int = Field(default=1, ge=1, le=10)
-    stranger: list[str] = Field(default_factory=list, max_length=20)
+    round: int = Field(default=1, ge=1, le=999)   # fix set of 7 Dec 2026, row 5: a still's rounds are not counted by the server, and a long loop reached 11 (older way: le=10, refused)
+    stranger: list[str] = Field(default_factory=list, max_length=200)   # row 5: the server keeps the first 20 (older way: 21 were refused)
     rules: list[dict] = Field(min_length=1, max_length=80)
 
 
@@ -1553,6 +1553,23 @@ class SubjectRule(Write):   # design/130 §4 step 8
 @app.post('/api/runs/{run_id}/visuals/motion/verdict')
 def visuals_motion_verdict(run_id: UUID, body: MotionVerdict, user=User, conn=DB):
     return _visuals_call(conn, user, run_id, body, lambda run, outputs: visuals_stage.motion_verdict(storage(), user, run, outputs, body_dict(body), conn=conn))
+
+
+class ApproveAgainst(Write):   # fix set of 7 Dec 2026: the operator's approval wins over the server's check
+    shot_id: str = Field(min_length=1, max_length=120)
+    quote: str = Field(min_length=1, max_length=2000)
+
+
+@app.post('/api/runs/{run_id}/visuals/approve-against')
+def visuals_approve_against(run_id: UUID, body: ApproveAgainst, user=User, conn=DB):
+    def go(run, outputs):
+        out = visuals_stage.approve_against(conn, storage(), user, run, outputs, body.shot_id, body.quote)
+        if not out.get('already'):   # the operator's decision is a line of the run's log, with their words and every rule let pass
+            from . import chat_flow
+            chat_flow._decided(conn, run, user, f'shot {body.shot_id}', "fix set of 7 Dec 2026 (approved against the check, on the operator's words)",
+                               'approved against the check: ' + '; '.join(f'"{n}"' for n in out['let_pass']), body.quote)
+        return out
+    return _visuals_call(conn, user, run_id, body, go)
 
 
 @app.post('/api/runs/{run_id}/visuals/motion/rule')

@@ -565,7 +565,7 @@ def test_the_other_sets_are_ordered_on_the_operators_word():
     tile = jobs(conn)['TILE']
     assert [p['id'] for p in tile['parents']] == ['f-tile-under', SHEET] and RS.FROM_FOOTAGE in tile['prompt'] and VS.KEPT_DRAWN_LINE in tile['prompt']
     assert VS.material_sentence(el('BRICK')) in jobs(conn)['BRICK']['prompt'] and jobs(conn)['BRICK']['prompt'].count('Material spec, Brick') == 1
-    assert refused(lambda: RS.round_rest(conn, store, USER, RUN, [], 'again')) == RS.REST_NOT_NOW      # the second go is given once
+    assert refused(lambda: RS.round_rest(conn, store, USER, RUN, [], 'again')) == RS.REST_ALREADY      # the second go is given once (fix set of 6 Dec 2026, C; older way: REST_NOT_NOW)
 
 
 def test_the_second_go_is_not_taken_before_the_first_sets_are_back_and_looked_at():

@@ -236,7 +236,7 @@ def finished():
 
 def test_a34_a_finished_drawing_is_shown_while_a_question_waits_and_only_once():
     store = finished()
-    VS.ask(store, USER, NEW, [], 'IM1', 'Which wall is shown?', ['the north wall', 'the south wall'])
+    VS.ask(store, USER, NEW, [], 'IM1', 'Which wall is shown?', ['the north wall', 'the south wall'], keeps='none')
     out = C.next_item(FakeConn([drawn_job()]), store, USER, NEW, [])
     assert out['item']['id'] == 'question:IM1'
     assert out['show'] == [{'key': 'run-1/takes/job-7.mp4', 'name': 'MO1-drawing.mp4', 'say': 'Gap G1, shot 1 (MO1): made and checked, 1 note. You judge it on the page with the others.'}]
@@ -248,8 +248,8 @@ def test_a34_a_finished_drawing_is_shown_while_a_question_waits_and_only_once():
 
 def test_a34_a_drawing_finished_while_an_answer_is_recorded_comes_with_that_answer():
     store = finished()
-    VS.ask(store, USER, NEW, [], 'IM1', 'Which wall is shown?', ['the north wall', 'the south wall'])
-    VS.ask(store, USER, NEW, [], 'VS1', 'Which yard?', ['the front yard', 'the back yard'])
+    VS.ask(store, USER, NEW, [], 'IM1', 'Which wall is shown?', ['the north wall', 'the south wall'], keeps='none')
+    VS.ask(store, USER, NEW, [], 'VS1', 'Which yard?', ['the front yard', 'the back yard'], keeps='none')
     first = C.next_item(FakeConn([]), store, USER, NEW, [])   # no drawing is rendered yet
     assert 'show' not in first
     out = C.answer(FakeConn([drawn_job()]), store, USER, NEW, [], first['item']['id'], 'c1', 'the north wall')

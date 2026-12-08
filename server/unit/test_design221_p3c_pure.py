@@ -375,7 +375,7 @@ def test_a_failed_must_on_the_still_sends_it_back_and_its_rounds_are_its_own():
     sha = upload(store, still=True)
     out = still_verdict(store, sha, {SOLID: False})
     assert out['next'] == ("1 rules failed on the still: give them to a vw-motion-shot helper for MO1 to redo the still (the still's rounds do not count against "
-                           "the animation's three).")
+                           "the animation's three)." + VS.APPROVE_HOW.format(shot='MO1'))   # fix set of 7 Dec 2026: the way to send the operator's approval is named (older way: the redo only)
     assert chat(store, 'still end-frame') == [] and 'motion_stills' not in saved(store)
 
 

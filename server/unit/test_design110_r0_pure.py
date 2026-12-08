@@ -37,7 +37,7 @@ def put(store, s):
 
 def test_a_question_is_asked_once_shown_everywhere_and_answered_by_the_operator():
     store = start_store()
-    out = VS.ask(store, USER, RUN, [], 'K1', 'Which brick length: 230 mm or 190 mm?', ['230 mm (one more picture, 4 INR)', '190 mm'], cost_inr=4.0)
+    out = VS.ask(store, USER, RUN, [], 'K1', 'Which brick length: 230 mm or 190 mm?', ['230 mm (one more picture, 4 INR)', '190 mm'], cost_inr=4.0, keeps='none')   # fix set of 7 Dec 2026, F1: a question names its keep-word, or none
     assert out['item'] == 'K1' and 'nothing is made from K1' in out['next']
     q = saved(store)['questions']['K1']
     assert q['question'].startswith('Which brick') and len(q['choices']) == 2 and q['by'] == USER['id'] and q['cost_inr'] == 4.0 and q['at']

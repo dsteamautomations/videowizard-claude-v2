@@ -162,6 +162,7 @@ LOOK_LINE_WORDS = ('{eid}: {pic}: the line "{check}" ({id}) needs one plain sent
                    'fact of the drawing. Add it and send the file again (`vw visuals round --looks <file>`).')
 REST_NOT_NOW = 'The other sets are ordered once the first sets are back and have their look: not now.'
 REST_NONE = 'No set waits to be ordered.'
+REST_ALREADY = 'The other sets are ordered already.'   # fix set of 6 Dec 2026, C: the yes sent twice (older way: REST_NOT_NOW)
 REST_CAP = ('The other {n} sets need about ₹{x}, and ₹{spent} is spent of the ₹{cap} limit of this film: none was ordered. Leave some things out, or ask the '
             'owner to set another limit for this film.')   # design/213: no longer said; LIMIT_PLAIN is
 LIMIT_PLAIN = 'These cannot be made now: the film has reached the limit its owner set. Ask the owner to raise it.'   # design/213: the limit of a v2 round, with no amount
@@ -1378,13 +1379,28 @@ def rest_by_check(conn, store, user, run, outputs, out):
     return {**out, 'rest_ordered': queued, 'errors': errors, 'pass': V._round_pass(session, session['round']), 'then': then}
 
 
+def rest_open(session, rd):
+    """Fix set of 6 Dec 2026, C (SK: "Yes, take it"): "Make the other sets" is asked and taken now. One test for the card (chat_flow) and for
+    `round_rest`, so the question is offered exactly when its yes is taken: the first sets are with the operator (2, 'rewrite'), or every set
+    still being made or waiting for its look is one made again (its first make was back and looked at; a second make follows the operator's answer
+    on the first, or a change of its plan, spec or photo since: `visuals_stage.set_make`). Older way: refused, and not on the card, while a sent-back set was being made again or waited for its look."""
+    at = state(session, rd)
+    if at not in ('making', 'looking'):
+        return at in (2, 'rewrite')
+    return all(makes(session, eid, r) > 1 for eid, r in _sets(rd)
+               if V._set_rows(session, eid, r['set'], ('generating',)) or (V._set_rows(session, eid, r['set']) and not looked(session, eid, r)))
+
+
 def round_rest(conn, store, user, run, outputs, quote):
     """The second go, on the operator's word: every set of `round['rest']` ordered, or none (LIMIT_PLAIN). Refuses REST_NOT_NOW, REST_NONE.
     Returns {'pass', 'queued': [eid], 'errors': {eid: message}, 'cost_inr', 'then': ALL_MAKING}. It is taken while the first sets are with
-    the operator, also when one of them waits for its rewrite: the operator answers both in one visit."""
+    the operator, also when one of them waits for its rewrite: the operator answers both in one visit; and while a set is made again
+    (`rest_open`). Sent a second time: REST_ALREADY."""
     session = V.session_of(store, run, outputs)
     rd = session.get('round')
-    V.need(V.round_v2(session) and rd.get('go', 1) == 1 and state(session, rd) in (2, 'rewrite'), REST_NOT_NOW)
+    V.need(V.round_v2(session), REST_NOT_NOW)
+    V.need(rd.get('go', 1) == 1, REST_ALREADY)   # fix set of 6 Dec 2026, C. Older way: the yes sent twice was told REST_NOT_NOW
+    V.need(rest_open(session, rd), REST_NOT_NOW)   # older way: refused while a sent-back set was being made again, or waited for its look
     rest = rest_of(rd)
     V.need(rest, REST_NONE)
     spent, cap, one = V._set_budget(run, session, V.visuals_spend(conn, run))

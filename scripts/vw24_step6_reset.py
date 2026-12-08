@@ -26,6 +26,8 @@ CLEARED = {   # every session key the drawn graphics of step 6 write (grep `sess
     'motion_checks': "the checkers' verdicts by round (design/130, 221 phase 2)",
     'motion_bound': 'the project bound to its shot at its clean verdict or when held (design/221, the critic\'s A1)',
     'motion_stills': 'the still end-frames and their approval (design/221 row 3)',
+    'motion_waived': 'the rules the operator let pass on a shot (fix set of 7 Dec 2026)',
+    'still_held': 'the operator\'s "Redo it" on a still that failed three checks (fix set, section 18)',
     'motion_parts': 'the shared parts upload and a rejection (design/221 row 1)',
     'motion_parts_approved': 'the approved shared parts (design/221 row 1)',
     'motion_held': "the operator's answer on a held drawing's card (design/221 row 18)",

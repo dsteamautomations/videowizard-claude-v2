@@ -2245,7 +2245,7 @@ def _round_one(a, base):
 
 
 VISUALS_WHAT = ['prepare', 'treatment', 'sequence', 'budget', 'check', 'propose', 'select', 'accept', 'revise', 'elements', 'round', 'search', 'pick', 'nothing-fits', 'frame', 'supply', 'own', 'web',
-                'image', 'approve', 'reject', 'bind', 'packet', 'generator', 'prepare-take', 'take', 'status', 'fetch', 'review', 'still', 'asset', 'generations', 'record', 'feedback', 'footage', 'clip', 'reuse', 'spec', 'measure', 'unplace', 'fix', 'note', 'ask', 'answer', 'not-this', 'draw', 'font', 'scene', 'plan-join', 'plan', 'next', 'decide', 'card', 'page', 'cap', 'likeness', 'digest', 'trial', 'look', 'pictures', 'boards']   # design/113; design/117   # design/74 L26, L7; design/76; design/73; design/79; design/106 N4
+                'image', 'approve', 'reject', 'bind', 'packet', 'generator', 'prepare-take', 'take', 'status', 'fetch', 'review', 'still', 'asset', 'generations', 'record', 'feedback', 'footage', 'clip', 'reuse', 'spec', 'measure', 'unplace', 'fix', 'note', 'ask', 'answer', 'approve-against', 'not-this', 'draw', 'font', 'scene', 'plan-join', 'plan', 'next', 'decide', 'card', 'page', 'cap', 'likeness', 'digest', 'trial', 'look', 'pictures', 'boards']   # design/113; design/117   # design/74 L26, L7; design/76; design/73; design/79; design/106 N4
 
 
 # design/106 T3: each subcommand takes only the flags it reads; any other is refused by name, before anything reaches the server
@@ -2257,7 +2257,7 @@ VISUALS_FLAGS = {
     'prepare': set(), 'budget': set(), 'cap': {'inr', 'quote'}, 'elements': set(), 'feedback': set(), 'check': {'file'}, 'propose': {'file', 'answers'}, 'plan': set(), 'treatment': {'file', 'quote', 'accept', 'send_back', 'notes'}, 'plan-join': {'base', 'gaps', 'rebuild'},
     'select': {'gap', 'choice', 'job', 'notes', 'timing', 'quote', 'in_s'}, 'accept': {'gaps', 'quote'}, 'next': {'one'}, 'decide': {'item', 'choice', 'quote', 'notes', 'one'}, 'card': {'file', 'one'}, 'page': {'url', 'record', 'uploaded', 'pictures_again'}, 'revise': {'gap', 'notes', 'quote'}, 'record': {'gap', 'gaps', 'quote'},
     'round': {'file', 'verdicts', 'picks', 'sets', 'quote', 'undo', 'answer', 'verdict', 'golden', 'words', 'make', 'aside', 'back', 'rest', 'rewrite', 'looks', 'things'},   # design/177: the page's step-2 actions; design/211 part B: the second go, the rewrite, the looks at the sets
-    'search': {'element', 'keywords', 'quote', 'source'}, 'ask': {'item', 'question', 'choices', 'cost', 'keeps'}, 'answer': {'item', 'answer'}, 'not-this': {'element'}, 'pick': {'search', 'n', 'note', 'quote'}, 'nothing-fits': {'search', 'reason'},
+    'search': {'element', 'keywords', 'quote', 'source'}, 'ask': {'item', 'question', 'choices', 'cost', 'keeps'}, 'answer': {'item', 'answer'}, 'approve-against': {'shot', 'quote'}, 'not-this': {'element'}, 'pick': {'search', 'n', 'note', 'quote'}, 'nothing-fits': {'search', 'reason'},
     'frame': _PLACE, 'supply': _PLACE, 'web': _PLACE, 'own': {'element', 'file', 'url', 'name', 'words'},   # design/177; VW-25 issue 11: --words
     'image': {'file', 'element', 'name', 'kind', 'prompt', 'parents', 'size', 'quality', 'answer', 'variants', 'end_answer', 'shot', 'subject', 'role', 'golden', 'region', 'end_region'},   # design/111 F11
     'approve': {'file', 'ref', 'sha', 'quote', 'again'}, 'reject': {'ref', 'notes', 'quote'}, 'fix': {'ref'},
@@ -2894,6 +2894,11 @@ def cmd_visuals(a):
     if a.what == 'answer':
         out = write(base + '/answer', {'item': a.item, 'answer': a.answer or ''})
         emit(out, 0, out.get('next') or 'Answer recorded.')
+    if a.what == 'approve-against':   # fix set of 7 Dec 2026: the operator's words that a drawn shot is right as it is; the server lets its failed rules pass
+        if not a.shot or not str(a.quote or '').strip():
+            emit({'action': 'refused', 'message': 'Give the shot and the operator\'s own words: `vw visuals approve-against --shot <shot> --quote "<their words>"`.'}, 2)
+        out = write(base + '/approve-against', {'shot_id': a.shot, 'quote': a.quote.strip()})
+        emit(out, 0, out.get('for_the_assistant') or 'Recorded.')
     if a.what == 'not-this':   # design/111 F12: built by the server from the round, one model call and the rejections
         out = write(base + '/not-this', {'element_id': a.element})
         emit(out, 0, (out.get('next') or '') + ' ' + '; '.join(out.get('lines') or []))
@@ -3055,6 +3060,17 @@ def cmd_visuals(a):
             items = _json_file(m, a.file)
             if not isinstance(items, list):
                 emit({'action': 'refused', 'message': f'{a.file} must be a list of {{element, kind, prompt, name, parents, size, quality}}.'}, 2)
+            faults = []   # defect 94: every row is checked before anything is sent, so a fault in a later row leaves nothing queued and paid
+            for n, it in enumerate(items, 1):
+                if not isinstance(it, dict):
+                    faults.append(f'Row {n} is not an object: write it as {{"element": …, "kind": …, "prompt": …}}.')
+                elif not it.get('element') or not isinstance(it['element'], str):
+                    faults.append(f'Row {n} has no `element`: give it the id of the element the picture is for, as text.')
+                elif not isinstance(it.get('parents') or [], (str, list)) or not all(isinstance(p, str) for p in it.get('parents') or []):
+                    faults.append(f'Row {n} ({it["element"]}): `parents` must be a list of picture ids as text, for example ["3f9a…", "7c1e…"], or one text with commas; '
+                                  'it holds something else (an object or a number).')
+            if faults:
+                emit({'action': 'refused', 'message': f"{a.file} has {len(faults)} row(s) to correct. {' '.join(faults)} Nothing was queued; correct the file and run it again."}, 2)
             queued, warned = [], []
             unkinded = [str(it.get('element')) for it in items if isinstance(it, dict) and not it.get('kind')]
             if unkinded:   # design/139 R10: a picture's kind decides its checks; it is never assumed
