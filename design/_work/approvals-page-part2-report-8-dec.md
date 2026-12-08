@@ -14,6 +14,9 @@ Built on the branch `approvals-page` in the worktree `vw2-approvals-page`. **Not
 | `5a7dba6` | What the review round found (below) |
 | `f88ec75` | This report |
 | `77517f9`, `57b6600` | What the second look found (points 8 to 10 below); every route of the page gives the one plain sentence |
+| `e477c89` | SK's rule for reference pictures; the list for test S29 (section 18); one field kept apart (point 11) |
+| `592807e` | **Test S29, built on SK's word ("Yes, build S29")**: the operator's reference pictures go to the picture service with the request for the new try |
+| the commit after it | What the review of that build found (points 18 to 22 below); this report |
 
 Versions: server `0.142.0`, plugin `0.121.0`, `PLUGIN_MIN_VERSION` `0.121.0` (an older tool is told to update).
 
@@ -29,9 +32,10 @@ Versions: server `0.142.0`, plugin `0.121.0`, `PLUGIN_MIN_VERSION` `0.121.0` (an
 
 | Suite | Result |
 |---|---|
-| Server unit suite, full (`server/unit`), run again after the last change | 5,325 passed, 9 skipped, 2 failed. Neither failure is from this work (see "Found on the way") |
-| Plugin suite (`plugin/tests`) | 762 passed |
-| The page's database tests (`server/tests/test_approvals.py`, throwaway Postgres in Docker) | 11 passed |
+| Server unit suite, full (`server/unit`), run again after test S29 and its review | 5,345 passed, 9 skipped, 3 failed. Two are the old failures, not from this work (see "Found on the way"). The third came from the last change of this work: a stand-in in an older test did not take a new word. It was corrected with one line after the run; that test and the 17 test files around the change then passed (328 tests). The full suite was not run again after that one line |
+| Plugin suite (`plugin/tests`) | 762 passed (the plugin is unchanged by test S29; not run again) |
+| The page's database tests (`server/tests/test_approvals.py`, throwaway Postgres in Docker), run again after test S29 | 11 passed |
+| Test S29 (`server/unit/test_s29_given_pictures_pure.py`, 18 tests; 3 new and 2 extended in `test_approvals_again_pure.py`) | Pass. Seen to fail before the code, except three: one guards that a request with no operator picture is unchanged, one that a reason said in the chat still joins "Not this" (both pass without the new code, as they should), and the test that the brief carries the line was written after its code (it was then seen to fail with the two lines taken out) |
 | New browser tests (`test_approvals_browser_pure.py`, Chromium, the real page file against a stand-in at `fetch`) | 21 passed: all eight screens, 58 things with 95 pictures, 36 lines of step 6, the Send card and the result, the in-between states, a save that fails, news while typing, a second tab, narrow and dark, a picture that does not load, an empty round, make another with reference pictures |
 | The 19 browser files of the earlier designs, adapted to the server's page | Pass (inside the full run) |
 | Plugin compile check and Python 3.9 grammar check | Pass |
@@ -60,6 +64,21 @@ Found by a second look at the approved test list, line by line:
 10. A fault in the tool, corrected (test first, seen to fail): if a download of reference pictures stopped and the operator sent more answers before the command was run again, the kept reference pictures were deleted unread. Now they go with the new hand-over. Only the pictures and the operator's words about them carry over: the list of what the cut-off hand-over recorded, and its sentence on what to do next, are not printed again (the answers are recorded on the server and the new hand-over says what is next).
 11. Found while reading the picture-making path for test S29, corrected (test first, seen to fail): the operator's reference pictures were kept in the same field of the film's record as the guides of the AI video shots (`guides`), under the line's key. Nothing failed, but code that walks the video guides would have met them. They are now kept apart (`given_pictures`).
 
+Found while building test S29 (section 18), all corrected:
+12. An order with no reference of the film and one picture of the operator's would have been sent as a new picture with no picture attached, while its words said "Image 1 is a guide". The kind of the call is now decided after the operator's pictures are counted. Found by the review before the code; a test holds it.
+13. The job line SK approved put the operator's words in quote marks. In a prompt of this tool quoted words are lettering to show in the picture, so the model could have drawn the sentence as text. The line is reworded with no quote marks, and the words are said once, not once a picture (section 18, "As built", point 1). This differs from the approved wording and is SK's to confirm.
+14. A question's choice keeps the operator's words beside the answer, not as the reason of the rejection, so the request would have said nothing of them. The words are now kept with the pictures (test first, seen to fail).
+15. Not in the approved list, added: when the first new try fails Claude's check, the server has it made again once by itself before the operator sees anything. That remake would have gone without the operator's pictures. It now carries them ("As built", point 2). SK can take this out.
+16. The first wording of "could not be read" did not say it was the operator's picture. Reworded.
+17. Two of my own tests were wrong, not the code: the test film had no person, and a motion brief could not be built on the film of the page tests. Both tests were corrected.
+
+Found by the review of the finished build (`592807e`), all corrected, tests first:
+18. **The same words twice in one prompt, with opposite meanings.** Every word said with a rejection joins the thing's "Not this" list, which every later prompt of that thing carries (design/111 F12). My S29 tests set the rejection up by hand, so they never met that. In the real flow "Like this, at dusk" would have been in the new request once under "Not this" and once as what the operator asks. It also showed a fault of Part 2 that needs no picture: the page asks "What should the new one show?" with "No, make another" (section 16 R1), and those words were written as a thing to avoid. Now words given on the page with "No, make another", and words given with reference pictures, are a wish: kept with the rejection, given to the assistant, never a line of "Not this". A reason said in the chat, and a correction with words alone, join the list as before (design/35 row 562). This changes what a paid request says, so it is SK's to confirm.
+19. Any failed job ended the try: after a busy picture service or a timeout the operator's pictures would have been lost with nothing made. Now only a refusal by the picture service ends it; after any other failure the next order carries them again.
+20. "An operator's reference picture was attached." was written on the picture's record, which the assistant does not read. It is now in the job's own error, which the assistant, the page and the run's log read.
+21. The sentence that tells the assistant who sends the pictures promised it for every line. It now says: for a picture that is made again the server sends them; for a motion graphic (HyperFrames) its brief names them; for anything else the assistant's words carry them.
+22. The test that the brief of a motion graphic carries the line was written after its code. It was checked the other way: with the two lines taken out it fails; they are back.
+
 Where the tests of three lines of the list are, for a reader who looks for them:
 - B11 (step 7's player, "Go to N s", words in time, play both): `test_design222_browser_pure.py` and `test_design223_browser_pure.py`, adapted to the server's page.
 - B18 (the operator's own picture): `test_design212_browser_pure.py`, `test_minor_edit_browser_pure.py`, `test_vw25_own_browser_pure.py`; the server's side in `tests/test_approvals.py`.
@@ -69,7 +88,12 @@ Where the tests of three lines of the list are, for a reader who looks for them:
 
 | Left out | Why, and what it means |
 |---|---|
-| The request for a new try does not attach the operator's reference pictures by itself (test S29) | SK gave the rule on 8 Dec (the film's approved references stay; the operator's pictures fill the room left; the server says which did not fit). The build waits for his approval of section 18 of the requirement file. Today the pictures are kept with the rejection, named on the earlier try, and handed to the assistant with their files and the sentence to look at each before anything is made again |
+| Test S29: what the picture looks like with the operator's pictures attached | Only a real, paid picture shows whether the model takes too much or too little from them. The job line is the control; its wording is checked on the first real film, on SK's word |
+| Test S29: Gemini's limit of 14 in all, reached with the look board in the request | The count is the code tested for GPT Image's 16; no test builds a film with a look board and operator pictures together |
+| Test S29: a fix round the server orders by itself; Claude's look at the new try | The fix round carries no operator picture (the try it edits was made with them). Claude's look is not shown the operator's picture beside the new try |
+| Test S29: the same order sent twice | Answered from the server's receipt before the order is read, as every write of the visuals step; no test of its own |
+| Test S29: a correction with words alone ("Correct it", no picture) | Its words join "Not this" as before this work (design/111 F12), though some say what is wanted, not what was wrong. Not changed: it is older than this work and needs SK's rule |
+| Test S29: AI video; a drawing the server draws from a scene file; marking a place on an operator's reference picture | Nothing sends the pictures for those two: the assistant's words carry them (AI video by SK's approved list). Marking needs its own requirement (asked by SK on 8 Dec) |
 | A hand-over whose answer never reaches the laptop (the tool's call is cut off after the server marked the result as handed) | The answers are recorded and the next step is right at the next `vw visuals page`. But the sentence about reference pictures of that one hand-over is not printed again, so they can go unused. The tool keeps a hand-over only once it has arrived (`work/page/handed.json`, until its pictures are fetched). Add a repeat of the last hand-over on the server when this is seen once |
 | "Being sent by NAME" for a second person while a Send runs | Not built. The other page keeps its screen and shows the result when it is there |
 | References step 1: the Send button is not switched off while things are unanswered | The server keeps the answers until every thing is answered, as it did after "done"; the Sent card says how many still wait. The page holds no rule of its own |
@@ -82,11 +106,11 @@ Where the tests of three lines of the list are, for a reader who looks for them:
 
 ## What needs SK's word
 
-1. His approval of the list for test S29: section 18 of the requirement file (what changes, edge cases, failures, tests). The rule itself is answered (below).
+1. Test S29 is approved and built. Three things in it differ from the approved list and are his to confirm or take out (section 18, "As built"): the wording of the job line (point 13 above), the remake that keeps the pictures (point 15), and a wish no longer joining "Not this" (point 18).
 2. The deploy: server and plugin together. It is a stable release, because every operator's laptop needs the new plugin (an older tool is refused with "update"). It includes migration `016_page_drafts.sql` on the live database and a restart of the server and the workers.
 3. A look at the VM's proxy setting for the largest upload (read only).
 
-## The one question (answered by SK on 8 Dec: "Yes, they stay")
+## The one question (answered by SK on 8 Dec: "Yes, they stay"; built as test S29)
 
 **When the operator gives reference pictures with "No, make another", and the picture model cannot take them all beside the film's own approved references, which give way?**
 
@@ -107,5 +131,6 @@ The facts behind the question, read from the code (`server/app/visuals_stage.py`
 
 - The code, the tests, the one-time patch scripts and the screenshots: Claude, on the builder PC, in this worktree.
 - The database tests: Claude, against a throwaway Postgres in Docker on the builder PC.
+- Test S29 made no paid call: its tests end at the request the server writes for the picture service, in memory.
 - The PC's server and workers were not started as services. Said plainly: the database tests run the server's code inside the test program, and the older file `tests/test_plugin.py` (run once on the old code and once on the new, for the comparison below) starts that code as a listener on `127.0.0.1` at a free port for the length of the test and runs the tool `vw.py` against it. All of it used the throwaway Postgres in Docker, never the real database or the live server. No paid call was made. Nothing was read from or written on the live server.
 - No person has used the page yet. SK's look is the review.

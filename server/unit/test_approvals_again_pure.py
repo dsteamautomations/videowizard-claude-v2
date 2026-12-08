@@ -215,6 +215,35 @@ def test_a_line_answered_in_the_chat_meanwhile_keeps_the_chats_answer_and_its_sa
     assert server['s']['references']['k1']['status'] == 'approved' and 'rejection' not in server['s']['references']['k1'] and table == {}
 
 
+# ---------- S29: a wish is not a reason ----------
+
+def test_on_the_page_the_words_of_a_no_and_the_words_given_with_pictures_do_not_join_the_not_this_list(server, table):
+    """The page asks "What should the new one show?" with a No, and takes reference pictures with a correction: those words say what is wanted.
+    A reason said in the chat, and a correction with words alone, join the thing's "Not this" list as before (design/111 F12)."""
+    refs = server['s']['references']
+    server['s']['not_this'] = {r['element_id']: {'lines': [], 'from': {}} for r in refs.values() if r.get('element_id')}
+    listed = lambda: sorted(l for rec in server['s']['not_this'].values() for l in rec['lines'])
+    L = lines(server)   # one sitting, one Send
+    steps, h = next(l for l in L.values() if l['kind'] == 'steps'), held(server)
+    A.save(None, USER, RUN, ans(L[STILL], 'no', 'Show it at dusk, from further away.'))
+    A.save(None, USER, RUN, ans(steps, 'correct:2', 'The icons should look like these.', refs=[{'id': h['id'], 'name': 'dusk.png'}]))
+    A.save(None, USER, RUN, ans(L[STYLE], 'correct', 'The lines are too thin.'))
+    assert A.send(None, server['store'], USER, RUN, [])['refused'] == []
+    refs = server['s']['references']
+    assert refs['k1']['rejection']['notes'] == 'Show it at dusk, from further away.' and refs['k1']['rejection']['wish'] is True
+    assert refs['g2']['rejection']['notes'] == 'The icons should look like these.' and refs['g2']['rejection']['wish'] is True
+    assert listed() == ['The lines are too thin']   # a correction with words alone: a reason, as before
+
+
+def test_in_the_chat_a_no_with_a_reason_joins_the_not_this_list_as_before(server):
+    refs = server['s']['references']
+    server['s']['not_this'] = {r['element_id']: {'lines': [], 'from': {}} for r in refs.values() if r.get('element_id')}
+    ctx = CF._ctx(None, server['store'], USER, RUN, [])
+    item = next(i for i in CF._waiting_items(ctx) if i['id'].startswith('picture:k1:'))
+    item['_run']('no', 'no, the bricks are far too red', 'no, the bricks are far too red')
+    assert [l for rec in server['s']['not_this'].values() for l in rec['lines']] == ['no, the bricks are far too red'] and 'wish' not in refs['k1']['rejection']
+
+
 # ---------- S29f (section 18): a motion graphic is built again by a helper: its line's shot is kept with the operator's reference pictures ----------
 
 def test_a_motion_graphics_line_keeps_its_shot_with_the_pictures_and_the_assistant_is_told_who_sends_them(server, table):
@@ -228,5 +257,5 @@ def test_a_motion_graphics_line_keeps_its_shot_with_the_pictures_and_the_assista
     assert V.given_brief_line(server['s'], kept['shot']) == (   # the line of its brief (test_s29_given_pictures_pure proves the brief carries it)
         "The operator gave 1 reference picture for the new try of this drawing, with the words: The arrows should look like this. Look at it before you draw, and follow it "
         f"for what the operator's words ask: work/page/guides/{stem}-my-arrows.png (in the film's folder on this computer).")
-    assert out['tell'].count('the server sends them to the picture service itself') == 1 and 'name none of them among the parents' in out['tell']   # said once, whatever the number of lines
-    assert 'for a motion graphic (HyperFrames) its brief names them' in out['tell'] and 'for an AI video nothing sends them: your words carry them' in out['tell']
+    assert out['tell'].count('the server sends them to the picture service itself') == 1 and 'name none of them among the parents' in out['tell'] and 'For a picture that is made again' in out['tell']   # said once, whatever the number of lines
+    assert 'for a motion graphic (HyperFrames) its brief names them' in out['tell'] and 'for anything else nothing sends them: your words carry them' in out['tell']

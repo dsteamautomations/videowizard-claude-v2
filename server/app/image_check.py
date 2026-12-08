@@ -295,7 +295,7 @@ def lines_of(ref):
                for l in own if n in (l.get('pictures') or (n,))]
         # made from the person's own photo, with their permission: the face must match it. design/213: a picture of a v2 round's set (it carries the sentence of its turn, `ask`)
         # is asked "a real face" by its own lines, and only where a picture of the film was sent with the request (ref_sets._lines): never a set made from words alone
-        if ref.get('ask') or (ref.get('element_kind') == 'person' and (ref.get('generation') or {}).get('parents')):
+        if ref.get('ask') or (ref.get('element_kind') == 'person' and [p for p in (ref.get('generation') or {}).get('parents') or [] if not p.get('given')]):   # S29: an operator's guide is not the person's own photo
             fixed = [l for l in FIXED if l['check'] != 'a real face']
     return own + fixed + ([] if ref.get('element_kind') in ('graphic', 'style') or ref.get('kind') in ('component', 'sheet') else SCENE_FIXED)   # design/117 P1: a cut-out has no scene; design/124 A4 item 14: nor a sheet
 

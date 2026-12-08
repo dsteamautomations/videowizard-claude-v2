@@ -48,8 +48,8 @@ W = {
     'hint_answer': 'Anything to add for Claude? You can leave this empty.',   # R2: the same box under a question's choice
     'why_refs': ' With {n} reference {pictures}.',   # R3: the operator's reference pictures, named on the earlier try
     'guides_tell': 'The operator gave {n} reference {pictures} for the new try of {name}: look at each file before you write the new request, and follow it for what the operator\'s words ask.',
-    'guides_how': 'For a picture, the server sends them to the picture service itself with the next request for it: name none of them among the parents; for a motion graphic (HyperFrames) its brief names them; '
-                  'for an AI video nothing sends them: your words carry them.',   # test S29 (SK, 8 Dec 2026). Before: nothing sent them anywhere; the assistant's words carried them
+    'guides_how': 'For a picture that is made again, the server sends them to the picture service itself with the next request for it: name none of them among the parents; '
+                  'for a motion graphic (HyperFrames) its brief names them; for anything else nothing sends them: your words carry them.',   # test S29 (SK, 8 Dec 2026). Before: nothing sent them anywhere; the assistant's words carried them
     # release 1, B1 (SK, 20 Nov 2026): one click. The second box ("Use it all the same?", "Go back") and the typed reason of a held drawing are retired
     # (design/35 rows 275, 276): the warning is in view before the buttons, and Yes or Select records at once as approved against the check
     'against_note': "Used all the same: the operator's one click, with the warning in view.", 'log_against': 'approved against the check: {faults}',

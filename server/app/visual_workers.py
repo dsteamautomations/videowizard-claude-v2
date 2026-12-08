@@ -455,8 +455,7 @@ def apply_image_result(conn, run_id, ref, status, result, error, cost):
         jobs.record_file(conn, run_id, 'visuals', result['key'], Path(result['key']).name, result['sha256'], result['bytes'], 'image/png')
         return True
     if status in ('rejected', 'failed'):
-        given = any(p.get('given') for p in (ref.get('generation') or {}).get('parents') or [])   # S29: the request carried an operator's reference picture: said with the failure
-        ref.update(status='failed', error=(str(error or '').rstrip() + " An operator's reference picture was attached.").strip() if given else error)
+        ref.update(status='failed', error=error)
         if (result or {}).get('failure'):   # design/211: what failed, for the sentence the operator reads (ref_sets.fail_of)
             ref['failure'] = {k: result[k] for k in ('failure', 'http_status') if k in result}
         return True
@@ -470,7 +469,15 @@ def ref_of(session, rid):
     return ref or board, bool(board)
 
 
+def given_error(req, error):
+    """Test S29: a failed picture job that carried an operator's reference picture says so, in the job's own error (what the assistant, the
+    page and the run's log read). Before: a failed job said the picture service's reason only."""
+    return (str(error or '').rstrip() + " An operator's reference picture was attached.").strip() if any(p.get('given') for p in (req or {}).get('parents') or []) else error
+
+
 def finalize_image(conn, job, status, result, error, cost, retry_in):
+    if status in ('rejected', 'failed'):
+        error = given_error(job.get('request'), error)   # S29
     jobs.finish(conn, job['id'], status, result=result, error=error, cost=cost, retry_in=retry_in)
     # Ticket 9 (16 Oct 2026): this read-modify-write raced the server and the other workers, and two finished images were lost.
     # The same per-run lock every server write takes serialises it; it is held until this transaction ends.

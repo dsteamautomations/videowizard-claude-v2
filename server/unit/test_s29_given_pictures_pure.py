@@ -15,11 +15,10 @@ from io import BytesIO
 import pytest
 from PIL import Image
 
-from app import image_check as IC, visuals_stage as VS
-from app.visual_workers import apply_image_result
+from app import image_check as IC, visual_workers as VW, visuals_stage as VS
 from test_design106_pure import start_store
 from test_design111_f11_pure import golden_store, put
-from test_visuals_stage_pure import FakeConn, RUN, USER, accepted, plan_doc, ref, saved, session, shot, store_with
+from test_visuals_stage_pure import FakeConn, FakeStore, RUN, USER, accepted, plan_doc, ref, saved, session, shot, store_with
 
 RUN_G = {**RUN, 'image_provider': 'gemini'}
 PNG = b'\x89PNG\r\n\x1a\n'
@@ -303,25 +302,74 @@ def test_what_went_in_is_said_in_the_answer_to_the_order_and_in_the_runs_log():
 
 # ---------- the failure modes ----------
 
-def test_a_refused_request_says_a_picture_of_the_operator_was_attached_and_the_next_order_goes_without():
+def test_a_refused_request_says_a_picture_of_the_operator_was_attached_and_the_next_order_goes_without(monkeypatch):
     store = golden_store(with_frame=False)
     rejected(store, names=('dusk.jpg',))
     out, request, _ = order(store, 'q1')
+    error = VW.given_error(request, 'OpenAI rejected the request.')
+    assert error == "OpenAI rejected the request. An operator's reference picture was attached."
+    assert VW.given_error({'parents': [{'id': 'S2'}]}, 'HTTP 500') == 'HTTP 500' and VW.given_error({}, None) is None   # any other failed job: as before
+    sql = []   # the sentence is in the job's own error, which the assistant and the run's log read
+    conn = type('Conn', (), {'execute': lambda self, q, params=(): sql.append((q, params)) or type('R', (), {'fetchone': lambda s: None})()})()
+    monkeypatch.setattr(VW, 'storage', lambda: FakeStore())
+    VW.finalize_image(conn, {'id': 'j1', 'run_id': 'run-1', 'request': request}, 'rejected', {'failure': 'moderation_blocked', 'http_status': 400}, 'OpenAI rejected the request.', None, None)
+    assert error in next(params for q, params in sql if 'update vw2_jobs' in q)
+    VW.finalize_image(conn, {'id': 'j1', 'run_id': 'run-1', 'request': request}, 'retained', {'key': 'k'}, None, None, None)   # a job that came back says nothing of it
+    assert not any("operator's" in str(x) for x in [params for q, params in sql if 'update vw2_jobs' in q][-1])
     s = saved(store)
     row = s['references'][out['reference_id']]
-    assert apply_image_result(None, 'run-1', row, 'rejected', {'failure': 'moderation_blocked', 'http_status': 400}, 'OpenAI rejected the request.', None)
-    assert row['status'] == 'failed' and row['error'] == "OpenAI rejected the request. An operator's reference picture was attached."
-    plain = {'id': 'p', 'generation': {'parents': [{'id': 'S2'}]}}
-    apply_image_result(None, 'run-1', plain, 'failed', {}, 'HTTP 500', None)
-    assert plain['error'] == 'HTTP 500'   # any other failed job: as before
+    assert VW.apply_image_result(None, 'run-1', row, 'rejected', {'failure': 'moderation_blocked', 'http_status': 400}, error, None) and row['status'] == 'failed' and row['error'] == error
     put(store, s)
     out2, request2, _ = order(store, 'q2')
-    assert given(request2) == []   # they were for one try
-    assert said(out2) == "The operator's reference picture went with the earlier request for this picture, which failed. It was for one try: this request goes without it."
+    assert given(request2) == []   # the picture service refused them: they were for one try
+    assert said(out2) == "The operator's reference picture went with the earlier request for this picture, which the picture service refused. It was for one try: this request goes without it."
     s = saved(store)   # once a later try exists and is rejected with nothing new, nothing is said any more
     s['references'][out2['reference_id']].update(status='rejected', rejection={'notes': '', 'quote': 'No', 'by': 'u1', 'at': '2026-12-08T12:00:00+00:00'})
     put(store, s)
     assert said(order(store, 'q3')[0]) == ''
+
+
+def test_a_request_that_failed_for_another_reason_does_not_end_the_try():
+    """Added in the build: a job the picture service did not refuse (it was busy four times, it timed out, it sent no picture) made nothing
+    of the operator's pictures: the next order of that picture carries them again."""
+    store = golden_store(with_frame=False)
+    rejected(store, names=('dusk.jpg',))
+    out, request, _ = order(store, 'q1')
+    s = saved(store)
+    VW.apply_image_result(None, 'run-1', s['references'][out['reference_id']], 'rejected', {'failure': 'upstream', 'http_status': 429}, VW.given_error(request, 'HTTP 429 from the picture service.'), None)
+    put(store, s)
+    out2, request2, _ = order(store, 'q2')
+    assert [p['name'] for p in given(request2)] == ['dusk.jpg'] and 'went to the picture service with this request' in said(out2)
+    assert saved(store)['references']['X1']['rejection']['guides_used']['by'] == [out2['reference_id']]
+
+
+# ---------- the operator's words are said once, and never as their opposite ----------
+
+def test_words_said_with_the_pictures_never_join_the_not_this_list_of_the_thing():
+    """A rejection's reason joins the thing's "Not this" list, which every later prompt of the thing carries (design/111 F12). Words given with
+    reference pictures, or in answer to "What should the new one show?", are a wish: joined to that list the new request would say the same
+    words twice, once as what to avoid and once as what the operator asks."""
+    store = golden_store(with_frame=False)
+    s = saved(store)
+    s['not_this'] = {'E2': {'lines': ['no stretcher bond'], 'from': {}}}
+    for rid in ('C1', 'C2'):
+        s['references'][rid] = {**ref(rid), 'kind': 'isolated', 'element_id': 'E2'}
+    put(store, s)
+    VS.reject_reference(store, USER, RUN, [], 'C1', 'Like this, at dusk.', 'No, make another', None, wish=True)
+    VS.reject_reference(store, USER, RUN, [], 'C2', 'The bricks are far too red.', 'Correct it', None)
+    s = saved(store)
+    assert s['not_this']['E2']['lines'] == ['no stretcher bond', 'The bricks are far too red']   # a reason joins it, as before; a wish does not
+    c1 = s['references']['C1']['rejection']
+    assert c1['notes'] == 'Like this, at dusk.' and c1['wish'] is True   # kept with the rejection all the same ("You said: ...")
+    assert VS._rejection_lines(s, 'E2') == ['The bricks are far too red.']   # nor when the list is built later
+    k = 'run-1/visuals/held/c1.jpg'   # the film as the page leaves it: the pictures with the picture the answer rejected
+    store.files[k] = picture('c1.jpg')
+    c1.update(guides=[{'key': k, 'name': 'dusk.jpg', 'person': False}], guides_words='Like this, at dusk.')
+    put(store, s)
+    _, request, _ = order(store, 'q1')
+    lines_ = request['prompt'].splitlines()
+    assert 'What the operator asks of the guide picture: Like this, at dusk.' in lines_ and request['prompt'].count('at dusk') == 1
+    assert any(l.startswith('Not this (Rat-trap wall): no stretcher bond; The bricks are far too red.') for l in lines_)
 
 
 # ---------- S29f: a motion graphic (HyperFrames) is built again by a helper: its brief names the files ----------

@@ -1934,7 +1934,7 @@ def _waiting_cards(ctx):
             line = P.picture_line(store, session, plan, ref, style=kind.startswith('style')) if kind.startswith('style') or (kind == 'picture to answer' and w.get('step') == 'pictures') else None
             what = 'The style sheet of the graphics' if kind.startswith('style') else names.get(ref.get('element_id')) or w['label']
 
-            def run_(choice, quote, words, ref=ref):
+            def run_(choice, quote, words, ref=ref, wish=False):
                 if choice == 'yes':
                     out = V.approve_reference(store, user, run, outputs, ref['id'], ref['sha256'], quote, conn)
                     if ref.get('parent_wanted'):   # fix set A2.2: one answer, the operator's: approved, and allowed as the parent of new pictures
@@ -1953,7 +1953,7 @@ def _waiting_cards(ctx):
                     s_['references'][ref['id']]['rejection'].update(cause=SPARE_CAUSE, quote=quote)
                     V.save_session(store, run, s_)
                     return {'tell': SPARE_TOLD}
-                return V.reject_reference(store, user, run, outputs, ref['id'], '' if choice == 'no' and words.lower().rstrip('.') in V.BARE_NO else words, quote, conn)   # section 16 R1 (SK, 8 Dec 2026): a No carries the operator's words when they gave some; a bare No still carries no reason (design/217 F4). Before: a No never carried words
+                return V.reject_reference(store, user, run, outputs, ref['id'], '' if choice == 'no' and words.lower().rstrip('.') in V.BARE_NO else words, quote, conn, **({'wish': True} if wish else {}))   # section 16 R1 (SK, 8 Dec 2026): a No carries the operator's words when they gave some; a bare No still carries no reason (design/217 F4). Before: a No never carried words
             if line:   # design/217: the style sheet and a still say the page's words in the chat too (F1: the check from Claude's look and the program's lines)
                 faults = line['check']['faults'] if ref.get('parent_wanted') else None   # fix set A2.2: the card says plainly what its Yes carries
                 early = '' if faults is None else '- ' + (P._named(P.W['parent_card_failed'].format(lines=' '.join(faults)), line['check'].get('who')) if faults else P.W['parent_card']) + '\n'
@@ -1978,7 +1978,7 @@ def _waiting_cards(ctx):
             chain = V.state_chain(session, group) or []
             line = P.steps_line(store, session, plan, group, chain)
 
-            def run_(choice, quote, words, group=group, chain=chain, faults=line['check']['faults']):
+            def run_(choice, quote, words, group=group, chain=chain, faults=line['check']['faults'], wish=False):
                 if choice == 'yes':
                     out = V.sequence(store, user, run, outputs, group, [r['id'] for r in chain], quote)
                     if faults:   # release 1, B1: approved against the check with one click: the run's log keeps the fact
@@ -1986,7 +1986,7 @@ def _waiting_cards(ctx):
                     return out
                 k = int(choice.split(':')[1]) if choice.startswith('correct:') else len(chain)   # design/217 (F2): the step the operator named; "correct" alone is the last, as before
                 V.need(1 <= k <= len(chain), f'{title(group)}: there is no step {k}.')
-                out = V.reject_reference(store, user, run, outputs, chain[k - 1]['id'], words, quote, conn)
+                out = V.reject_reference(store, user, run, outputs, chain[k - 1]['id'], words, quote, conn, **({'wish': True} if wish else {}))
                 for later in chain[k:]:   # each later step was made from the one before it: made again from the corrected one
                     if (V.session_of(store, run, outputs)['references'].get(later['id']) or {}).get('status') in ('candidate', 'approved'):
                         V.reject_reference(store, user, run, outputs, later['id'], '', 'No')   # the critic's review (4): no reason, so nothing reaches the feedback or the library (as F4)

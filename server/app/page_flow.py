@@ -1116,10 +1116,13 @@ def _pictures_answer(ctx, a, choice, words):
     V.need(not a.get('guides_error'), f"Your reference picture was not taken: {a.get('guides_error')}")
     CF.hint_on_page(ctx, item, button)
     was = {k for k, r in ctx['session']['references'].items() if r.get('status') == 'rejected'} if a.get('guides') else set()
+    # test S29: on the page the words of a No answer "What should the new one show?", and words given with reference pictures say what to take from
+    # them: a wish, never a line of the thing's "Not this" list (`visuals_stage.reject_reference`). Before: they joined it like a reason.
+    wish = item['kind'] in ('picture', 'graphics') and (button.get('act') == 'again' or bool(a.get('guides')))
     if button.get('act') == 'answer':   # section 16 R2 (SK, 8 Dec 2026): a question's choice stays the answer; the operator's words go beside it
         out = item['_run'](choice, button['label'], '', **({'note': words} if words else {}))
     else:
-        out = item['_run'](choice, button['label'], words)
+        out = item['_run'](choice, button['label'], words, **({'wish': True} if wish else {}))
     if a.get('guides'):
         _keep_guides(ctx, item, a, words, was)
     return button['label'] + (f': {words}' if words else ''), out

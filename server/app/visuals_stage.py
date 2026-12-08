@@ -1620,10 +1620,22 @@ def _guided(session, body, parents, retried=None):
     slot = _slot(session, {'kind': body['kind'], 'shot_id': body.get('shot_id'), 'element_id': body['element_id'], 'role': body.get('role'), 'fix_of': body.get('fix_of'),
                            'generation': {'parents': [{'id': p.get('id')} for p in parents if p]}})
     rows = sorted((r for r in session['references'].values() if r.get('status') == 'rejected' and (r.get('rejection') or {}).get('guides')
-                   and not r['rejection'].get('guides_used') and _slot(session, r) == slot), key=lambda r: str(r['rejection'].get('at') or ''))
+                   and not _carried(session, r['rejection']) and _slot(session, r) == slot), key=lambda r: str(r['rejection'].get('at') or ''))
     if rows:
         return rows, list(rows[-1]['rejection']['guides'])
     return [], [p for p in ((retried or {}).get('generation') or {}).get('parents') or [] if p.get('given')]
+
+
+def _carried(session, rej):
+    """The rejection's pictures are spent: a request took them (or had no room for any) and that request did not fail, or the picture service
+    refused it. A request that failed for another reason (the service was busy, it timed out, it sent no picture) made nothing of them: the
+    next one carries them again."""
+    used = rej.get('guides_used')
+    if not used:
+        return False
+    from . import ref_sets
+    made = [session['references'].get(x) or {} for x in used.get('by') or []]
+    return not (used.get('n') and made and all(m.get('status') == 'failed' and ref_sets.fail_of(m)['cause'] != 'refused' for m in made))
 
 
 def _and_list(names):
@@ -1689,8 +1701,8 @@ def given_parents(store, run, session, plan, provider, body, parents, board, ret
 
 
 def _given_failed(session, body, parents):
-    """S29, a failure mode: the request that carried the operator's pictures failed (the picture service refused it, or it could not be made).
-    They were for one try, so this one goes without them, and says so. Said until a later try of the place is rejected."""
+    """S29, a failure mode: the picture service refused the request that carried the operator's pictures. They were for one try, so this
+    one goes without them, and says so. Said until a later try of the place is rejected. (A request that failed for another reason: `_carried`.)"""
     slot = _slot(session, {'kind': body['kind'], 'shot_id': body.get('shot_id'), 'element_id': body['element_id'], 'role': body.get('role'), 'fix_of': body.get('fix_of'),
                            'generation': {'parents': [{'id': p.get('id')} for p in parents if p]}})
     rows = [r for r in session['references'].values() if r.get('status') == 'rejected' and r.get('rejection') and _slot(session, r) == slot]
@@ -1698,7 +1710,7 @@ def _given_failed(session, body, parents):
     if not used.get('n') or any((session['references'].get(x) or {}).get('status') != 'failed' for x in used['by']):
         return ''
     one = int(used.get('n') or 1) == 1
-    return (f"The operator's {'' if one else str(used['n']) + ' '}reference picture{'' if one else 's'} went with the earlier request for this picture, which failed. "
+    return (f"The operator's {'' if one else str(used['n']) + ' '}reference picture{'' if one else 's'} went with the earlier request for this picture, which the picture service refused. "
             f"{'It was' if one else 'They were'} for one try: this request goes without {'it' if one else 'them'}.")
 
 
@@ -2766,7 +2778,8 @@ def _keep_library(store, name, lines):
 
 
 def _rejection_lines(session, element_id):
-    return [r['rejection']['notes'] for r in session['references'].values() if r.get('element_id') == element_id and r.get('status') == 'rejected' and (r.get('rejection') or {}).get('notes', '').strip()]
+    return [r['rejection']['notes'] for r in session['references'].values() if r.get('element_id') == element_id and r.get('status') == 'rejected' and (r.get('rejection') or {}).get('notes', '').strip()
+            and not r['rejection'].get('wish')]   # test S29: a wish for the new try is no "not this"
 
 
 def not_this(store, user, run, outputs, element_id):
@@ -6152,17 +6165,20 @@ def _approved_next(store, session, row):
             'state': 'Approved: the sequence is approved as a whole once every state is in.', 'style sheet': "Approved: every graphic's first picture is made from it."}.get(word, 'Approved.')
 
 
-def reject_reference(store, user, run, outputs, ref_id, notes, quote, conn=None):
-    """design/74 L7: a picture rejected with the operator's words; it is never approved, bound, held or named as a parent afterwards."""
+def reject_reference(store, user, run, outputs, ref_id, notes, quote, conn=None, wish=False):
+    """design/74 L7: a picture rejected with the operator's words; it is never approved, bound, held or named as a parent afterwards.
+    `wish` (test S29, 8 Dec 2026): the words say what the operator wants in the new try (the page's "What should the new one show?", or words
+    given with reference pictures), not what was wrong: they are kept with the rejection and never join the thing's "Not this" list, which
+    every later prompt of the thing carries. Before: every word said with a rejection joined that list (design/111 F12); a reason still does."""
     session = session_of(store, run, outputs)
     row = session['references'].get(ref_id)
     words = str(quote or '').strip()
     reason = str(notes or '').strip() or ('' if words.lower().rstrip('.') in BARE_NO else words)   # design/217 (F4): a bare "No" stores no reason; nothing joins the not-this list or the library
     if row and row.get('status') == 'rejected' and reason and row.get('rejection'):   # design/99 C3: the reason given after the click joins the same rejection
-        row['rejection']['notes'] = reason
+        row['rejection'].update(notes=reason, **({'wish': True} if wish else {}))
         _feedback_image(session, run, user, row, 'reject', row['rejection']['quote'], reason)
         try:
-            _not_this_add(store, session, current_plan(store, session) if session.get('current') else None, row.get('element_id'), reason)   # design/111 F12
+            _not_this_add(store, session, current_plan(store, session) if session.get('current') else None, row.get('element_id'), '' if wish else reason)   # design/111 F12
         except (ValueError, Problem):
             pass
         save_session(store, run, session)
@@ -6174,7 +6190,7 @@ def reject_reference(store, user, run, outputs, ref_id, notes, quote, conn=None)
         for r in ((session.get('round') or {}).get('elements') or {}).values():
             if (r.get('answer') or {}).get('golden') == ref_id:
                 r['answer']['golden'] = None
-    row.update(status='rejected', rejection={'notes': reason, 'quote': quote, 'by': user['id'], 'at': datetime.now(timezone.utc).isoformat()})
+    row.update(status='rejected', rejection={'notes': reason, 'quote': quote, 'by': user['id'], 'at': datetime.now(timezone.utc).isoformat(), **({'wish': True} if wish and reason else {})})
     eid = row.get('element_id')
     if eid and golden_of(session, eid) == ref_id:   # correction 2 B (VW-26, 1 Dec 2026): the operator replaces the starting picture; pictures already made from it are not touched
         session['golden'].pop(eid, None)
@@ -6185,8 +6201,8 @@ def reject_reference(store, user, run, outputs, ref_id, notes, quote, conn=None)
                                 'entry': f'the starting picture of {eid} rejected: "{quote}"; the next approved start picture of {eid} becomes its starting picture',
                                 'by_kind': 'operator', 'by_name': user.get('name') or '', 'quote': quote})
     _feedback_image(session, run, user, row, 'reject', quote, row['rejection']['notes'])
-    try:   # design/111 F12: the rejection's words join the element's not-this list at once
-        _not_this_add(store, session, current_plan(store, session) if session.get('current') else None, row.get('element_id'), reason)
+    try:   # design/111 F12: the rejection's words join the element's not-this list at once (a wish never does)
+        _not_this_add(store, session, current_plan(store, session) if session.get('current') else None, row.get('element_id'), '' if wish else reason)
     except (ValueError, Problem):
         pass
     save_session(store, run, session)
