@@ -177,3 +177,36 @@ def test_a_wrong_kind_of_file_and_one_over_15_mb_are_refused_at_the_pick(server)
         with pytest.raises(Exception) as e:
             A.hold(server['store'], RUN, content, 'x')
         assert e.value.code == code
+
+
+# ---------- the count on the Sent card: what the round says after a Send ----------
+
+def test_after_a_send_at_step_6_the_line_sent_no_longer_waits_on_the_page(server, table):
+    """The page counts as waiting every open line with no saved answer; a Send removes the saved answers. So the server's round after the Send
+    must no longer hold the line as open, or the Sent card would say that every line still waits."""
+    still = lines(server)[STILL]
+    before = A.data(None, server['store'], USER, RUN, [], True)
+    assert before['answers'] == {} and any(l['key'] == still['key'] and l['state'] == 'open' for l in before['round']['lines'])
+    A.save(None, USER, RUN, ans(still, 'yes'))
+    out = A.send(None, server['store'], USER, RUN, [])
+    assert out['recorded'] == [still['key']] and table == {}
+    after = A.data(None, server['store'], USER, RUN, [], True)
+    assert after['answers'] == {} and not [l for l in after['round']['lines'] if l['key'] == still['key'] and l['state'] == 'open' and not l.get('kept')]
+    assert after['lines_mark'] != before['lines_mark'] and after['sent']['recorded'] == 1 and after['sent']['handed'] is False
+
+
+# ---------- S23, E20: the chat cards record while answers are saved on the page ----------
+
+def test_a_line_answered_in_the_chat_meanwhile_keeps_the_chats_answer_and_its_saved_answer_is_not_sent(server, table):
+    """One flow, two front ends: the assistant may record an answer the operator gave in the chat while the page holds a saved answer for the same
+    line. The chat's answer stands; the line leaves the page; the saved answer is stale and records nothing."""
+    still = lines(server)[STILL]
+    A.save(None, USER, RUN, ans(still, 'no', 'Make it darker.'))
+    ctx = CF._ctx(None, server['store'], USER, RUN, [])
+    next(i for i in CF._waiting_items(ctx) if i['id'].startswith('picture:k1:'))['_run']('yes', 'Yes, put it in the film', '')   # answered in the chat
+    assert server['s']['references']['k1']['status'] == 'approved'
+    seen = A.data(None, server['store'], USER, RUN, [], True)
+    assert seen['answers'] == {} and still['key'] not in [l['key'] for l in seen['round']['lines']]   # the line is answered: the page no longer asks it
+    out = A.send(None, server['store'], USER, RUN, [])
+    assert out['recorded'] == [] and still['key'] in out['stale'] + out.get('dropped', []) and out['refused'] == []
+    assert server['s']['references']['k1']['status'] == 'approved' and 'rejection' not in server['s']['references']['k1'] and table == {}

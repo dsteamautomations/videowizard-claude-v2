@@ -95,6 +95,26 @@ def test_record_fetches_the_operators_reference_pictures_for_the_assistant(harne
     assert 'The finished building' in err and 'Like this, at dusk.' in err and 'look at each' in err and str(ws / got[0][1]) in err
 
 
+def test_a_hand_over_cut_off_while_its_pictures_are_fetched_is_given_again_by_the_same_command(harness, monkeypatch, capsys):
+    """The server hands a result over once. If this computer's network drops while the reference pictures are fetched, the tool says "run the same
+    command again": the second run must give the same hand-over (the words, the pictures, what to do next), not "nothing new"."""
+    ws, _ = harness
+    first = {'recorded': ['pic:k1'], 'then': 'Make the picture again.', 'tell': 'Look at the reference pictures.', 'sent': 1, 'answers': 1, 'by': ['Meera'],
+             'guides': [{'name': 'The finished building', 'words': 'Like this, at dusk.', 'files': [{'key': 'r/visuals/guides/a1.png', 'name': 'dusk.png'}]}]}
+    faked(monkeypatch, first)
+    monkeypatch.setattr(vw, '_download', lambda m, key, rel, expect=None: vw.emit({'action': 'unreachable', 'message': 'Download stopped: run the same command again.'}, 2))
+    code, out, err = run(page_args(record=True), capsys)
+    assert code == 2 and out['action'] == 'unreachable'
+    faked(monkeypatch, {'recorded': [], 'then': 'Nothing was answered on the page.', 'sent': 0})   # the server has handed it over already
+    monkeypatch.setattr(vw, '_download', lambda m, key, rel, expect=None: str(ws / rel))
+    code, out, err = run(page_args(record=True), capsys)
+    assert code == 0 and out['recorded'] == ['pic:k1'] and out['guides'][0]['paths'] == [str(ws / 'work/page/guides/a1-dusk.png')]
+    assert 'Like this, at dusk.' in err and 'look at each' in err and 'Make the picture again.' in err and 'Nothing new' not in err
+    code, out, err = run(page_args(record=True), capsys)   # given once more only while it was cut off
+    assert code == 0 and 'Nothing new was sent from the page' in err and 'guides' not in out
+    assert not (ws / 'work' / 'page' / 'handed.json').exists()
+
+
 def test_the_retired_options_are_refused_in_plain_words(harness, monkeypatch, capsys):
     calls = faked(monkeypatch, PAGE)
     for kw, flag in (({'url': 'https://claude.ai/artifact/abc'}, '--url'), ({'fetch': True}, '--fetch'), ({'shown': True}, '--shown'), ({'new_page': True}, '--new-page'),

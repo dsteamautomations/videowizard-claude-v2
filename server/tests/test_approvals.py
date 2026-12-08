@@ -139,3 +139,37 @@ def test_an_own_picture_is_held_and_a_wrong_file_is_refused(client, database, al
     assert bad.status_code == 415 and 'PNG, JPEG or WebP' in bad.json()['message']
     big = client.post(base, content=png() + b'0' * visuals_stage.OWN_PICTURE_MAX, cookies=browser(alice))
     assert big.status_code == 413 and '15 MB' in big.json()['message']
+
+
+def test_a_save_and_the_news_never_wait_for_the_films_lock(client, database, alice):
+    """S2: a helper's write holds the film's lock for minutes; a click on the page is saved at once all the same."""
+    import threading
+    run = film(client, alice)
+    got = {}
+    with psycopg.connect(database) as other:
+        other.execute("select pg_advisory_xact_lock(hashtextextended(%s, 0))", ('run:' + str(run['id']),))   # the film's lock (core.try_lock), held elsewhere
+
+        def click():
+            got['save'] = act(client, run, alice, act='save', answer={'key': 'gap:G1', 'item': 'treatment:G1:ab12', 'choice': 'accept', 'notes': ''}).status_code
+            got['news'] = client.get(f"/runs/{run['code']}/approvals/news", cookies=browser(alice)).status_code
+            got['undo'] = act(client, run, alice, act='undo', key='gap:G1').status_code
+        t = threading.Thread(target=click, daemon=True)
+        t.start()
+        t.join(20)
+        assert not t.is_alive(), 'a click waited for the lock of the film'
+    assert got == {'save': 200, 'news': 200, 'undo': 200}
+
+
+def test_the_pictures_and_videos_of_a_round_are_links_of_this_server(client, alice, monkeypatch):
+    """S17: the page reads each small picture, large picture and video from the server itself (before: the tool fetched and uploaded them)."""
+    from app import approvals, core
+    run = film(client, alice)
+    monkeypatch.setattr(core, 'next_for', lambda conn, r: {'stage': 'visuals'})
+    monkeypatch.setattr(approvals, 'data', lambda conn, store, user, r, outputs, locked, at_visuals=True: {
+        'state': 'round', 'answers': {}, 'stale': [], 'who': user['name'], 'lines_mark': 'm', 'sent': None,
+        'round': {'step': 'Pictures and drawn graphics', 'lines': [], 'pictures': [{'code': 'p01', 'thumb': 'r 1/visuals/page/t one.jpg', 'zoom': 'r 1/visuals/page/z.jpg'}],
+                  'videos': [{'code': 'v01', 'key': 'r 1/visuals/takes/a#b.mp4'}]}} if locked and at_visuals else {'state': 'busy'})
+    out = client.get(f"/runs/{run['code']}/approvals/data", cookies=browser(alice)).json()
+    base = f"/runs/{run['code']}/file/"
+    assert out['pictures'] == {'p01': {'thumb': base + 'r%201/visuals/page/t%20one.jpg', 'zoom': base + 'r%201/visuals/page/z.jpg'}}
+    assert out['videos'] == {'v01': base + 'r%201/visuals/takes/a%23b.mp4'} and 'pictures' not in out['round'] and 'videos' not in out['round'] and out['mark']

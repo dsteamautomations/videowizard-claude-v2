@@ -628,6 +628,8 @@ Built on the branch `approvals-page`; nothing is deployed, pushed or merged. The
 | 4.5, 4.6 `ROUND_BYTES` | No line is held back for size any more | True on the page. The holding code is kept with `ROUND_BYTES` at 20,000,000 as a far ceiling (the smallest change); no real round reaches it |
 | 9.2 `line`, `key`, `item` | The draft is kept by `key` and `item` | The draft is kept by `key` alone: one row per film and line. `item` is stored with it and compared at Send: a line that changed since is "not recorded, the line changed" |
 | 16 R3, test S29 | The request for the new try carries the reference pictures | Not built. The pictures are kept with the rejection, named on the earlier try, and handed to the assistant with their files and the sentence to look at each before anything is made again. Attaching them to the picture request needs a rule from SK: which approved picture gives way when the picture model's limit is reached |
+| 11, S6 second half | A Send while a Send runs says "being sent" | The same request sent twice is recorded once (tested). A second Send by another person waits for the film's lock and then sends what is left; no sentence is shown for it |
+| 11, S9 | `/news` 20 times makes no write | Tested as: the mark of an idle film is the same at two reads, and changes with a save, a line of the log and a job. `/news` is one read of the database and holds no write in its code |
 | 11, B-C | One check per row of the comparison table | The rows are covered across the 19 adapted browser files and `test_approvals_browser_pure.py`; there is no single test per row |
 | 13, Safari | WebKit in Playwright stands in | Not run: WebKit is not installed on the builder PC (a download; it needs SK's word). Chromium only |
 
@@ -637,7 +639,7 @@ Found by the browser tests of Part 2 and corrected in the page file: the box for
 
 | Left out | Why |
 |---|---|
-| A hand-over whose answer is lost on the way (the tool's call times out, or a reference picture cannot be fetched after the server marked the result as handed) | The answers are recorded and `then` is right again at the next `vw visuals page`; the sentence `tell` and the paths of the reference pictures of that one hand-over are not printed again. Add a repeat of the last hand-over when it is seen once |
+| A hand-over whose answer never reaches the laptop (the tool's call is cut off after the server marked the result as handed) | The answers are recorded and `then` is right again at the next `vw visuals page`. But the sentence `tell` of that one hand-over is not printed again, so reference pictures the operator gave with it can go unused: the operator would see a new try that ignores them. Add a repeat of the last hand-over when it is seen once. (Built: a reference picture that cannot be fetched after the hand-over. The result is kept in `work/page/handed.json` and the same command run again gives it again) |
 | The page against the real routes in one browser run | The browser tests drive the real page file against a stand-in at `fetch`; the routes are tested by the server tests. The two meet only on the live server |
 | A click on the page is not a line of the run's log | Send is (as "done" was). Add when a click must be traced |
 | `plugin/` tests of the retired options | 74 tests of the artifact way and 5 test files were removed with it; their names are in the builder's archive (`plugin-tests-retired.txt`) |

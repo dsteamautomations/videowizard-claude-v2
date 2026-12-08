@@ -2442,8 +2442,15 @@ def cmd_visuals(a):
         if getattr(a, 'record', False):   # the operator said done: what was sent from the page since the last ask, handed over once; answers saved and not sent are sent first, on the server
             out = write(base + '/page/sent', {}, wait=PAGE_WAIT)
             out.pop('page', None)
+            kept = workspace(m['code']) / 'work' / 'page' / 'handed.json'   # the server hands a result over once: kept here while its pictures are fetched, so the same command run again after a dropped download gives it again
+            if out.get('guides'):
+                kept.parent.mkdir(parents=True, exist_ok=True)
+                kept.write_text(json.dumps(out, indent=1), encoding='utf-8')
+            elif not out.get('sent') and kept.exists():
+                out = json.loads(kept.read_text(encoding='utf-8'))
             for g in out.get('guides') or []:   # section 16: the reference pictures the operator gave with an answer that has something made again
                 g['paths'] = [_download(m, f['key'], 'work/page/guides/' + Path(f['key']).stem + '-' + re.sub(r'[^A-Za-z0-9._-]', '-', str(f.get('name') or 'picture'))) for f in g.get('files') or []]
+            kept.unlink(missing_ok=True)   # every picture is here
             by = ', '.join(out.get('by') or [])
             done = ((f"{out.get('answers') or 0} answer(s) sent from the page" + (f' by {by}' if by else '') if out.get('sent') else 'Nothing new was sent from the page')
                     + f"; recorded: {', '.join(out.get('recorded') or []) or 'none'}"
