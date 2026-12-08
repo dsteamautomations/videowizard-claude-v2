@@ -1010,7 +1010,7 @@ def _plan_step(ctx):
         # page back to a finished earlier step, and the assistant to the chat
         rows = V.take_jobs(ctx['conn'], ctx['run'])
         six = P.expected(ctx['session'], ctx['plan'], rows)   # design/221 row 18: the page only when everything is made
-        lines = _pictures_lines(ctx) if P.complete(six) or P.waited(six) else None   # fix set, section 19.2: or with what has waited 30 minutes for the rest
+        lines = _pictures_lines(ctx) if P.complete(six) or P.waited(six) else None   # fix set, section 19.2: or, on the half hour, with what was made 30 minutes or more earlier
         if lines == [] and not P.complete(six):
             lines = None   # nothing of what waited has a line (an early card of the chat): the page stays closed, with the line of counts
         seven = T.expected(ctx['session'], ctx['plan'], rows)   # design/222: step 7, AI video, once step 6 has nothing left to answer; a film with no AI video has none
