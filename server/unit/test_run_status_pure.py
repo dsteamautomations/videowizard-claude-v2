@@ -468,3 +468,21 @@ def test_the_older_way_is_in_the_decision_log():
     rows = (ROOT.parent / 'design' / '35-decision-log.md').read_text(encoding='utf-8')
     row = next(l for l in rows.splitlines() if l.startswith('| 545 |'))
     assert 'Next: ' in row and 'run_status' in row and 'Replaced' in row
+
+
+def test_the_status_counts_the_font_card_and_the_icon_card_and_never_makes_their_sample(monkeypatch):
+    """Found on 8 Dec before the deploy: the chat's list makes the sample picture of the font card and of the icon card when it is not there yet
+    (`chat_flow._font_card`, `_icon_card`). The status reads only: it counts the two cards and leaves the sample to the chat's own `next`."""
+    from app import font_sample
+    from test_design221_p1_pure import NEW as FILM, run_with   # a film with its font recorded and no icon style yet
+    from test_icon_style_pure import icon_film
+    made = []
+    monkeypatch.setattr(font_sample, 'sample', lambda *a: made.append('font') or {'available': True, 'png': b'\x89PNGfonts'})
+    monkeypatch.setattr(font_sample, 'render', lambda html: made.append('icons') or b'\x89PNGicons')
+    monkeypatch.setattr(V.runlog, 'write', lambda conn, e: None)
+    for store, run, first in ((motion_store(), run_with(motion='lively'), 'font:choose'), (icon_film(), FILM, 'icons')):
+        del made[:]
+        v = unchanged(store, lambda: RS.visuals(FakeConn([]), RS.ReadOnly(store), USER, run, []))
+        assert v and v['cards'] >= 1 and made == [], (first, v, made)
+        chat = CF._candidates(CF._ctx(FakeConn([]), store, USER, run, []))[0]   # the chat's own list, built after: the same cards, and the chat makes the sample
+        assert chat[0]['id'].startswith(first) and len(chat) == v['cards'] and len(made) == 1, (chat[0]['id'], len(chat), made)

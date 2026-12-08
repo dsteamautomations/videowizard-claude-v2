@@ -139,6 +139,7 @@ def visuals(conn, store, user, run, outputs):
         if 'vw visuals prepare' not in e.message:   # only "not prepared yet" (`visuals_stage.session_of`); a plan that cannot be read is not that
             raise
         return {'step': 'Preparation', 'counts': [], 'cards': 0}
+    ctx['reads_only'] = True   # the font card and the icon card are counted; their sample picture is left to the chat's own `next`
     session, plan = ctx['session'], ctx['plan']
     if session.get('round') and not V.round_v2(session):   # a film of the older round: its pictures are answered in the chat, by another path
         return {'step': '', 'counts': [], 'cards': None, 'chat': True}
