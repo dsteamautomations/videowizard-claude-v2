@@ -32,9 +32,9 @@ Versions: server `0.142.0`, plugin `0.121.0`, `PLUGIN_MIN_VERSION` `0.121.0` (an
 
 | Suite | Result |
 |---|---|
-| Server unit suite, full (`server/unit`), run again at the end, after test S29, its review and every correction | 5,346 passed, 9 skipped, 2 failed. The two are the old failures, not from this work (see "Found on the way"). The run before it had a third failure, from this work: a stand-in in an older test did not take a new word. It was corrected with one line, and this run shows it gone. One check of one S29 test was made stricter while this run was going; the 18 S29 tests were run again after it and passed |
+| Server unit suite, full (`server/unit`), run on the merged branch (`f42c8df`, with the live code in it) | 5,364 passed, 9 skipped, 2 failed. The two are the old failures, not from this work (see "Found on the way"). 18 more tests pass than in the run before the merge (5,346): they are the 0.141.5 hotfix's own narration tests. A third failure of an earlier run, from this work (a stand-in in an older test did not take a new word), was corrected with one line before that |
 | Plugin suite (`plugin/tests`) | 762 passed (the plugin is unchanged by test S29; not run again) |
-| The page's database tests (`server/tests/test_approvals.py`, throwaway Postgres in Docker), run again after test S29 | 11 passed |
+| The page's database tests (`server/tests/test_approvals.py`, throwaway Postgres in Docker), run again after the merge | 11 passed |
 | Test S29 (`server/unit/test_s29_given_pictures_pure.py`, 18 tests; 3 new and 2 extended in `test_approvals_again_pure.py`) | Pass. Seen to fail before the code, except three: one guards that a request with no operator picture is unchanged, one that a reason said in the chat still joins "Not this" (both pass without the new code, as they should), and the test that the brief carries the line was written after its code (it was then seen to fail with the two lines taken out) |
 | New browser tests (`test_approvals_browser_pure.py`, Chromium, the real page file against a stand-in at `fetch`) | 21 passed: all eight screens, 58 things with 95 pictures, 36 lines of step 6, the Send card and the result, the in-between states, a save that fails, news while typing, a second tab, narrow and dark, a picture that does not load, an empty round, make another with reference pictures |
 | The 19 browser files of the earlier designs, adapted to the server's page | Pass (inside the full run) |
@@ -112,6 +112,8 @@ The live server runs the 0.141.5 hotfix (`bff9f3c`: a narration whose last word 
 - The hotfix keeps row 546 (it is live and on GitHub). This branch's rows moved up by one: **546 to 562 became 547 to 563** (the page: 547 to 559; test S29: 560 to 563). The commit messages written before the merge still name the old numbers: add one.
 - Checked by Claude after resolving: the decision log differs from the live one by this branch's 17 rows only; the hotfix's three code and test files are byte for byte the live ones; no clash mark is left in any file.
 - The merge changes no behaviour of either side, so it has no row of its own in design/35.
+- Tests on the merged branch, run by Claude on the builder PC: the 168 tests around the merge (the row and version pins, the hotfix's tests, test S29, the page) passed; then the full unit suite and the page's database tests (the table above); the check of the instruction text (`scripts/c1_split_v3.py --check`) is ok. The plugin suite was not run again: the live code changes no plugin file.
+- For the main thread, not from this work: the hotfix's note says its database tests (`server/tests/test_narration.py`, `test_voice_media.py`) could not run on its branch. Here they can (the `conftest.py` fix is on this branch). 14 of the 22 fail, and the same 14 fail on this branch as it was before the merge, without the hotfix: old failures like the 28 named under "Found on the way", not caused by the hotfix or the merge. (A fifteenth, `test_m7_upload_retries_a_dropped_connection…`, failed once on the code before the merge and passed on the merged code: it looks unsteady; not looked into.)
 
 ## What needs SK's word
 
