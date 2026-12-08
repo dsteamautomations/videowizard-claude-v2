@@ -619,7 +619,7 @@ Not settled here, settled by the Part 2 tests: the exact content of the `/news` 
 
 ## 17. Part 2 as built: where it differs from the text above (8 Dec)
 
-Built on the branch `approvals-page`; nothing is deployed, pushed or merged. The rows of the older ways are design/35 rows 546 to 558 (543 to 545 were taken meanwhile, so not "from 545").
+Built on the branch `approvals-page`; nothing is deployed, pushed or merged. The rows of the older ways are design/35 rows 547 to 559 (543 to 546 were taken meanwhile, so not "from 545"; they were written as 546 to 558 and moved up by one when the live code was merged in, because the 0.141.5 hotfix holds row 546).
 
 | Where | The text above says | As built |
 |---|---|---|

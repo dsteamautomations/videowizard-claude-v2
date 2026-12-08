@@ -9,7 +9,7 @@ Built on the branch `approvals-page` in the worktree `vw2-approvals-page`. **Not
 | `2ac61e6` | The server part: the table of saved answers (migration `016_page_drafts.sql`), `server/app/approvals.py` (save, undo, hold a picture, the page's data, Send, the hand-over), the routes `/runs/<code>/approvals` with `/data`, `/news`, `/act`, `/own` |
 | `b082ce5` | The page file (`server/app/templates/approvals.html`, moved from `plugin/pages/decisions.html`) talks to the server |
 | `ac997c6` | Section 16: words and up to 3 reference pictures on an answer that has something made again; "Save these words" |
-| `def016e` | The tool (`vw visuals page` gives the link, `--record` hands over; the artifact options are refused), the guard, the words (the instruction text lost words and gained none), versions, design/35 rows 546 to 558 |
+| `def016e` | The tool (`vw visuals page` gives the link, `--record` hands over; the artifact options are refused), the guard, the words (the instruction text lost words and gained none), versions, design/35 rows 547 to 559 (written as 546 to 558; see "The merge of the live code") |
 | `ef2d858` | `set1-3-dec` merged again (one requirement note there; no clash of versions or rows) |
 | `5a7dba6` | What the review round found (below) |
 | `f88ec75` | This report |
@@ -73,7 +73,7 @@ Found while building test S29 (section 18), all corrected:
 17. Two of my own tests were wrong, not the code: the test film had no person, and a motion brief could not be built on the film of the page tests. Both tests were corrected.
 
 Found by the review of the finished build (`592807e`), all corrected, tests first:
-18. **The same words twice in one prompt, with opposite meanings.** Every word said with a rejection joins the thing's "Not this" list, which every later prompt of that thing carries (design/111 F12). My S29 tests set the rejection up by hand, so they never met that. In the real flow "Like this, at dusk" would have been in the new request once under "Not this" and once as what the operator asks. It also showed a fault of Part 2 that needs no picture: the page asks "What should the new one show?" with "No, make another" (section 16 R1), and those words were written as a thing to avoid. Now words given on the page with "No, make another", and words given with reference pictures, are a wish: kept with the rejection, given to the assistant, never a line of "Not this". A reason said in the chat, and a correction with words alone, join the list as before (design/35 row 562). This changes what a paid request says, so it is SK's to confirm.
+18. **The same words twice in one prompt, with opposite meanings.** Every word said with a rejection joins the thing's "Not this" list, which every later prompt of that thing carries (design/111 F12). My S29 tests set the rejection up by hand, so they never met that. In the real flow "Like this, at dusk" would have been in the new request once under "Not this" and once as what the operator asks. It also showed a fault of Part 2 that needs no picture: the page asks "What should the new one show?" with "No, make another" (section 16 R1), and those words were written as a thing to avoid. Now words given on the page with "No, make another", and words given with reference pictures, are a wish: kept with the rejection, given to the assistant, never a line of "Not this". A reason said in the chat, and a correction with words alone, join the list as before (design/35 row 563). This changes what a paid request says, so it is SK's to confirm.
 19. Any failed job ended the try: after a busy picture service or a timeout the operator's pictures would have been lost with nothing made. Now only a refusal by the picture service ends it; after any other failure the next order carries them again.
 20. "An operator's reference picture was attached." was written on the picture's record, which the assistant does not read. It is now in the job's own error, which the assistant, the page and the run's log read.
 21. The sentence that tells the assistant who sends the pictures promised it for every line. It now says: for a picture that is made again the server sends them; for a motion graphic (HyperFrames) its brief names them; for anything else the assistant's words carry them.
@@ -103,6 +103,15 @@ Where the tests of three lines of the list are, for a reader who looks for them:
 | A click on the page is not a line of the run's log | Send is. Add when a click must be traced |
 | The largest upload the live server's front door lets through | A look at the VM's proxy setting; it needs SK's word |
 | The live server | Nothing ran against it |
+
+## The merge of the live code (8 Dec, on SK's word: "do the merge here, and the main thread does the deploy")
+
+The live server runs the 0.141.5 hotfix (`bff9f3c`: a narration whose last word is timed past the end of its audio no longer fails, VW-33), and `set1-3-dec` and GitHub's main are at `589a7b0` (the hotfix and its note). This branch was cut before both. `589a7b0` is now merged into `approvals-page`, so the branch holds everything that is live and the main thread can take it as it is.
+
+- Six files clashed, each for a plain reason. `server/app/config.py` and three tests that pin the versions: both sides changed the version line; this branch's 0.142.0 / 0.121.0 stand. `design/35-decision-log.md` and `server/unit/test_rel3_housekeeping_pure.py` (it pins the log's rows): both sides wrote row 546.
+- The hotfix keeps row 546 (it is live and on GitHub). This branch's rows moved up by one: **546 to 562 became 547 to 563** (the page: 547 to 559; test S29: 560 to 563). The commit messages written before the merge still name the old numbers: add one.
+- Checked by Claude after resolving: the decision log differs from the live one by this branch's 17 rows only; the hotfix's three code and test files are byte for byte the live ones; no clash mark is left in any file.
+- The merge changes no behaviour of either side, so it has no row of its own in design/35.
 
 ## What needs SK's word
 
