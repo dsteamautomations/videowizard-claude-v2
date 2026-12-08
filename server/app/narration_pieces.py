@@ -89,10 +89,14 @@ def pieces_of(snapshot):
     return out
 
 
-def merge_alignments(full_text, pieces):
+def merge_alignments(full_text, pieces, tolerance_s=None):
     """pieces: [{offset, text, alignment, duration_s[, normalized_alignment]}] in order. Each piece's character times are clamped
     to its decoded duration and shifted by the durations before it; separator characters take the boundary time. Returns
-    {'alignment', 'normalized_alignment' (one piece only), 'pieces': [{'overshoot_s'}]}."""
+    {'alignment', 'normalized_alignment' (one piece only), 'pieces': [{'overshoot_s'}]}.
+    `tolerance_s` (8 Dec 2026, VW-33): when a piece's times run past its audio by no more than this, the late letters are squeezed, in their order,
+    into the last moment before the piece's end, so a word that STARTS late keeps a length (clamped letter by letter it had none and the word check
+    refused the whole narration). The moment starts where the first late letter starts, or a hundredth of a second before the end if that is later;
+    nothing before it moves. Without a tolerance, or beyond it, each late letter is pulled to the end on its own, as before."""
     n = len(full_text)
     chars, starts, ends = list(full_text), [0.0] * n, [0.0] * n
     t, cursor, info = 0.0, 0, []
@@ -105,10 +109,14 @@ def merge_alignments(full_text, pieces):
             raise ValueError('Pieces overlap.')
         for i in range(cursor, off):
             starts[i] = ends[i] = round(t, 4)
-        overshoot = 0.0
-        for i, (s, e) in enumerate(zip(a['character_start_times_seconds'], a['character_end_times_seconds'])):
-            overshoot = max(overshoot, e - dur)
-            s, e = min(float(s), dur), min(float(e), dur)
+        times = list(zip(a['character_start_times_seconds'], a['character_end_times_seconds']))
+        overshoot = max([0.0] + [e - dur for _, e in times])
+        t0, scale = dur, 0.0   # from t0 on, a time x becomes t0 + (x - t0) * scale: with scale 0 that is the plain clamp to the end
+        if tolerance_s is not None and 0 < overshoot <= tolerance_s:
+            t0 = max(0.0, min(next(float(s) for s, e in times if e > dur), dur - 0.01))
+            scale = (dur - t0) / (dur + overshoot - t0)
+        for i, (s, e) in enumerate(times):
+            s, e = (min(dur, x if x < t0 else t0 + (x - t0) * scale) for x in (float(s), float(e)))
             starts[off + i], ends[off + i] = round(t + s, 4), round(t + e, 4)
         cursor = off + len(p['text'])
         t = round(t + dur, 4)

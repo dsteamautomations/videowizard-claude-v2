@@ -138,7 +138,8 @@ def process_voice(job, provider=None, store=None, renew=None):
             infos = [inspect_audio(piece_paths(piece)[1]) for piece in pieces]
             merged = NP.merge_alignments(NP.provider_text(snap), [{'offset': piece['offset'], 'text': piece['text'], 'alignment': (m['alignments'] or {}).get('alignment'),
                                                           'normalized_alignment': (m['alignments'] or {}).get('normalized_alignment'), 'duration_s': i['duration_s']}
-                                                         for piece, m, i in zip(pieces, metas, infos)])
+                                                         for piece, m, i in zip(pieces, metas, infos)],
+                                         None if str(snap.get('kind') or '').startswith('language') else ALIGNMENT_TOLERANCE_S)   # VW-33: a late last word keeps a length; a language recording is read by its letters, as before
             alignments = {'alignment': merged['alignment'], 'normalized_alignment': merged['normalized_alignment']}
             if snap.get('tag_spans'):   # design/52 E: the tags never reach the timing; the remainder must be the accepted script
                 alignments = {'alignment': VD.strip(merged['alignment'], snap['text_tagged'], [tuple(x) for x in snap['tag_spans']], snap['text']), 'normalized_alignment': None}
@@ -169,6 +170,8 @@ def process_voice(job, provider=None, store=None, renew=None):
         journaled = audio_path.is_file() or len(done) == len(pieces)
         rejected = isinstance(exc, Problem) and exc.code == 'PROVIDER_REJECTED'
         timing_bad = isinstance(exc, ValueError)
+        if timing_bad:   # VW-33: the operator's sentence below is fixed; the real one is kept here, in the worker's log
+            print(f'voice job {jid}: timing refused: {exc}', flush=True)
         status = 'storage_pending' if journaled and not timing_bad else 'failed' if rejected or timing_bad else 'submission_unknown'
         message = exc.message if isinstance(exc, Problem) else ('Timing validation failed; the original response and audio are retained. Do not regenerate.' if timing_bad else str(exc))
         result = {'pieces_done': len(done), 'pieces': len(pieces)} if status == 'submission_unknown' else None
