@@ -4,6 +4,7 @@
 
 - Decision this follows: SK, 8 Dec 2026: "we can go with the page. but the page design must be perfect and less confusing". The page must look like the artifact page, not like the old visuals page.
 - SK's two additions of 8 Dec (while this was written): a comparison of every feature of the artifact page against the new page (section 9), and the operator's comments reaching the server exactly (section 10).
+- SK's addition of 8 Dec after seeing the sample: "No, make another" opens the text box too, with an upload button for reference pictures (section 16).
 - Design sample (made-up data, private page of SK's Claude account): https://claude.ai/artifact/XRm9MRa3pvSkqzRtLGss1w
 - Sample files and screenshots (not in git): `vw2-archive/2026-12-08/approvals-page/` (`index.html`, `shot-*.png`, `build_sample.py`).
 - Branch `approvals-page`, worktree `vw2-approvals-page`. Nothing is deployed, pushed or merged.
@@ -272,7 +273,7 @@ Screens 1 to 4 use the text layout; 5 the things layout; 6 to 8 the sets frame. 
 
 ### 7.4 Where the present page is confusing, and the change
 
-Only these seven changes. Everything else is kept as it is.
+Only these eight changes, and the addition of section 16. Everything else is kept as it is.
 
 | # | Confusing today | Change |
 |---|---|---|
@@ -283,6 +284,7 @@ Only these seven changes. Everything else is kept as it is.
 | C5 | "Undo my answer" on one layout, "Undo" on the others | "Undo" everywhere. ("Reopen" is a different act, a recorded decision opened again; it stays) |
 | C6 | No screen for "nothing to do", "sent", "signed out", "offline". The page shows the old round until the assistant publishes again; the failure line says "Could not save (code). Check that you are signed in to Claude" | The five states of 7.3, in plain words |
 | C7 | The link can change (a new page), the pictures arrive after the text (the assistant uploads them), and a large round is cut | One address that never changes; pictures come from the server; no cut |
+| C8 | The button in a words box says "Send these words", but nothing is sent then | "Save these words". Only the button at the bottom sends |
 
 Kept on purpose, although changing them was weighed: the keys, the filters and groups, auto-advance, "Accept all", the marking control, the video player, the film-order sheet, the end card's words per answer (they become the Send card).
 
@@ -304,6 +306,9 @@ The sample is the real page file with its data layer replaced and changes C1 to 
 | The guard allows the artifact tools under rules | 15 Nov | Retired. Refused by default |
 | The voice page's way of asking for news (10 s, only while a job is open) | 14 Nov | Kept for the voice page. The approvals page asks every 5 s while in front |
 | The chat cards (`vw visuals next`, `decide`; design/188) | 12 Nov | Kept, as the fallback |
+| "A bare No carries no reason": words given with "No, make another" on a picture are dropped (design/217 F4, `chat_flow.py`) | 18 Nov | Retired (section 16). The words are kept and given to the assistant |
+| A question about a picture is answered by one click, with no words | 18 Nov | Changed (section 16). Each choice can carry words |
+| A reference picture can be given only at references step 1, for a thing | 16 Nov | Kept, and added to: a picture for one new try (section 16) |
 | `/runs/<code>/visuals` for the admin | 12 Nov | Kept, untouched |
 
 ## 9. Comparison: every feature of the artifact page against the new page (SK, 8 Dec)
@@ -360,6 +365,9 @@ Same = works as today, same code. Changed = works, in a new way. Dropped = gone,
 | 42 | "Loading" and "preparing" notes while the assistant uploads pictures (`loading`, `preparing`) | Dropped | Nothing is uploaded. A picture still loading shows its own placeholder |
 | 42b | A picture the server could not read is marked on its line and named (`missing`, `pictures_failed`) | Same | |
 | 43 | Screen for nothing to do, sent, signed out, offline | New | 7.3 |
+| 45 | "No, make another" answers at once, with no words; a question's choice the same | Changed | Opens the words box; the words are optional (section 16) |
+| 46 | Reference pictures with an answer that has something made again | New | Section 16 |
+| 47 | "Send these words" in a words box | Changed | "Save these words" (C8) |
 | 44 | Another person's answer shown with a name | New | 4.2 |
 
 ### 9.2 What an answer carries to the server
@@ -454,6 +462,10 @@ Real-shaped data: a **reference round of 58 things and 95 pictures** (built with
 | S23 chat cards record while drafts exist | E20 |
 | S24 a Send the server refuses in part: the refused lines keep their draft and carry the server's sentence; the rest is recorded; the result counts both | Section 6 |
 | S25 a draft row's time is stored in UTC; the round and the page data carry no local time | E16 |
+| S26 "No, make another" with words: kept with the rejection, shown on the earlier try ("You said: …"), given to the assistant; with no words it works as today; the same through the chat card | 16 R1 |
+| S27 a question's choice with words, and without | 16 R2 |
+| S28 reference pictures with a make-again answer: held at the pick, not used before Send, kept with the rejection at Send, named in the result with their files; undo and a changed answer drop them; wrong type, 15 MB + 1 byte, a fourth; the tick and the words for a real person | 16 R3 |
+| S29 the request for the new try carries the reference pictures (written after the picture-making path is read) | 16 R3 |
 
 ### Browser tests (`server/unit/*_browser_pure.py`, Playwright, the page file against a stand-in server with frozen rounds)
 
@@ -473,6 +485,8 @@ Real-shaped data: a **reference round of 58 things and 95 pictures** (built with
 | B19 narrow window (900 px and 600 px) and dark | E19 |
 | B20 a picture that fails to load: "Not available" with Reload; the line can still be answered | E15 |
 | B21 an empty round, a round of one line, a line with no buttons | E21 |
+| B22 "No, make another" opens the box; empty words are accepted; a picture is added and removed; the answer is said back with the words and the count of pictures; the page moves to the next line | 16 R1, R3, R5 |
+| B23 a question's choice opens the box; "Save these words" on "Correct it" | 16 R2, R4 |
 | B-C the comparison of section 9, one check per row | SK, 8 Dec |
 
 ### Every edge case and failure against its test
@@ -512,6 +526,9 @@ The browser tests run in Chromium on the builder PC. Firefox and WebKit (Safari'
 | Approvals in sittings (`approvals-in-sittings-proposal-8-dec.md`: "come back at") | Not approved. The page leaves room for it: the "Nothing for you now" card is where a "come back at" line would go |
 | Line breaks kept inside a comment | An older way of `page_record`, kept; a change for both front ends |
 | A phone layout | Operators work on a computer. The narrow layout of today is kept |
+| Reference pictures with an answer on the AI video screen (step 7) | A take is made from the approved picture; a picture given there has no path to the video. The words box is there today |
+| Reference pictures with "Make all 3 again" on the sets screen | The own-picture box of references step 1 is the way to give a picture of a thing. The comment box is there today |
+| Reference pictures given in the chat cards | The chat keeps the words (16 R1); pictures are given on the page |
 | News pushed to the page (no asking) | Asking every 5 seconds is enough for one or two people per film |
 | The old visuals page for the admin | Untouched |
 | The other steps' pages (voice, options) | Untouched |
@@ -525,6 +542,55 @@ The browser tests run in Chromium on the builder PC. Firefox and WebKit (Safari'
 - The counts in 4.6 were made by Claude's script over the files of this worktree.
 - The published page itself was not opened in a browser by Claude: it needs SK's sign-in to Claude (Chrome was not connected; the app's own browser showed "Sign in to view this page"). The published file is the same file, byte for byte (same checksum), as the local one that was driven in the local browser. Whether it draws inside the Claude app is seen first by SK.
 - No person has looked at the sample yet. SK's look is the review.
+
+## 16. Words and reference pictures on "make another" (SK, 8 Dec, after seeing the sample)
+
+SK: when the operator says "make another", they usually give text, and in some cases reference pictures. "Correct it" shows a text box; "No, make another" must show one too, with an upload button. The page moving to the next picture after an answer is fine.
+
+### What the code does today (checked)
+
+| Line on the picture screen | Button | Today |
+|---|---|---|
+| A still, the style sheet | No, make another | Answered at the click, no words. The server drops any words on purpose ("a bare No carries no reason", design/217 F4) |
+| A still, the style sheet | Correct it | Opens the box; words needed |
+| A graphic in steps | Correct 1, 2, 3 | Opens the box; words needed |
+| A motion graphic (HyperFrames) | Reject | Opens the box; words needed |
+| A question about a picture | each choice | Answered at the click, no words |
+
+A reference picture can be given today only at references step 1, as the operator's own picture of a thing.
+
+### The requirement
+
+- **R1. "No, make another" opens the words box.** The words are optional: "What should the new one show? You can leave this empty." The button in the box says "Make another". The words are kept with the rejection, shown on the earlier try ("You said: …"), and given to the assistant for the new request. This is changed in the server function both front ends call, so words said with "No" in the chat are kept too.
+- **R2. Each choice of a question opens the same box**, words optional ("Anything to add for Claude? You can leave this empty."). Every choice, because the server does not know which choice has something made. This costs one more click on a choice such as "Use this one anyway".
+- **R3. Reference pictures.** In the words box of every answer on the picture screen that has something made again (No, make another; Correct it; Correct 1, 2, 3; Reject of a motion graphic; a question's choice): "+ Add a reference picture". Up to 3; PNG, JPEG or WebP; up to 15 MB each; each shown small with a cross to take it away.
+  - What a reference picture means: **a guide for this line's next try only.** It does not become the approved reference of a thing and is not used for other shots. (To give a picture of a thing for the whole film, the own-picture box of references step 1 stays.)
+  - It is held at the pick and handed over at Send, as an own picture is (4.5). Undo, or a change of the answer to "Yes", drops it.
+  - On the server it is kept with the rejection, named on the earlier try ("You said: … With 2 reference pictures."), and given to the assistant in the result with its file. The request for the new try carries it as a reference picture; for a motion graphic it is given to the helper that rebuilds it.
+  - A real person in the picture: the operator ticks "A real person is in this picture" and writes the words of permission (the rule and the 300-letter box of an own picture of a person). The server cannot see this; the operator is asked.
+  - No word is added to the capped instruction text: what the assistant must do with the pictures is said in the server's result sentence at that moment.
+- **R4.** The button in a words box says "Save these words" (C8).
+- **R5.** After the answer the page moves to the next line, as today.
+
+### Edge cases
+
+| Case | Outcome |
+|---|---|
+| No words and no picture on "No, make another" | Allowed, as today's bare No |
+| Pictures and no words | Allowed |
+| Wrong type, over 15 MB, a fourth picture | Refused at the pick, in plain words |
+| The same picture picked twice | Kept once |
+| Marks on the picture, words and reference pictures together | All travel with the one answer |
+| The new try is rejected again | The earlier words and pictures stay with the earlier try, where the operator and the assistant see them. They are not carried on by themselves |
+| Undo; the answer changed; the tab closed before Send | The held pictures are never handed over; they are removed when the step is done |
+
+### Not read in Part 1 (said plainly)
+
+How the request for a new picture takes extra reference pictures (how many the picture model accepts, and which approved look gives way when the limit is reached) was not read. Part 2 reads that path before the test S29 is written. If a limit forces a choice, the rule is brought to SK first.
+
+### In the sample
+
+The Picture screen now shows R1 to R5 on made-up data, except the tick for a real person: "No, make another" on a still opens the box, a reference picture can be added and taken away, and the answer is said back on the line and on the Send card ("… Your words: “…” With 1 reference picture."). Screenshots: `shot-make-another.png` and `shot-make-another-saved.png` in the archive folder. Checked by Claude's script in the local browser (box opens, one picture added, words saved and said back, an empty box accepted, no error). The sample keeps the picture in the browser only; it sends nothing anywhere.
 
 ## 15. Self-review (one round, done on the written file) and what it found
 
@@ -546,5 +612,7 @@ Found by the review of the written file (first commit `a1ff9b2`), and corrected 
 11. **The size of the wording work was understated** ("3 places"). The counts per file are now in 4.6.
 12. **A test post to the live server was called "read-only".** It is a write under the standing rule. Changed to a look at the proxy setting, on SK's word.
 13. **Two given facts were not as the code is** (section 2), and two more facts were found while checking (the session file; what a read of the page does).
+
+14. **SK's look at the sample found what the comparison had passed as "Same"**: "No, make another" takes no words today. Section 16 was added, and with it change C8 ("Send these words" in a box contradicted the one Send button).
 
 Not settled here, settled by the Part 2 tests: the exact content of the `/news` mark; whether a held own picture is kept in the drafts row or beside it; how a second person is told "being sent by …" while the film's lock is held; the largest upload the live front door allows.
