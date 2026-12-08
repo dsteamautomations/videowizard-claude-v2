@@ -115,6 +115,22 @@ def test_a_hand_over_cut_off_while_its_pictures_are_fetched_is_given_again_by_th
     assert not (ws / 'work' / 'page' / 'handed.json').exists()
 
 
+def test_new_answers_sent_before_the_command_is_run_again_carry_the_kept_reference_pictures(harness, monkeypatch, capsys):
+    """The download stopped, and the operator sent more answers before the command was run again: the new hand-over comes with the reference
+    pictures of the one that was cut off, never in their place."""
+    ws, _ = harness
+    guide = lambda name, key: {'name': name, 'words': '', 'files': [{'key': key, 'name': 'p.png'}]}
+    faked(monkeypatch, {'recorded': ['pic:k1'], 'then': 'Make the picture again.', 'sent': 1, 'answers': 1, 'guides': [guide('The finished building', 'r/visuals/guides/a1.png')]})
+    monkeypatch.setattr(vw, '_download', lambda m, key, rel, expect=None: vw.emit({'action': 'unreachable', 'message': 'Download stopped: run the same command again.'}, 2))
+    assert run(page_args(record=True), capsys)[0] == 2
+    faked(monkeypatch, {'recorded': ['pic:k2'], 'then': 'Make the mason again.', 'sent': 1, 'answers': 1, 'guides': [guide('The mason', 'r/visuals/guides/b2.png')]})
+    monkeypatch.setattr(vw, '_download', lambda m, key, rel, expect=None: str(ws / rel))
+    code, out, err = run(page_args(record=True), capsys)
+    assert code == 0 and out['recorded'] == ['pic:k2'] and [g['name'] for g in out['guides']] == ['The finished building', 'The mason']
+    assert 'for "The finished building"' in err and 'for "The mason"' in err and 'Make the mason again.' in err
+    assert not (ws / 'work' / 'page' / 'handed.json').exists()
+
+
 def test_the_retired_options_are_refused_in_plain_words(harness, monkeypatch, capsys):
     calls = faked(monkeypatch, PAGE)
     for kw, flag in (({'url': 'https://claude.ai/artifact/abc'}, '--url'), ({'fetch': True}, '--fetch'), ({'shown': True}, '--shown'), ({'new_page': True}, '--new-page'),

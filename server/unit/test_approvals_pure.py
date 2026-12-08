@@ -356,3 +356,37 @@ def test_a_picture_of_exactly_15_mb_is_taken(monkeypatch, table):
     film = Film(monkeypatch)
     content = png('white') + b'0' * (VS.OWN_PICTURE_MAX - len(png('white')))
     assert A.hold(film.store, RUN, content, 'large.png')['key'].endswith('.png')
+
+
+# ---------- S7 with an own picture; the count on the Sent card of the sets screen ----------
+
+def test_a_send_cut_off_with_an_own_picture_hands_the_picture_over_once(monkeypatch, table):
+    """S7: the picture is handed over before the line is recorded. Cut off after that and pressed again, the same picture is given to the server's own
+    door a second time, which takes it once (by its content): the thing has one picture of the operator's, and the answer is sent again with it."""
+    film = Film(monkeypatch)
+    held = A.hold(film.store, RUN, png('green'), 'my trowel.png')
+    save(film, film.lines()['ref:TROWEL'], 'own', '', own=[{'id': held['id'], 'name': 'my trowel.png'}])
+    real_record, seen = P.page_record, []
+
+    def record_then_stop(conn, store, user, run, outputs, answers):
+        seen.append([a.get('own_refs') for a in answers])
+        raise RuntimeError('the server stopped')
+    monkeypatch.setattr(P, 'page_record', record_then_stop)
+    with pytest.raises(RuntimeError):
+        send(film)
+    assert sorted(table) == ['ref:TROWEL']                         # the answer is still saved
+    monkeypatch.setattr(P, 'page_record', lambda conn, store, user, run, outputs, answers: seen.append([a.get('own_refs') for a in answers]) or real_record(conn, store, user, run, outputs, answers))
+    got = send(film)                                               # pressed again
+    assert seen[0] == seen[1] and len(seen[0][0]) == 1             # the same one picture both times
+    assert len(VS._own_pictures(film.session(), 'TROWEL')) == 1 and got['refused'] == [] and table == {}
+
+
+def test_after_a_send_on_the_sets_screen_the_set_judged_no_longer_waits_on_the_page(monkeypatch, table):
+    """The page counts as waiting every open line with no saved answer and no `kept`; a Send removes the saved answers."""
+    film = Film(monkeypatch, '2')
+    save(film, film.lines()['set:MASON'], 'yes')
+    got = send(film)
+    assert got['recorded'] == ['set:MASON'] and table == {}
+    after = data(film)
+    line = next(x for x in after['round']['lines'] if x['key'] == 'set:MASON')
+    assert after['answers'] == {} and (line['state'] != 'open' or line.get('kept'))

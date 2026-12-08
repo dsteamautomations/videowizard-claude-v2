@@ -148,3 +148,20 @@ def test_the_status_carries_step_7s_line_of_counts(film):
     store, conn, job_id, wrote = film
     out = V.status(conn, store, NEW, [])
     assert 'AI video: 1 made.' in out['step6']
+
+
+# ---------- the approvals page on the server (8 Dec 2026): the count on the Sent card of the AI video screen ----------
+
+def test_after_an_answer_on_the_page_the_take_is_no_longer_a_line_to_answer(film, monkeypatch):
+    """The page counts as waiting every open line with no saved answer; a Send removes the saved answers. So a take that was answered must leave
+    the lines to answer, or the Sent card would say that it still waits. Counted on the page's own round (`page_flow.page`)."""
+    store, conn, job_id, _ = film
+    monkeypatch.setattr(P, 'expected', lambda *a, **k: [])   # step 6 has nothing left: the page is at step 7
+    waits = lambda: [l['key'] for l in V.guarded(lambda: PF.page(conn, store, USER, NEW, []))['lines'] if l['state'] == 'open' and not l.get('kept')]
+    assert waits() == [f'pic:take:{job_id}']
+    assert on_page(store, conn, 'select') == ('Accept', {'shot_id': 'VS1', 'ordered': 'copy'})   # accepting the first video orders its full-size copy
+    conn.takes.append({'id': 'job-6', 'run_id': 'run-1', 'unit': 'VS1', 'provider': 'video', 'status': 'queued', 'request': conn.queued[-1]['request'], 'result': None, 'error': None, 'cost': None,
+                       'attempt': 1, 'created_at': '2026-11-19T10:05:00+00:00', 'updated_at': '2026-11-19T10:05:00+00:00'})   # the ordered job's row, as the database holds it (this harness keeps only the request)
+    assert waits() == []   # the page is closed until the copy is back: nothing waits on it
+    conn.takes[-1].update(status='ready', result={'key': 'run-1/visuals/takes/job-6.mp4', 'sha256': 'sha-copy', 'bytes': 9, 'evidence': {'timing_matches_placement': True, 'duration_seconds': 10.0}})
+    assert waits() == ['pic:take:job-6']   # the full-size copy is a new line to answer

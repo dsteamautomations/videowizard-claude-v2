@@ -173,3 +173,25 @@ def test_the_pictures_and_videos_of_a_round_are_links_of_this_server(client, ali
     base = f"/runs/{run['code']}/file/"
     assert out['pictures'] == {'p01': {'thumb': base + 'r%201/visuals/page/t%20one.jpg', 'zoom': base + 'r%201/visuals/page/z.jpg'}}
     assert out['videos'] == {'v01': base + 'r%201/visuals/takes/a%23b.mp4'} and 'pictures' not in out['round'] and 'videos' not in out['round'] and out['mark']
+
+
+def test_an_admin_opens_it_an_ended_sign_in_is_asked_again_and_a_fault_is_one_plain_sentence(client, database, alice, admin, monkeypatch):
+    """S15: every signed-in member opens every film (SK, 23 Nov 2026), the admin too (another member's film: bob, in the test of the click above);
+    a sign-in that ended is asked again; something unexpected in a route reaches the page as one plain sentence, never as a key's name."""
+    from app import approvals, core, web
+    from conftest import seed_session
+    run = film(client, alice)
+    base = f"/runs/{run['code']}/approvals"
+    assert client.get(base, cookies=browser(admin)).status_code == 200 and mark(client, run, admin)
+    ended = seed_session(database, 'carol', expired=True)
+    assert client.get(base + '/data', cookies=browser(ended)).status_code == 401
+    assert act(client, run, ended, act='save', answer={'key': 'gap:G1', 'item': 'treatment:G1:ab12', 'choice': 'accept', 'notes': ''}).status_code == 401
+    with psycopg.connect(database) as conn:
+        assert conn.execute('select count(*) from vw2_page_drafts').fetchone()[0] == 0
+    monkeypatch.setattr(core, 'next_for', lambda conn, r: {'stage': 'visuals'})
+
+    def broken(*a, **k):
+        raise KeyError('take_checks')
+    monkeypatch.setattr(approvals, 'data', broken)
+    r = client.get(base + '/data', cookies=browser(alice))
+    assert r.status_code == 500 and r.json()['message'] == web.PAGE_FAILED and 'take_checks' not in r.text

@@ -2443,11 +2443,14 @@ def cmd_visuals(a):
             out = write(base + '/page/sent', {}, wait=PAGE_WAIT)
             out.pop('page', None)
             kept = workspace(m['code']) / 'work' / 'page' / 'handed.json'   # the server hands a result over once: kept here while its pictures are fetched, so the same command run again after a dropped download gives it again
-            if out.get('guides'):
+            old = json.loads(kept.read_text(encoding='utf-8')) if kept.exists() else None
+            if old and not out.get('sent'):
+                out = old   # nothing new since: the hand-over that was cut off, as it was
+            elif old:
+                out['guides'] = old['guides'] + (out.get('guides') or [])   # more answers were sent meanwhile: its reference pictures go with them
+            if out.get('guides'):   # ponytail: kept on this computer only; a hand-over whose answer never arrives here is not given again (the server would have to keep it until told it arrived)
                 kept.parent.mkdir(parents=True, exist_ok=True)
                 kept.write_text(json.dumps(out, indent=1), encoding='utf-8')
-            elif not out.get('sent') and kept.exists():
-                out = json.loads(kept.read_text(encoding='utf-8'))
             for g in out.get('guides') or []:   # section 16: the reference pictures the operator gave with an answer that has something made again
                 g['paths'] = [_download(m, f['key'], 'work/page/guides/' + Path(f['key']).stem + '-' + re.sub(r'[^A-Za-z0-9._-]', '-', str(f.get('name') or 'picture'))) for f in g.get('files') or []]
             kept.unlink(missing_ok=True)   # every picture is here

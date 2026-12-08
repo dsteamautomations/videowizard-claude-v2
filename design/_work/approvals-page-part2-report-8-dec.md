@@ -12,6 +12,7 @@ Built on the branch `approvals-page` in the worktree `vw2-approvals-page`. **Not
 | `def016e` | The tool (`vw visuals page` gives the link, `--record` hands over; the artifact options are refused), the guard, the words (the instruction text lost words and gained none), versions, design/35 rows 546 to 558 |
 | `ef2d858` | `set1-3-dec` merged again (one requirement note there; no clash of versions or rows) |
 | `5a7dba6` | What the review round found (below) |
+| `f88ec75` and the commit after it | This report; then what the second look found (points 8 to 10 below) |
 
 Versions: server `0.142.0`, plugin `0.121.0`, `PLUGIN_MIN_VERSION` `0.121.0` (an older tool is told to update).
 
@@ -27,15 +28,15 @@ Versions: server `0.142.0`, plugin `0.121.0`, `PLUGIN_MIN_VERSION` `0.121.0` (an
 
 | Suite | Result |
 |---|---|
-| Server unit suite, full (`server/unit`) | 5,322 passed, 9 skipped, 2 failed. Neither failure is from this work (see "Found on the way") |
-| Plugin suite (`plugin/tests`) | 761 passed |
-| The page's database tests (`server/tests/test_approvals.py`, throwaway Postgres in Docker) | 10 passed |
+| Server unit suite, full (`server/unit`), run again after the last change | 5,325 passed, 9 skipped, 2 failed. Neither failure is from this work (see "Found on the way") |
+| Plugin suite (`plugin/tests`) | 762 passed |
+| The page's database tests (`server/tests/test_approvals.py`, throwaway Postgres in Docker) | 11 passed |
 | New browser tests (`test_approvals_browser_pure.py`, Chromium, the real page file against a stand-in at `fetch`) | 21 passed: all eight screens, 58 things with 95 pictures, 36 lines of step 6, the Send card and the result, the in-between states, a save that fails, news while typing, a second tab, narrow and dark, a picture that does not load, an empty round, make another with reference pictures |
 | The 19 browser files of the earlier designs, adapted to the server's page | Pass (inside the full run) |
 | Plugin compile check and Python 3.9 grammar check | Pass |
 | `scripts/c1_split_v3.py --check` (the instruction text and its word count) | Pass |
 
-The tests were written first and seen to fail before the code, step by step. Counted by test name against the start of the branch: the plugin suite lost 80 tests of the artifact way (5 whole files; most names are in the archive, `plugin-tests-retired.txt`) and gained 13; the server unit suite lost or renamed 17 and gained 64. Tests that were changed to say the new way carry the older way in a comment.
+The tests were written first and seen to fail before the code, step by step. Counted by test name against the start of the branch: the plugin suite lost 80 tests of the artifact way (5 whole files; most names are in the archive, `plugin-tests-retired.txt`) and gained 14; the server unit suite lost or renamed 17 and gained 67. Tests that were changed to say the new way carry the older way in a comment.
 
 Screenshots of every screen and state: `vw2-archive/2026-12-08/approvals-page/shots/` (30 pictures).
 
@@ -52,12 +53,23 @@ Found by the review after the build and corrected:
 6. Two test files had picked up three Windows line ends from a one-time script, and two new files were written with Windows line ends. All four are back to Unix line ends; every other changed file kept its own.
 7. My first commit message said two unrelated failures "fail without this work too". Only one was observed then. Both are now checked (below).
 
+Found by a second look at the approved test list, line by line:
+8. The count on the Sent card was proven for step 6 only. Two server tests now prove it for the sets screen (a judged set stays in view as kept and does not count) and for the AI video screen (after an accept the page closes until the full-size copy is back; the copy is then a new line). The behaviour was right on both. A send that is cut off with an operator's own picture hands the picture over once (test written; right).
+9. Test S15 was half there. Written now, with the database: the admin opens the page, a sign-in that ended is refused and saves nothing, and something unexpected in the page's data reaches the page as the server's one plain sentence with no key name. It passed at once (the behaviour existed), so it was not seen to fail first.
+10. A fault in the tool, corrected (test first, seen to fail): if a download of reference pictures stopped and the operator sent more answers before the command was run again, the kept reference pictures were deleted unread. Now they go with the new hand-over.
+
+Where the tests of three lines of the list are, for a reader who looks for them:
+- B11 (step 7's player, "Go to N s", words in time, play both): `test_design222_browser_pure.py` and `test_design223_browser_pure.py`, adapted to the server's page.
+- B18 (the operator's own picture): `test_design212_browser_pure.py`, `test_minor_edit_browser_pure.py`, `test_vw25_own_browser_pure.py`; the server's side in `tests/test_approvals.py`.
+- S17's last part (a picture's two sizes are not made again): `test_design210_pure.py::test_the_two_sizes_are_made_once_and_stored_beside_the_picture`. That function is unchanged and the page's data calls it.
+
 ## Not covered
 
 | Left out | Why, and what it means |
 |---|---|
 | The request for a new try does not attach the operator's reference pictures by itself (test S29) | It needs a rule from SK (the question below). Today the pictures are kept with the rejection, named on the earlier try, and handed to the assistant with their files and the sentence to look at each before anything is made again |
-| A hand-over whose answer never reaches the laptop (the tool's call is cut off after the server marked the result as handed) | The answers are recorded and the next step is right at the next `vw visuals page`. But the sentence about reference pictures of that one hand-over is not printed again, so they can go unused. Add a repeat of the last hand-over when it is seen once |
+| A hand-over whose answer never reaches the laptop (the tool's call is cut off after the server marked the result as handed) | The answers are recorded and the next step is right at the next `vw visuals page`. But the sentence about reference pictures of that one hand-over is not printed again, so they can go unused. The tool keeps a hand-over only once it has arrived (`work/page/handed.json`, until its pictures are fetched). Add a repeat of the last hand-over on the server when this is seen once |
+| Something unexpected in a save, an undo, a held picture or the news | Only the page's data and Send turn it into the server's plain sentence. For the other four the page says "Not saved yet. The page tries again by itself." on the line (browser test B14); no key name is shown. One global rule, low impact |
 | "Being sent by NAME" for a second person while a Send runs | Not built. The other page keeps its screen and shows the result when it is there |
 | References step 1: the Send button is not switched off while things are unanswered | The server keeps the answers until every thing is answered, as it did after "done"; the Sent card says how many still wait. The page holds no rule of its own |
 | The page and the real routes together in one browser | The browser tests use a stand-in at `fetch`; the routes have their own tests. The two meet first on the live server |
@@ -79,6 +91,11 @@ Found by the review after the build and corrected:
 
 Recommended: the film's approved references stay, the operator's pictures fill the room that is left, and the server says in one sentence which pictures did not fit. Reason: the approved references keep the film's things looking the same from shot to shot; a guide picture is for one try.
 
+The facts behind the question, read from the code (`server/app/visuals_stage.py`):
+- GPT Image takes at most 16 input pictures in one request. Gemini takes at most 14, and of those at most 6 of objects, 5 of people and 3 of style.
+- A request for a picture already carries the approved references of everything the shot shows (and, from a start picture, that picture's own references). A shot with many things is near the limit before the operator adds anything.
+- Today the server refuses a request whose input pictures are not approved references of the film ("Parents must be approved references of this run"), and it writes one job line for each input picture ("take identity from it, nothing else"). So the operator's picture also needs its own kind of input and its own job line (for example "a guide for this try: take from it what the operator's words say"). That wording is part of the answer.
+
 ## Found on the way (for the master thread; not fixed here, not part of this work)
 
 - `server/tests` could not run at all before (43 set-up errors: a `truncate` without `cascade` in `conftest.py`). The one-word fix is on this branch. With it, 28 old tests of `test_plugin.py`, `test_stages_text.py` and `test_web.py` fail, the same 28 on the code of before this work (checked by running both). `tests/test_visuals.py` cannot be collected: it imports `test_planning`, which is not in the repository.
@@ -89,5 +106,5 @@ Recommended: the film's approved references stay, the operator's pictures fill t
 
 - The code, the tests, the one-time patch scripts and the screenshots: Claude, on the builder PC, in this worktree.
 - The database tests: Claude, against a throwaway Postgres in Docker on the builder PC.
-- No server and no worker was started. No paid call was made. Nothing was written on the live server.
+- The PC's server and workers were not started as services. The database tests load the server's code inside the test program (and one older test file runs the tool `vw.py` against it), all against the throwaway Postgres. No paid call was made. Nothing was read from or written on the live server.
 - No person has used the page yet. SK's look is the review.
