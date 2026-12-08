@@ -134,12 +134,27 @@ def run_page(request: Request, code: str, vw2_session: str | None = Cookie(defau
         stages = core.stage_table(run['procedure_version'])
         outputs = conn.execute('select * from vw2_stage_outputs where run_id=%s order by created_at', (run['id'],)).fetchall()
         nxt = core.next_for(conn, run)
+    from . import run_status
     outputs = [dict(o) for o in outputs]
     _add_timing(run, outputs)
     by_stage = {s['name']: [o for o in outputs if o['stage'] == s['name']] for s in stages}
     brief = next((o for o in by_stage.get('brief', []) if not o.get('stale')), None)   # design/50: how much the directory held, as the brief saw it
     directory_fields = len((brief.get('summary') or {}).get('client_card') or {}) if brief else None
-    return render(request, 'run.html', user=user, run=run, stages=stages, by_stage=by_stage, next=nxt, directory_fields=directory_fields)
+    return render(request, 'run.html', user=user, run=run, stages=stages, by_stage=by_stage, next=nxt, directory_fields=directory_fields, s=run_status.head(stages, nxt))
+
+
+@router.get('/runs/{code}/status', response_class=HTMLResponse)
+def run_status_part(request: Request, code: str, vw2_session: str | None = Cookie(default=None)):
+    """The status block of the run page (SK, 8 Dec 2026), which the page reads every 30 seconds. It writes nothing
+    (`run_status.status`: a read-only transaction, and a store that refuses a write)."""
+    from . import run_status
+    from .storage import storage
+    user = page_user(vw2_session)
+    if not user:
+        raise Problem(401, 'SIGN_IN', 'Sign in first.')
+    with db_connect() as conn:
+        s = run_status.status(conn, storage(), user, _run_by_code(conn, user, code))
+    return render(request, '_status.html', s=s)
 
 
 def _add_timing(run, outputs):
