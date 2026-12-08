@@ -1,9 +1,11 @@
 """Fix set, section 19.2 (SK, 8 Dec 2026; K080): one slow thing of step 6 no longer holds every ready card. VW-29, 7 Dec: 36 ready cards (22 pictures,
 14 drawings) waited behind six things that were being made again; each time the assistant touched one of the six, the cards closed again. The rule: a
-thing that is made and checked waits at most 30 minutes (`pictures.STUCK_MINUTES`, SK's one number of 27 Nov) for the rest; then its card is given, in
-the chat and on the page, while the other things are still being made. When everything is made, everything is shown at once, as before.
-Without a database."""
+thing made and checked 30 minutes (`pictures.STUCK_MINUTES`, SK's one number of 27 Nov) or more before the clock's last half hour has its card given,
+in the chat and on the page, while the other things are still being made. So cards come in groups on the half hour, each 30 to 60 minutes after its
+thing was made, never one by one. When everything is made, everything is shown at once, as before. Without a database."""
 from datetime import datetime, timedelta, timezone
+
+import pytest
 
 from app import chat_flow as C, pictures as P, visuals_stage as VS
 from test_design130_p1_pure import FakeConn
@@ -16,7 +18,22 @@ PICS = {'S1': ['k1'], 'S2': ['k2'], 'G1': ['g1', 'g2', 'g3'], 'S3': ['k3']}
 DRAWN = {'D1': 'j1', 'D2': 'j2'}
 
 
+HALF_HOUR = P._half_hour          # the server's own function, kept before the fixture below holds the clock still
+MARK = {}
+
+
+@pytest.fixture(autouse=True)
+def mark(monkeypatch):
+    """The clock's last half-hour mark, held still for the test, so no test depends on the minute it runs in. `ago` counts back from the mark."""
+    MARK['at'] = HALF_HOUR(datetime.now(timezone.utc))
+    monkeypatch.setattr(P, '_half_hour', lambda now: MARK['at'])
+
+
 def ago(minutes):
+    return (MARK['at'] - timedelta(minutes=minutes)).isoformat()
+
+
+def real_ago(minutes):
     return (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
 
 
@@ -37,7 +54,7 @@ def made(box, minutes, *shots):
 
 def slow(box, touched=1):
     """S4's picture is made and waits for Claude's check; the assistant touched it `touched` minutes ago, so it never counts as "not moving"."""
-    box['s']['references']['k4'].update(status='candidate', sha256='d' * 64, asked_at=ago(touched))
+    box['s']['references']['k4'].update(status='candidate', sha256='d' * 64, asked_at=real_ago(touched))
     box['s']['references']['k4'].pop('look', None)
 
 
@@ -81,9 +98,32 @@ def test_the_assistant_touching_the_slow_thing_does_not_close_the_cards_again(se
     made(server, 31)
     slow(server, touched=20)
     assert cards(server) == ['D1', 'D2', 'G1', 'S1', 'S2', 'S3']
-    server['s']['references']['k4']['asked_at'] = ago(0)                    # touched this minute
+    server['s']['references']['k4']['asked_at'] = real_ago(0)               # touched this minute
     server['s']['references']['k4b'] = ref('k4b', shot_id='S4', status='generating', sha=None)   # and a new picture being made for it
     assert cards(server) == ['D1', 'D2', 'G1', 'S1', 'S2', 'S3'] and emit(server)['open']
+
+
+def test_cards_come_in_groups_on_the_half_hour_not_one_by_one(server):
+    """A film with nothing stuck, its things made ten minutes apart: the list of cards changes at the half hours only (the team's complaint was
+    approvals arriving one at a time, at random)."""
+    base = MARK['at']
+    for n, sid in enumerate(('S1', 'S2', 'G1', 'D1', 'D2', 'S3')):
+        made(server, 25 - 10 * n, sid)                                        # made 25, 15 and 5 minutes before the mark, then 5, 15 and 25 after it
+    slow(server)
+    seen, changes = None, []
+    for minutes in range(0, 95, 5):                                         # the clock runs on for an hour and a half
+        MARK['at'] = HALF_HOUR(base + timedelta(minutes=minutes))
+        now = cards(server)
+        if now != seen:
+            changes.append((minutes, now))
+            seen = now
+    assert changes == [(0, []), (30, ['G1', 'S1', 'S2']), (60, ['D1', 'D2', 'G1', 'S1', 'S2', 'S3'])]
+
+
+def test_the_half_hour_is_the_clocks_own():
+    at = datetime(2026, 12, 7, 5, 47, 31, 250, tzinfo=timezone.utc)
+    assert HALF_HOUR(at) == datetime(2026, 12, 7, 5, 30, tzinfo=timezone.utc) and HALF_HOUR(at.replace(minute=29)) == datetime(2026, 12, 7, 5, 0, tzinfo=timezone.utc)
+    assert HALF_HOUR(at.replace(minute=30, second=0, microsecond=0)) == at.replace(minute=30, second=0, microsecond=0)
 
 
 def test_at_29_minutes_the_cards_wait_as_before(server):
@@ -164,11 +204,12 @@ def test_the_list_of_step_6_marks_only_made_and_checked_things_as_waited(server)
     assert not six['S5'].get('waited')                                      # could not be made: no card
 
 
-def test_a_picture_claude_never_looked_at_is_offered_after_30_minutes_and_counts_as_waited_from_then(server):
-    """C3 (the older rule, unchanged): a picture whose look never comes is offered "not checked" after PICTURE_LOOK_MINUTES; it was made that long ago,
-    so it has waited."""
+def test_a_picture_claude_never_looked_at_is_offered_after_30_minutes_and_its_clock_runs_from_when_it_was_asked(server):
+    """C3 (the older rule, unchanged): a picture whose look never comes is offered "not checked" after PICTURE_LOOK_MINUTES; it was made that long
+    ago, so it is in the group of the next half hour."""
     made(server, 31)
-    slow(server, touched=P.PICTURE_LOOK_MINUTES + 1)
+    slow(server)
+    server['s']['references']['k4']['asked_at'] = ago(P.PICTURE_LOOK_MINUTES + 1)
     server['s']['references']['k5'].update(status='generating')             # another thing is still being made
     six = {i['id']: i for i in P.expected(server['s'], server['p'], server['jobs'])}
     assert six['S4']['state'] == P.STATE['done'] and six['S4'].get('waited') and 'S4' in cards(server)
@@ -233,6 +274,8 @@ def test_vw29_the_chats_own_next_call_hands_out_the_first_of_the_36(server, monk
     vw29(server, monkeypatch)
     out = C.next_item(None, server['store'], USER, RUN, [])
     assert out['item']['kind'] == 'picture' and out['item']['position'] == '1 of 36 waiting' and out['item']['waiting_after_this'] == 35
+    again = C.next_item(None, server['store'], USER, RUN, [])              # shown, not answered: the card and the 35 behind it stay
+    assert again['item']['id'] == out['item']['id'] and again['item']['position'] == '1 of 36 waiting' and len(cards(server)) == 36
     vw29(server, monkeypatch, ready=10)
     out = C.next_item(FakeConn([]), server['store'], USER, RUN, [])        # with nothing to hand out it reads what is being made
     assert not out.get('item') and not out.get('card')                      # ten minutes after they were made: nothing is handed out yet

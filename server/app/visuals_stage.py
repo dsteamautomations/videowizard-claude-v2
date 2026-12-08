@@ -3726,7 +3726,7 @@ def waiting(session, plan, code, take_rows, budget=None, gate=True):
                 add(sh['start_frame'], f"Take · {j['unit']}{title(sh)}", 'takes', j['unit'], str(j['id']), 'take to select')
     six = pictures.expected(session, plan, take_rows, now) if gate and round_v2(session) else []
     if not pictures.complete(six):   # design/221 row 18: step 6 is shown at the end, on the page (gate False: an answer given on the page that opened)
-        late = pictures.waited(six)   # fix set, section 19.2: a thing made and checked that waited 30 minutes for the rest is given now
+        late = pictures.waited(six)   # fix set, section 19.2: made and checked 30 minutes or more before the last half hour: given now, in one group
         early = lambda i: (session['references'].get(i['item']) or {}).get('parent_wanted')   # fix set A2.2: a picture another picture is made from is an early decision: its card, by rule
         items = [(a, i) for a, i in items if i['group'] in late or not (i['kind'] == 'graphics to approve' or (i['kind'] == 'picture to answer' and i['step'] == 'pictures' and not early(i))
                                                    or (i['kind'] == 'take to select' and route_of(shots.get(i['group']) or {'visual_type': ''}) == 'drawn'))]

@@ -1785,7 +1785,7 @@ def _font_card(ctx):
     if not names:
         return None
     key = V.key(run, 'font-sample-' + hashlib.sha256(json.dumps([names, font_sample.drawn_labels(plan)], sort_keys=True).encode()).hexdigest()[:10] + '.png')
-    if not store.exists(key):
+    if not store.exists(key) and not ctx.get('reads_only'):   # the run page's status (`run_status.visuals`) counts the card and makes nothing
         png = font_sample.sample(offer, scripts, plan, F.colours(run)).get('png')
         if png:
             store.put(key, png, 'image/png')
@@ -1818,7 +1818,7 @@ def _icon_card(ctx):
     offered = V.icon_colours(plan, run)
     shown_in = offered or icon_sample.NEUTRAL
     key = V.key(run, 'icon-sample-' + hashlib.sha256(json.dumps(shown_in, sort_keys=True).encode()).hexdigest()[:10] + '.png')
-    if not store.exists(key):
+    if not store.exists(key) and not ctx.get('reads_only'):   # the run page's status (`run_status.visuals`) counts the card and makes nothing
         png = icon_sample.sample(shown_in)
         if png:
             store.put(key, png, 'image/png')

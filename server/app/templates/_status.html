@@ -1,0 +1,5 @@
+<div class="status-head"><strong class="status-stage">{{ s.stage }}{% if s.step %} &middot; {{ s.step }}{% endif %}</strong>{% if s.chip %}<span class="chip chip-{{ s.chip.kind }}">{{ s.chip.words }}</span>{% endif %}</div>
+{% for d in s.defects %}<p class="status-line error">{{ d }}</p>
+{% endfor %}{% for c in s.counts %}<p class="status-line">{{ c }}</p>
+{% endfor %}{% if s.cards %}<div class="status-cards">{% for c in s.cards %}<div class="status-card"><small>{{ c.head }}</small><strong>{{ c.main }}</strong>{% if c.sub %}<span class="muted">{{ c.sub }}</span>{% endif %}{% if c.warn %}<span class="error">{{ c.warn }}</span>{% endif %}</div>{% endfor %}</div>
+{% endif %}<p class="status-foot muted">{% if s.loading %}Loading the status&hellip;{% else %}Updated {{ s.at }} &middot; refreshes every 30 seconds{% endif %}</p>

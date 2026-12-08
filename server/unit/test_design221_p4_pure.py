@@ -265,7 +265,7 @@ def test_the_page_stays_closed_until_everything_is_made_and_says_the_line_of_cou
     line = ('Drawn graphics: 2 made and checked. Stills: 3 made and checked, 1 being checked by Claude, 1 could not be made. '
             'Graphics in steps: 1 made and checked.')
     assert pg['closed'] and not pg['open'] and pg['lines'] == [] and pg['say'] == line
-    assert pg['then'] == line + ' ' + P.W['page_later'] and P.W['page_later'] == 'The page opens when everything of step 6 is made, or with what has waited 30 minutes for the rest.'   # fix set 19.2 (8 Dec 2026)
+    assert pg['then'] == line + ' ' + P.W['page_later'] and P.W['page_later'] == 'The page opens when everything of step 6 is made; before that, on each half hour, with what was made 30 minutes or more earlier.'   # fix set 19.2 (8 Dec 2026)
     assert pg['how'] == PF.PICTURES_CLOSED and 'do not publish' in pg['how']
     server['s']['references']['k4']['look'] = {'sha256': 'd' * 64, 'lines': []}
     assert emit(server)['open'] and not emit(server).get('closed')   # made while the operator was away: the page opens

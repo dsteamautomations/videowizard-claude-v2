@@ -556,7 +556,9 @@ Global: both concern every film with motion graphics (HyperFrames) drawings or s
 
 **Cause (read from the code and the log of VW-29, 7 Dec).** The cards of step 6 are given only when everything of step 6 is made, or when what is left has not moved for 30 minutes. A thing that keeps moving (redone, checked again, touched by the assistant) never counts as "not moving", so it holds every ready card with no limit. On 7 Dec 36 ready cards waited behind six things; each time the assistant touched one of the six, the cards closed again.
 
-**The rule (my proposal; SK's decision).** A thing of step 6 that is made and checked waits **at most 30 minutes** for the rest. After that its card is given, in the chat and on the page, while the other things are still being made. The 30 minutes are the one number SK set on 27 Nov (`STUCK_MINUTES`); no new number. The clock is the newest time recorded on that thing, the same clock the "not moving" rule uses. Things made later follow by the same rule, so cards come in groups at most 30 minutes apart, not one by one as each is made. When everything is made, everything is shown at once, as today.
+**The rule (my proposal; SK's decision).** On each half hour of the clock (10:00, 10:30, …) the server gives the cards of every thing of step 6 that was made and checked **30 minutes or more before that half hour**, in the chat and on the page, while the other things are still being made. So a ready card waits 30 to 60 minutes, and cards come in groups, at most two groups an hour, never one by one as each thing is made. The 30 minutes are the one number SK set on 27 Nov (`STUCK_MINUTES`); no new number. The clock of a thing is the newest time recorded on it, the same clock the "not moving" rule uses. When everything is made, everything is shown at once, as today.
+
+**Why on the half hour (found in the review of my first build).** My first build gave each card 30 minutes after its own thing was made. On a film with nothing stuck, things made at 10:00, 10:05 and 10:10 would then arrive at 10:30, 10:35 and 10:40: one by one, which is the team's complaint. A test now holds this: things made ten minutes apart change the list of cards only at the half hours.
 
 **Older way (design/35):** nothing of step 6 was shown while anything of it was still being made and moving (design/35 row 217, design/221 row 18; the 30 minutes of 27 Nov applied only to things that had stopped).
 
@@ -566,7 +568,9 @@ Global: both concern every film with motion graphics (HyperFrames) drawings or s
 |---|---|
 | 36 ready cards, six things still being redone, the ready ones older than 30 minutes | The 36 cards are given; the six are listed as still being made. |
 | The assistant touches one of the six | The ready cards stay open. |
-| A thing made and checked 29 minutes ago, others being made | Its card waits (as today). At 30 minutes it is given. |
+| A thing made and checked 29 minutes before the last half hour, others being made | Its card waits (as today). It is in the group of the next half hour. |
+| Things made ten minutes apart, nothing stuck | The list of cards changes at the half hours only. |
+| A card shown and not answered | It stays, with the cards behind it. |
 | Everything is made | Everything is shown at once, whatever its age (as today). |
 | A picture made but not yet checked by Claude, older than 30 minutes | Not given: only a thing that is made and checked. |
 | A card answered | It leaves the list; the others are not disturbed. |
