@@ -8,7 +8,8 @@ R1  "No, make another" (a still, the style sheet) opens the words box; the words
 R2  A choice of a question line opens the same box; the choice stays the answer, the words are kept beside it.
 R3  Up to three reference pictures with such an answer: held at the pick, nothing before Send, kept with the film at Send and given to the assistant.
 R4  The button of a words box says "Save these words" (before: "Send these words"; nothing is sent then).
-S29 (the request for the new try carries the pictures) is not built: the picture service's limit on input pictures needs SK's rule first.
+S29 (the request for the new try carries the pictures; SK, 8 Dec: "Yes, build S29"): test_s29_given_pictures_pure; here the two ends it needs from the page:
+    the shot of a motion graphic's line is kept with its pictures, and the brief of the helper that builds it again names the files (S29f).
 """
 import pytest
 
@@ -124,7 +125,7 @@ def test_at_send_they_are_kept_with_the_rejection_named_on_the_earlier_try_and_g
     assert out['refused'] == [] and k1['status'] == 'rejected' and k1['rejection']['notes'] == 'Like this, at dusk.'
     assert [g['name'] for g in k1['rejection']['guides']] == ['dusk.png', 'second.png'] and all(server['store'].exists(g['key']) for g in k1['rejection']['guides'])
     assert P._why(k1) == 'You said: Like this, at dusk. With 2 reference pictures.'
-    assert list(server['s']['given_pictures']) == [still['key']] and 'guides' not in server['s']   # kept apart from `guides`, which holds the AI video shots' guides by shot (before: in that same field, under the line's key)
+    assert list(server['s']['given_pictures']) == [still['key']] and 'guides' not in server['s'] and 'shot' not in server['s']['given_pictures'][still['key']]   # kept apart from `guides`, which holds the AI video shots' guides by shot (before: in that same field, under the line's key)
     given = out['guides']   # what the assistant is given: the line in the operator's words, the operator's words, each picture's file
     assert given == [{'name': STILL, 'words': 'Like this, at dusk.', 'files': [{'key': g['key'], 'name': g['name']} for g in k1['rejection']['guides']]}]
     assert 'reference picture' in out['tell'] and STILL in out['tell']
@@ -141,6 +142,7 @@ def test_with_a_question_and_a_correction_they_are_kept_with_the_film_too(server
     A.save(None, USER, RUN, ans(steps, 'correct:2', 'The icons should turn green.', refs=[{'id': h['id'], 'name': 'dusk.png'}]))
     out = A.send(None, server['store'], USER, RUN, [])
     assert out['refused'] == [] and sorted(g['name'] for g in out['guides']) == sorted([q['name'], steps['name']])
+    assert server['s']['references']['g2']['rejection']['guides_words'] == 'The icons should turn green.'   # S29: the words given with the pictures, for the new try's request
     assert server['s']['references']['g2']['rejection']['guides'][0]['name'] == 'dusk.png'   # the corrected step
 
 
@@ -211,3 +213,20 @@ def test_a_line_answered_in_the_chat_meanwhile_keeps_the_chats_answer_and_its_sa
     out = A.send(None, server['store'], USER, RUN, [])
     assert out['recorded'] == [] and still['key'] in out['stale'] + out.get('dropped', []) and out['refused'] == []
     assert server['s']['references']['k1']['status'] == 'approved' and 'rejection' not in server['s']['references']['k1'] and table == {}
+
+
+# ---------- S29f (section 18): a motion graphic is built again by a helper: its line's shot is kept with the operator's reference pictures ----------
+
+def test_a_motion_graphics_line_keeps_its_shot_with_the_pictures_and_the_assistant_is_told_who_sends_them(server, table):
+    drawn = next(l for l in lines(server).values() if l['kind'] == 'drawn' and any(b['act'] == 'reject' for b in l['buttons']))
+    h = held(server)
+    A.save(None, USER, RUN, ans(drawn, 'reject', 'The arrows should look like this.', refs=[{'id': h['id'], 'name': 'my arrows.png'}]))
+    out = A.send(None, server['store'], USER, RUN, [])
+    kept = server['s']['given_pictures'][drawn['key']]
+    assert out['refused'] == [] and kept['shot'] in ('D1', 'D2') and kept['words'] == 'The arrows should look like this.'
+    stem = kept['files'][0]['key'].rsplit('/', 1)[1].rsplit('.', 1)[0]
+    assert V.given_brief_line(server['s'], kept['shot']) == (   # the line of its brief (test_s29_given_pictures_pure proves the brief carries it)
+        "The operator gave 1 reference picture for the new try of this drawing, with the words: The arrows should look like this. Look at it before you draw, and follow it "
+        f"for what the operator's words ask: work/page/guides/{stem}-my-arrows.png (in the film's folder on this computer).")
+    assert out['tell'].count('the server sends them to the picture service itself') == 1 and 'name none of them among the parents' in out['tell']   # said once, whatever the number of lines
+    assert 'for a motion graphic (HyperFrames) its brief names them' in out['tell'] and 'for an AI video nothing sends them: your words carry them' in out['tell']

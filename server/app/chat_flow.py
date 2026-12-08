@@ -2173,6 +2173,7 @@ def _waiting_cards(ctx):
                 item.update(_line=line, _bare=bare, _against=against)
             if drawn:
                 item['_step'] = 'motion graphics'   # Set 3, U1
+                item['_shot'] = group   # test S29f: the operator's reference pictures for its new try are kept with its shot
             items.append(item)
     return _spares_last(items)
 

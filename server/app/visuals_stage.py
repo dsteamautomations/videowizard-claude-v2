@@ -1601,6 +1601,139 @@ def look_parent(session, provider, body, element, n):
     return ({**{k: board[k] for k in ('id', 'key', 'sha256')}, 'look': True}, LOOK_PARENT.format(n=n + 1)) if board else (None, '')   # `look`: not a reference of the run; the parent check leaves it out
 
 
+# ---------- Test S29 (section 18 of design/_work/approvals-page-on-server-requirement.md; SK, 8 Dec 2026: "Yes, build S29") ----------
+# The reference pictures an operator gives with an answer that has a picture made again go to the picture service with the request for the
+# new try. The server adds them by itself, as it adds the look board: after the film's own approved references, the faces and the look board,
+# each named in the prompt, into the room that is left (SK, 8 Dec, "Yes, they stay": the film's references stay, the operator's pictures fill
+# the room left, the server says which did not fit), for that one try.
+# The older way, kept as the fallback for a picture that does not fit and for AI video: the assistant looked at each picture and wrote the new
+# request in words; nothing sent the pictures to the picture service.
+GIVEN_KEEP = "Keep the film's approved look and every approved reference as it is."
+GIVEN_KINDS = {'object': 'objects', 'character': 'people'}
+
+
+def _guided(session, body, parents, retried=None):
+    """Whose reference pictures this request carries: (the rejected pictures they were given with, the pictures). They are those of the last
+    rejection in the request's own place (`_slot`: its kind, its shot or thing, start or end, for a step of a graphic the step before it) that
+    no request has carried yet; every such rejection is spent by this request. `retried`: this request is the server's one remake of a first
+    new try that failed Claude's check, before the operator saw anything: it carries what that try carried."""
+    slot = _slot(session, {'kind': body['kind'], 'shot_id': body.get('shot_id'), 'element_id': body['element_id'], 'role': body.get('role'), 'fix_of': body.get('fix_of'),
+                           'generation': {'parents': [{'id': p.get('id')} for p in parents if p]}})
+    rows = sorted((r for r in session['references'].values() if r.get('status') == 'rejected' and (r.get('rejection') or {}).get('guides')
+                   and not r['rejection'].get('guides_used') and _slot(session, r) == slot), key=lambda r: str(r['rejection'].get('at') or ''))
+    if rows:
+        return rows, list(rows[-1]['rejection']['guides'])
+    return [], [p for p in ((retried or {}).get('generation') or {}).get('parents') or [] if p.get('given')]
+
+
+def _and_list(names):
+    return ', '.join(names[:-1]) + ' and ' + names[-1] if len(names) > 1 else ''.join(names)
+
+
+def given_parents(store, run, session, plan, provider, body, parents, board, retried=None):
+    """S29: (the request's entries for the operator's reference pictures, the rejections they spend, what the order's answer and the run's
+    log say). Each picture is sent as a PNG kept with the film (the worker sends every input as a PNG and reads it again on a retry; an own
+    picture is prepared the same way), made smaller only when it is very large. One that is gone or cannot be read is left out and named; so is
+    one with no room: GPT Image takes 16 pictures, Gemini 14 and of those 6 of objects and 5 of people (a picture the operator ticked as showing
+    a real person counts as a person, any other as an object)."""
+    rows, guides = _guided(session, body, parents, retried)
+    if not guides:
+        return [], [], _given_failed(session, body, parents)
+    gem = provider == 'gemini'
+    cap, n = (GEMINI_MAX_INPUTS if gem else MAX_INPUTS), len(parents) + bool(board)
+    ekind = {e['id']: e['kind'] for e in plan['elements']}
+    count = {'character': len([p for p in parents if p and p.get('kind') != 'style' and ekind.get(p.get('element_id')) == 'person'])}
+    count['object'] = len([p for p in parents if p and p.get('kind') != 'style']) - count['character']
+    words = ' '.join(str(rows[-1]['rejection'].get('guides_words') or rows[-1]['rejection'].get('notes') or '').replace('"', "'").split()) if rows else ''
+    entries, left, unread, why = [], [], [], ''
+    for gd in guides:
+        png = None
+        if gd.get('given'):   # the remake: prepared for the first try
+            entry = dict(gd) if store.exists(gd['key']) else None
+        else:
+            try:
+                png = image_bytes(store.get(gd['key']))[0]
+                sha = hashlib.sha256(png).hexdigest()
+                entry = {'id': 'given-' + sha[:12], 'key': key(run, f'given/{sha[:32]}.png'), 'sha256': sha, 'given': True, 'name': gd['name'], 'person': bool(gd.get('person'))}
+            except Exception:   # noqa: BLE001 (a file that is gone, or not a picture: left out and named, the request is still made)
+                entry = None
+        if not entry:
+            unread.append(gd['name'])
+            continue
+        kind_ = 'character' if entry.get('person') else 'object'
+        if n >= cap or (gem and count[kind_] >= GEMINI_KIND_CAPS[kind_]):
+            why = why or (f'The picture service takes {cap} pictures in one request' if n >= cap else
+                          f'The picture service takes at most {GEMINI_KIND_CAPS[kind_]} pictures of {GIVEN_KINDS[kind_]} in one request') + ", and the film's approved references come first."
+            left.append(gd['name'])
+            continue
+        if png is not None:
+            store.put(entry['key'], png, 'image/png')
+            if words and not entries:   # the operator's words, kept once (the remake reads them here)
+                entry['words'] = words
+        entries.append(entry)
+        n, count[kind_] = n + 1, count[kind_] + 1
+    one = lambda k: 'picture' if k == 1 else 'pictures'
+    says = []
+    if entries:
+        says.append(f"The operator's {'' if len(entries) == 1 else str(len(entries)) + ' '}reference {one(len(entries))} went to the picture service with this request, "
+                    f"after the film's own references: {', '.join(e['name'] for e in entries)}.")
+        if left:
+            says.append(f"{len(left)} did not fit and {'was' if len(left) == 1 else 'were'} left out: {', '.join(left)}. {why}")
+    elif left:
+        says.append(f"The operator's {'' if len(left) == 1 else str(len(left)) + ' '}reference {one(len(left))} did not go with this request: {', '.join(left)}. {why}")
+    if left:
+        says.append(f'Only your words in the request speak for the {one(len(left))} left out.')
+    if unread:
+        says.append(f"The operator's reference {one(len(unread))} {_and_list(unread)} could not be read on the server and {'was' if len(unread) == 1 else 'were'} left out.")
+    return entries, rows, ' '.join(says)
+
+
+def _given_failed(session, body, parents):
+    """S29, a failure mode: the request that carried the operator's pictures failed (the picture service refused it, or it could not be made).
+    They were for one try, so this one goes without them, and says so. Said until a later try of the place is rejected."""
+    slot = _slot(session, {'kind': body['kind'], 'shot_id': body.get('shot_id'), 'element_id': body['element_id'], 'role': body.get('role'), 'fix_of': body.get('fix_of'),
+                           'generation': {'parents': [{'id': p.get('id')} for p in parents if p]}})
+    rows = [r for r in session['references'].values() if r.get('status') == 'rejected' and r.get('rejection') and _slot(session, r) == slot]
+    used = (max(rows, key=lambda r: str(r['rejection'].get('at') or ''))['rejection'].get('guides_used') or {}) if rows else {}
+    if not used.get('n') or any((session['references'].get(x) or {}).get('status') != 'failed' for x in used['by']):
+        return ''
+    one = int(used.get('n') or 1) == 1
+    return (f"The operator's {'' if one else str(used['n']) + ' '}reference picture{'' if one else 's'} went with the earlier request for this picture, which failed. "
+            f"{'It was' if one else 'They were'} for one try: this request goes without {'it' if one else 'them'}.")
+
+
+def given_lines(given, after):
+    """S29: what the prompt says of the operator's pictures, which follow the request's `after` other pictures: one line each, their words once
+    (never once a picture: three pictures would repeat up to 2,000 letters three times), then what stays. No quote marks: in a prompt of this
+    film quoted words are lettering to show (design/111 F13)."""
+    if not given:
+        return ''
+    words = next((g['words'] for g in given if g.get('words')), '')
+    lines = [f'Image {after + i} is a guide the operator gave for this try: ' + ('take from it only what the operator asks below.' if words else 'it shows the subject and the arrangement they want.')
+             for i in range(1, len(given) + 1)]
+    if words:
+        lines.append(f"What the operator asks of the guide picture{'' if len(given) == 1 else 's'}: {words}{'' if words[-1] in '.!?' else '.'}")
+    return '\n' + '\n'.join(lines + [GIVEN_KEEP])
+
+
+def given_brief_line(session, shot_id):
+    """S29f: a motion graphic (HyperFrames) is built again by a helper, not by a picture model: the brief names the operator's reference
+    pictures for the new try, by the place `vw visuals page --record` put each file on the laptop (the tool's naming rule, plugin/scripts/vw.py),
+    until the drawing is built again. An unlabelled line of the brief: it has no fingerprint, so no rule is read again because of it.
+    Before: the assistant passed the files on to the helper."""
+    mine = [g for g in (session.get('given_pictures') or {}).values() if g.get('shot') == shot_id and g.get('files')]
+    g = max(mine, key=lambda g: str(g.get('at') or '')) if mine else None
+    if not g or any(p.get('shot_id') == shot_id and str(p.get('at') or '') > str(g.get('at') or '') for p in (session.get('motion_projects') or {}).values()):
+        return ''
+    paths = '; '.join('work/page/guides/' + f['key'].rsplit('/', 1)[-1].rsplit('.', 1)[0] + '-' + re.sub(r'[^A-Za-z0-9._-]', '-', str(f.get('name') or 'picture')) for f in g['files'])
+    n, words = len(g['files']), ' '.join(str(g.get('words') or '').split())
+    head = f"The operator gave {n} reference picture{'' if n == 1 else 's'} for the new try of this drawing"
+    if words:
+        return (f"{head}, with the words: {words}{'' if words[-1] in '.!?' else '.'} Look at {'it' if n == 1 else 'each'} before you draw, and follow {'it' if n == 1 else 'them'} "
+                f"for what the operator's words ask: {paths} (in the film's folder on this computer).")
+    return f"{head}. Look at {'it' if n == 1 else 'each'} before you draw: {'it shows' if n == 1 else 'they show'} what the operator wants: {paths} (in the film's folder on this computer)."
+
+
 def look_boards(conn, store, user, run, outputs, make=None):
     """The look boards of a film with no camera footage. With no `make`: what there is and what making the missing ones costs, nothing made (the
     cost is said first). `make='all'`: the missing boards are asked for. `make=<board id>`: that board again (once when it was made; a failed one
@@ -5343,16 +5476,26 @@ def generate_image(conn, store, user, run, outputs, body, round_set=False):
             session.setdefault('still_retries', {})[named['id']] = {'of': retried['id'], 'gave_up': str(getattr(e, 'message', None) or e)}
             save_session(store, run, session)
         raise
-    op = 'edit' if parents else 'generate'
+    provider_ = 'gemini' if body.get('set') else provider_of(run)   # as `_queue_image` reads it
+    given, spent, given_said = given_parents(store, run, session, plan, provider_, body, parents, look_parent(session, provider_, {**body, 'region': region}, element, len(parents))[0], retried)   # S29
+    if given_said:
+        warns.append(given_said)   # `vw visuals image` prints an order's warnings as they are
+    op = 'edit' if parents or given else 'generate'   # S29: an order with no reference of the film and a picture of the operator's sends that picture
     made = []
     for n in range(variants):
         suffix = '' if variants == 1 else '-ab'[n + 1]
         request_id = str(uuid.uuid5(uuid.NAMESPACE_OID, f"{body['request_id']}-{suffix}")) if suffix else body['request_id']   # defect 27: the jobs' request_id is a uuid; one per candidate, the same on a retry
-        made.append(_queue_image(conn, store, session, run, outputs, element, {**body, 'region': region}, parents, answer, op, body['name'] + ('-' + suffix if suffix else ''), request_id, pending_end))
+        made.append(_queue_image(conn, store, session, run, outputs, element, {**body, 'region': region, **({'given': given} if given else {})}, parents, answer, op, body['name'] + ('-' + suffix if suffix else ''), request_id, pending_end))
         if lines:
             session['references'][made[-1]['reference_id']]['server_checklist'] = lines
         if found:   # design/91 N9: the check measures its light against the footage beside the shot's gap
             session['references'][made[-1]['reference_id']].update(shot_id=named['id'], gap_id=found[1]['gap_id'])
+    for r in spent:   # S29: for one try: no later request of this place carries them, also when none had room (the rejection keeps them, to name them on the earlier try)
+        r['rejection']['guides_used'] = {'at': datetime.now(timezone.utc).isoformat(), 'by': [m['reference_id'] for m in made], 'n': len(given)}
+    if given_said:
+        from . import runlog
+        runlog.write(conn, {'run_id': run['id'], 'stage': 'visuals', 'kind': 'decision', 'about': f"picture {made[0]['reference_id']}", 'rule': "test S29 (the operator's reference pictures on a new try)",
+                            'entry': given_said, 'by_kind': 'server', 'by_name': '', 'quote': ''})
     if retried:   # part D: counted once; the first picture stays as the earlier try
         at = datetime.now(timezone.utc).isoformat()
         lines_ = ' '.join(_pictures._failed_lines(retried))
@@ -5760,9 +5903,10 @@ def _queue_image(conn, store, session, run, outputs, element, body, parents, ans
         size = body.get('size') or (library.SIZES_4K.get(frame) if body.get('tier') == still_push.TIER and not first else None) or (library.edit_size(first.get('width'), first.get('height'), frame) if first else library.default_size(frame))
         model = body.get('model') or IMAGE_MODELS[op]
     board, board_line = look_parent(session, provider, body, element, len(parents))   # SK, 23 Nov 2026: no camera footage, Nano Banana: the look picture goes with the words
-    request = {'kind': 'image', 'op': op, 'provider': provider, 'model': model, 'prompt': body['prompt'] + board_line, 'size': size,
+    given = list(body.get('given') or [])   # S29: the operator's reference pictures for this try, after the film's own and the look board
+    request = {'kind': 'image', 'op': op, 'provider': provider, 'model': model, 'prompt': body['prompt'] + board_line + given_lines(given, len(parents) + bool(board)), 'size': size,
                **({'background': 'transparent'} if body['kind'] == 'component' and provider == 'openai' else {}), **({'chroma_key': True} if body['kind'] == 'component' and provider == 'gemini' else {}),
-               'quality': body.get('quality') or 'high', 'parents': [cropped_parent(store, run, p, (body.get('crops') or {}).get(p['id'])) for p in parents] + ([board] if board else []),
+               'quality': body.get('quality') or 'high', 'parents': [cropped_parent(store, run, p, (body.get('crops') or {}).get(p['id'])) for p in parents] + ([board] if board else []) + given,
                **({'set': True, 'views': list(body.get('views') or [])} if body.get('set') else {}), **({'search': True} if body.get('search') else {}),   # design/151; section 13: the views, one per turn
                **({'view_names': list(body['view_names'])} if body.get('set') and body.get('view_names') else {}),   # design/211: the short name of each view, written on its picture
                **({'edit': body['edit']} if body.get('edit') else {}),   # Minor corrections as an edit: the turns of the conversation (ref_sets._edit_order)
@@ -8793,6 +8937,8 @@ def motion_brief(store, run, outputs, shot_id, session=None, build=False, conn=N
     for stem in _subjects_of(plan, shot):   # design/130 §4 step 8: what earlier films taught about this shot's subject (design/134 16); design/221 row 14: each with where it comes from
         for source, rules in _subject_rules(store, stem):
             lines += [('', ''), ('Subject rules', '\n'.join([f'Subject rules ({stem}), {source}: every one holds in this drawing.', *(f'- {r}' for r in rules)]))]
+    if given_brief_line(session, shot['id']):   # S29f: the operator's reference pictures for the new try
+        lines += [('', ''), ('', given_brief_line(session, shot['id']))]
     lines = [(k, t) for k, t in lines if t or not k]
     use = [x for x in lines if x[0] == 'Use these parts']   # phase 3 part H: the rule is said right after what the drawing shows (was: in the middle, after the spec)
     at = next((i for i, x in enumerate(lines) if x[0] == 'Shows'), None)

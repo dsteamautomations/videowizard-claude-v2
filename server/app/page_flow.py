@@ -1121,20 +1121,23 @@ def _pictures_answer(ctx, a, choice, words):
     else:
         out = item['_run'](choice, button['label'], words)
     if a.get('guides'):
-        _keep_guides(ctx, item['_line'], a, words, was)
+        _keep_guides(ctx, item, a, words, was)
     return button['label'] + (f': {words}' if words else ''), out
 
 
-def _keep_guides(ctx, line, a, words, was):
+def _keep_guides(ctx, item, a, words, was):
     """Section 16 R3 (SK, 8 Dec 2026): the reference pictures the operator gave with an answer that has something made again. Kept with the film
     under the line's key (`session['given_pictures']`, apart from `guides`, the AI video shots' own: the line in the operator's words, their words, each picture's file), and with the picture this answer
-    rejected, so the earlier try names them. They are a guide for the assistant; nothing sends them to the picture service by itself."""
+    rejected, so the earlier try names them. Test S29 (SK, 8 Dec 2026): the request for that picture's new try carries them by itself
+    (`visuals_stage.given_parents`); a motion graphic's line keeps its shot here, for the brief of the helper that builds it again
+    (`visuals_stage.given_brief_line`). Before: they were a guide for the assistant only; nothing sent them on."""
+    line = item['_line']
     session = V.session_of(ctx['store'], ctx['run'], ctx['outputs'])
     session.setdefault('given_pictures', {})[a['key']] = {'name': line['name'], 'words': words, 'files': [{'key': g['key'], 'name': g['name']} for g in a['guides']],
-                                                 'at': datetime.now(timezone.utc).isoformat(), 'by': ctx['user']['id']}
+                                                 'at': datetime.now(timezone.utc).isoformat(), 'by': ctx['user']['id'], **({'shot': item['_shot']} if item.get('_shot') else {})}
     for k, r in session['references'].items():   # the picture rejected by this answer (a step corrected: that step, not the later ones made again with it)
         if r.get('status') == 'rejected' and k not in was and not (r.get('rejection') or {}).get('cause'):
-            r['rejection']['guides'] = [dict(g) for g in a['guides']]
+            r['rejection'].update(guides=[dict(g) for g in a['guides']], **({'guides_words': words} if words else {}))   # S29: their words with them (a question's choice keeps no reason on the rejection)
     V.save_session(ctx['store'], ctx['run'], session)
 
 

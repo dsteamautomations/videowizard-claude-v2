@@ -226,7 +226,7 @@ def send(conn, store, user, run, outputs):
     given = [{k: g[k] for k in ('name', 'words', 'files')} for a in answers if a.get('guides') and a['key'] in (out.get('recorded') or []) for g in [(session.get('given_pictures') or {}).get(a['key'])] if g]
     if given:   # section 16 R3: the operator's reference pictures, for the assistant: which line, their words, each file
         says = ' '.join(PW['guides_tell'].format(n=len(g['files']), pictures='picture' if len(g['files']) == 1 else 'pictures', name=g['name']) for g in given)
-        result.update(guides=given, tell=' '.join(x for x in (result.get('tell'), says) if x))
+        result.update(guides=given, tell=' '.join(x for x in (result.get('tell'), says, PW['guides_how']) if x))
     session['page_sent'] = ((session.get('page_sent') or []) + [result])[-KEEP_RESULTS:]
     V.save_session(store, run, session)
     refused = {r.get('key') for r in out.get('refused') or []}

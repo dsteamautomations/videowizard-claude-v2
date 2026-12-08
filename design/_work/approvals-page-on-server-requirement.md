@@ -644,9 +644,9 @@ Found by the browser tests of Part 2 and corrected in the page file: the box for
 | A click on the page is not a line of the run's log | Send is (as "done" was). Add when a click must be traced |
 | `plugin/` tests of the retired options | 74 tests of the artifact way and 5 test files were removed with it; their names are in the builder's archive (`plugin-tests-retired.txt`) |
 
-## 18. Test S29: the operator's reference pictures go to the picture model (for SK's approval, 8 Dec)
+## 18. Test S29: the operator's reference pictures go to the picture model (approved by SK and built, 8 Dec)
 
-**Not built. No code is written until SK approves this list.**
+**Approved by SK on 8 Dec ("Yes, build S29") and built on the branch `approvals-page`. Not deployed.** The list below is as SK approved it. Where the build differs from it is said under "As built" at the end of this section.
 
 ### The requirement, restated
 
@@ -724,3 +724,30 @@ SK's rule (8 Dec, "Yes, they stay"): **when the picture model has no room for al
 ### The older way
 
 Before: the operator's reference pictures were kept with the rejection and handed to the assistant, who looked at each and wrote the new request in words; nothing sent them to the picture service. That stays as the fallback when a picture does not fit, and for AI video.
+
+### As built (8 Dec): where the build differs from the list above, and why
+
+1. **The job lines are worded differently (point 4 of "What will change").** No quote marks, and the operator's words once:
+   - for each picture: `Image k is a guide the operator gave for this try: take from it only what the operator asks below.` With no words: `Image k is a guide the operator gave for this try: it shows the subject and the arrangement they want.`
+   - once, when there are words: `What the operator asks of the guide pictures: <the operator's words>.`
+   - once, last: `Keep the film's approved look and every approved reference as it is.`
+
+   Why: in a prompt of this tool quoted words are lettering to show in the picture (design/111 F13), so the picture model could draw the operator's sentence as text. And three pictures would repeat up to 2,000 letters three times.
+2. **Added: the server's own one remake keeps the pictures.** When the first new try fails Claude's check, it is made again once by itself, before the operator sees anything. That remake carries the same pictures. Without this the operator would be shown a try made without the pictures they gave. SK can take this out.
+3. **"Correct it" on a still is not an edit of the same picture.** It rejects the picture and a new one is made, as "No, make another" does. Its request carries the pictures like any new try.
+4. **The pictures are for the first request of that place, also when none of them had room.** A later request does not pick them up again.
+5. **The sentence of what went in is one of the order's warnings.** `vw visuals image` prints an order's warnings as they are, so nothing changes in the tool.
+6. **"An operator's reference picture was attached." is added to every failed job that carried one**, not only to a refusal: the server cannot always tell a refusal from another failure.
+7. **A motion graphic (HyperFrames):** the shot's brief names each file by its place on the laptop (`work/page/guides/...`, where `vw visuals page --record` puts it), with the operator's words, until the drawing is built again. The line has no label in the brief, so no rule of the drawing is read again because of it.
+8. **The hand-over sentence now says who sends the pictures**, so the assistant names none of them among the parents of the order: "For a picture, the server sends them to the picture service itself with the next request for it: name none of them among the parents; for a motion graphic (HyperFrames) its brief names them; for an AI video nothing sends them: your words carry them."
+9. **Each picture is sent as a PNG kept with the film** (`<film>/visuals/given/`), because the worker sends every input as a PNG and reads it again on a retry. It is made smaller only when it is very large (the rule of an own picture).
+
+The tests: `server/unit/test_s29_given_pictures_pure.py` (S29a to S29g, the failure modes, the remake) and `server/unit/test_approvals_again_pure.py` (the page's end: the words and the shot kept with the pictures).
+
+### Not covered, added in the build
+
+- Gemini's limit of 14 pictures in all, reached with the look board in the request: the count is the code tested for GPT Image's 16. No test builds a film with a look board and operator pictures together.
+- A fix round the server orders by itself (an edit of the new try) carries no operator picture: the try it edits was made with them.
+- Claude's look at the new try is not shown the operator's picture beside it.
+- A run taken over on another laptop: the brief of a motion graphic names files that are on the first laptop only (visuals is not taken over before it is done).
+- The worker code changed by one line (`apply_image_result`): the workers restart at the deploy, as every server deploy does.
