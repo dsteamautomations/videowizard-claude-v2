@@ -395,6 +395,15 @@ table.loss td:nth-child(1){width:36%;color:var(--fg)} table.loss td:nth-child(3)
 .pvbox{position:relative;width:100%;height:100%;min-height:0;border-radius:10px;overflow:hidden;background:#000}
 .pvbox video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block}
 .pcap{margin:4px 0 2px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;font-size:12px;color:var(--muted)}
+/* 9 Dec 2026: where a still's strong push-in ends: the last frame as a box over the film's part of the picture; a click moves it; "Play" shows the move */
+.sbigf.haspush{position:relative}
+.ppushov{position:absolute;overflow:hidden;cursor:crosshair;outline:1px dashed rgba(255,255,255,.9);outline-offset:-1px} .ppushov.set{cursor:default}
+.ppushov:focus-visible{outline:2px solid var(--accent)}
+.ppushbox{position:absolute;box-sizing:border-box;border:2px solid #ffdd00;box-shadow:0 0 0 1px rgba(0,0,0,.65) inset,0 0 0 9999px rgba(0,0,0,.22);pointer-events:none}
+.ppushov.play{cursor:default;background:#000;outline:0} .ppushov.play .ppushbox{display:none}
+.ppushin{position:absolute;inset:0} #sets .ppushin img{position:absolute;max-width:none;max-height:none;object-fit:fill}
+.ppush{margin:2px 0 10px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;font-size:13px}
+.ppush>span{flex-basis:100%} #sets .ppush .sbtn{padding:4px 12px;font-size:13px;min-height:0} .ppush .pnote{flex-basis:100%;margin:0;font-size:12px;color:var(--muted)}
 #sets .pth{width:120px} .pthl{display:block;font-size:12px;line-height:1.3;color:var(--muted);padding:2px 3px 0;overflow-wrap:anywhere} .sth.on .pthl{color:var(--accent);font-weight:600}
 .pctx{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:7px 12px;margin-bottom:10px}
 .pwhere{font-size:12px;color:var(--muted)} .pwords{margin:1px 0 0;line-height:1.4}
@@ -1210,7 +1219,7 @@ const tFold=(btn,target)=>btn.addEventListener('click',()=>{ target.hidden=!targ
 // The list holds only what needs an answer, numbered, then "The other N sets"; one set at a time: its large picture, its small pictures below, and
 // beside it one answer for the whole set. Every word is the server's: the line's own (its heading, its buttons, what each answer will do) and the
 // screen's (`layout.words.sets`). Answers are written as every line's answer is written (`write`, `ref`); nothing is recorded before "done".
-const S={round:'',cur:null,panel:null,msg:'',timer:0,help:false,fold:{},open:{},view:{},cmp:{},cmpOn:{},pick:{},words:{},vbad:{},chk:{},mk:null,marks:{},hist:{},every:{},later:{},tool:'rect',brush:.04};   // chk: the check boxes the operator opened, by item (release 1, B3)
+const S={round:'',cur:null,panel:null,msg:'',timer:0,help:false,fold:{},open:{},view:{},cmp:{},cmpOn:{},pick:{},words:{},vbad:{},chk:{},mk:null,marks:{},hist:{},every:{},later:{},tool:'rect',brush:.04,push:{}};   // chk: the check boxes the operator opened, by item (release 1, B3)
 const PIC=()=>!!round&&(round.layout||{}).kind==='pictures';   // design/217: step 6 uses this frame with its own lines and words (`layout.words.pictures`)
 const TK=()=>!!round&&(round.layout||{}).kind==='takes';   // design/222: step 7 uses this frame too, with `layout.words.takes`
 const SW=()=>(PIC()?W().pictures:TK()?W().takes:W().sets)||{};
@@ -1438,9 +1447,41 @@ function cBox(c,key,k){   // release 1, B3 (SK, 20 Nov 2026): the check of a sti
       na?mk('details',{id:'pna'},mk('summary',{},na.head),mk('ul',{},na.lines.map(x=>mk('li',{},x)))):null,   // release 1, A5: the lines that did not apply, folded
       c.by?mk('p',{class:'pby'},c.by):null,c.not_judged?mk('p',{class:'pby'},c.not_judged):null):null)); }
 function pCheck(l){ return cBox(l.check,l.line); }
+// 9 Dec 2026 (design/_work/push-in-point-requirement-9-dec.md): where a still's strong push-in ends. The sums of the server's `still_push.frame` again, because a
+// click cannot wait for the server: `pPush` checks them against the server's own box for the place in force and draws no control when the two differ.
+const pushFrame=(z,to)=>{ const half=.5/z, mid=to.map(v=>Math.min(Math.max(v/100,half),1-half)); return {box:[100*(mid[0]-half),100*(mid[1]-half),200*half,200*half],hold:mid.map(m=>100*(m-half)/(1-2*half)),mid:mid.map(m=>100*m)}; };
+const pMore=(l,b)=>b.act==='approve'&&l.push&&S.push[l.key]?{push_to:S.push[l.key]}:{};   // the place goes with the "yes" only, and only when the operator moved the box
+function pPush(l,figure,a){   // the box over the large picture, and the row under it; null when the page's sums are not the server's
+  const P=l.push, w=P.words||{}, k=l.key;
+  if(pushFrame(P.zoom,P.to).box.some((v,i)=>Math.abs(v-P.box[i])>.01)) return null;
+  const btn=figure.querySelector('.sbigb'), box=mk('div',{class:'ppushbox'}), note=mk('p',{class:'pnote',id:'ppushnote',role:'status'});
+  const ov=mk('div',{class:'ppushov'+(a?' set':''),id:'ppushov',hidden:true,tabindex:a?null:'0',role:'group','aria-label':w.head},box);
+  const to=()=>a?(a.push_to||P.to):(S.push[k]||P.to), lim=v=>Math.round(Math.min(Math.max(v,0),100)*10)/10;
+  let anim=null, timer=0, pic=null;
+  const back=mk('button',{class:'slink',id:'ppushback',type:'button',on:{click:()=>{ delete S.push[k]; paint(); }}},w.back);
+  function paint(){ const t=to(), f=pushFrame(P.zoom,t), mine=!a&&S.push[k]; ['left','top','width','height'].forEach((s,i)=>{ box.style[s]=f.box[i]+'%'; });
+    note.replaceChildren(...[mine?w.mine+' ':null,mine?back:null,f.mid.some((m,i)=>Math.abs(m-t[i])>1)?' '+w.edge:null].filter(Boolean)); }
+  function fit(){ const img=btn.querySelector('img'); if(!img||!img.naturalWidth||!figure.isConnected){ ov.hidden=true; return; }   // over the picture itself: the button also holds the grey beside it
+    const ib=img.getBoundingClientRect(), fb=figure.getBoundingClientRect(), s=Math.min(ib.width/img.naturalWidth,ib.height/img.naturalHeight), dw=img.naturalWidth*s, dh=img.naturalHeight*s, c=P.crop;
+    pic={dw:dw,dh:dh,x:-c[0]/100*dw,y:-c[1]/100*dh,src:img.currentSrc||img.src};
+    Object.assign(ov.style,{left:ib.left-fb.left+(ib.width-dw)/2-pic.x+'px',top:ib.top-fb.top+(ib.height-dh)/2-pic.y+'px',width:c[2]/100*dw+'px',height:c[3]/100*dh+'px'}); ov.hidden=false; }
+  function stop(){ if(anim) anim.cancel(); anim=null; clearTimeout(timer); ov.classList.remove('play'); const p=ov.querySelector('.ppushin'); if(p) p.remove(); }
+  function start(){ stop(); fit(); if(!pic||ov.hidden) return; const f=pushFrame(P.zoom,to()), im=mk('img',{src:pic.src,alt:''});   // the film's move: one speed, the held point still, for the shot's own length
+    Object.assign(im.style,{width:pic.dw+'px',height:pic.dh+'px',left:pic.x+'px',top:pic.y+'px'});
+    const inner=mk('div',{class:'ppushin',style:'transform-origin:'+f.hold[0]+'% '+f.hold[1]+'%'},im); ov.append(inner); ov.classList.add('play');
+    anim=inner.animate([{transform:'scale(1)'},{transform:'scale('+P.zoom+')'}],{duration:P.seconds*1000,easing:'linear',fill:'forwards'});
+    anim.onfinish=()=>{ timer=setTimeout(stop,1200); }; }
+  const move=(x,y)=>{ if(ov.classList.contains('play')) return stop(); if(a) return; S.push[k]=[lim(x),lim(y)]; paint(); };
+  ov.addEventListener('click',e=>{ const r=ov.getBoundingClientRect(); move((e.clientX-r.left)/r.width*100,(e.clientY-r.top)/r.height*100); });
+  ov.addEventListener('keydown',e=>{ const d={ArrowLeft:[-2,0],ArrowRight:[2,0],ArrowUp:[0,-2],ArrowDown:[0,2]}[e.key]; if(!d) return; e.preventDefault(); e.stopPropagation(); const t=to(); move(t[0]+d[0],t[1]+d[1]); });
+  figure.classList.add('haspush'); figure.append(ov); figure.addEventListener('load',fit,true);   // the small picture, then its large copy
+  if(window.ResizeObserver) new ResizeObserver(fit).observe(btn);
+  paint();
+  return mk('div',{class:'ppush',id:'ppush'},mk('span',{},[a?null:w.head,P.crop[2]<99.9||P.crop[3]<99.9?w.crop:null].filter(Boolean).join(' ')),
+    mk('button',{class:'sbtn',id:'ppushplay',type:'button',on:{click:start}},w.play),mk('button',{class:'slink',id:'ppushlarge',type:'button',on:{click:()=>btn.click()}},w.large),note); }
 function pPanel(l){   // what opens under the buttons: "asks once" before an answer against the check, or the words box (with Claude's failed lines when the round gives them)
   const w=SW(), i=+String(S.panel).slice(1), b=(l.buttons||[])[i]||{}, cancel=mk('button',{class:'sbtn',id:'scancel',type:'button',on:{click:()=>sOpen(null)}},w.cancel);
-  if(b.sure) return [mk('label',{},b.sure.ask),mk('div',{class:'sacts'},mk('button',{class:'sbtn',id:'ssure',type:'button',on:{click:()=>sAnswer(l,b.choice,'')}},b.sure.go),
+  if(b.sure) return [mk('label',{},b.sure.ask),mk('div',{class:'sacts'},mk('button',{class:'sbtn',id:'ssure',type:'button',on:{click:()=>sAnswer(l,b.choice,'',pMore(l,b))}},b.sure.go),
     mk('button',{class:'sbtn primary',id:'sback',type:'button',on:{click:()=>sOpen(null)}},b.sure.back))];
   const k=l.line+'|'+b.choice, ta=mk('textarea',{id:'sfix',maxlength:String(MAX)}); ta.value=k in S.words?S.words[k]:(b.prefill||''); ta.addEventListener('input',()=>{ S.words[k]=ta.value; });
   return [mk('label',{for:'sfix'},b.hint||''),ta,b.refs?refBox(k):null,b.note?mk('p',{class:'pby',id:'pnote'},b.note):null,   // design/222: what the button leads to, inside the box
@@ -1457,7 +1498,7 @@ function pThing(l){
   const fig=(p,cap,more)=>mk('figure',{class:'sbigf','data-code':p.code,'data-role':p.role},sBig(p,pics,check),cap?mk('figcaption',{},cap):null,more||null);
   const beside=p=>fig(p,p.cmp_cap||p.label,p.why?mk('figcaption',{class:'pwhy'},p.why):null);
   const kids=[mk('h2',{class:'sname'},l.name),mk('p',{class:'skind'},l.kind_words||'')], side=[];
-  let media=null, cap=null, split=false;
+  let media=null, cap=null, split=false, how=null;   // how: how this still moves in the film (its push-in's box and row, or the line that it holds still)
   if(l.kind==='steps'){   // every step side by side, one answer; footage or an earlier try clicked joins the row in film order
     split=steps.length>3&&window.innerHeight<STEPS_ROW_MIN_H;   // in one row, 4 steps at a page height like 510 are about 55 px high each: two rows of two instead
     const row=steps.map(p=>fig(p,p.caption||p.label,split?null:faults(p)));   // two rows leave no room for a step's own lines: they are the check's, beside the answers
@@ -1473,7 +1514,9 @@ function pThing(l){
       canPlay&&sheet?mk('button',{class:'slink',id:'pframes',type:'button',on:{click:()=>{ S.view[l.line]=v?'sheet':''; sMainDraw(); }}},v?w.frames:w.video):null,
       other?mk('button',{class:'slink',id:'scompare',type:'button',on:{click:()=>{ delete S.cmp[l.line]; sMainDraw(); }}},w.stop):null);
   } else if(main){   // a still, the style sheet, the picture a question is about
-    media=mk('div',{class:'sbigrow pmedia'+(other?' two':''),id:'sbig'},fig(main,other?main.label:''),other&&beside(other));   // its own failed lines are the check's, beside it
+    const mf=fig(main,other?main.label:'');
+    media=mk('div',{class:'sbigrow pmedia'+(other?' two':''),id:'sbig'},mf,other&&beside(other));   // its own failed lines are the check's, beside it
+    how=l.kind==='still'&&l.push&&!other?pPush(l,mf,a):l.kind==='still'&&l.holds?mk('p',{class:'pfrom',id:'pholds'},l.holds):null;
     cap=(l.try||other)?mk('p',{class:'pcap',id:'pcap'},l.try?mk('span',{class:'spill',id:'ptry'},l.try):null,mk('span',{class:'sgrow'}),other?mk('button',{class:'slink',id:'scompare',type:'button',on:{click:()=>{ delete S.cmp[l.line]; sMainDraw(); }}},w.stop):null):null;
   }
   const strip=pics.filter(p=>p.role!=='step'&&(p.role!=='main'||foot.length)&&(l.kind==='drawn'||p.role!=='sheet'));   // film order: before, the picture (or the frames), after, the earlier tries
@@ -1487,11 +1530,12 @@ function pThing(l){
   if(l.where||l.words) side.push(mk('div',{class:'pctx',id:'pctx'},l.where&&mk('p',{class:'pwhere'},l.where),l.words&&mk('p',{class:'pwords'},mk('span',{class:'pwhere'},(l.words_head||'')+' '),l.words)));
   if(l.from) side.push(mk('p',{class:'pfrom',id:'pfromq'},l.from));
   side.push(pCheck(l));
+  if(how) side.push(how);   // beside the picture, above the question: under the picture a low window has no room for it
   if(l.held) side.push(mk('p',{class:'pfrom',id:'pheld'},l.held));   // release 1, B1: why the drawing is held, in view before the buttons (Select is one click)
   side.push(mk('h3',{class:'sansh'+(l.kind==='question'?' pask':''),id:'sansh'},l.ask||''));
   const yes=l.check&&l.check.state==='pass';
   const bar=(l.buttons||[]).map((b,i)=>mk('button',{class:'sbtn'+(l.kind==='question'?' pq':'')+(yes&&(b.act==='approve'||b.act==='select')?' primary':'')+(b.act==='reject'?' danger':''),type:'button','data-act':b.act,'data-choice':b.choice,
-    'aria-expanded':b.sure||b.needs_words||b.optional?String(S.panel==='b'+i):null,on:{click:()=>{ if(b.sure||b.needs_words||b.optional) return hintGate(b,l.line+':b'+i,()=>sOpen(S.panel==='b'+i?null:'b'+i)); sAnswer(l,b.choice,''); }}},
+    'aria-expanded':b.sure||b.needs_words||b.optional?String(S.panel==='b'+i):null,on:{click:()=>{ if(b.sure||b.needs_words||b.optional) return hintGate(b,l.line+':b'+i,()=>sOpen(S.panel==='b'+i?null:'b'+i)); sAnswer(l,b.choice,'',pMore(l,b)); }}},
     b.label,l.kind==='question'&&b.say?mk('small',{},b.say):null));
   if(pics.length) bar.forEach(b=>gate.push(b));
   side.push(mk('div',{class:l.kind==='question'?'pqbar':'sbar',id:'pbar',role:'group','aria-label':l.ask||''},bar));
