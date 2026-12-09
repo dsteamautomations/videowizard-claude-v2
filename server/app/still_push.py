@@ -36,8 +36,46 @@ def media(category, elements, shot, text=False, picture=None):
     size (before this build, or from another picture) or of unknown size keeps the small move, since the end of a strong push on it would be soft."""
     if not strong(category, elements, shot, text) or (picture is not None and min(picture.get('width') or 0, picture.get('height') or 0) < MIN_SIDE):
         return {}
-    to = shot.get('push_to') or {}
-    return {'push': SHARE, **({'push_to': [float(to['x']), float(to['y'])]} if 'x' in to and 'y' in to else {})}
+    to = place(picture, shot)
+    return {'push': SHARE, **({'push_to': to} if to else {})}
+
+
+def place(picture, shot):
+    """Where the strong push-in ends, [x, y] in per cent, or None for the centre: the operator's own place for this very picture (SK, 9 Dec 2026:
+    "Approved"; kept on the picture's row, so a picture made again has none), else the plan's.
+    (Until 9 Dec 2026: the plan's only, the assistant's guess written before the picture was made, which nobody saw.)"""
+    to = (picture or {}).get('push_to') or shot.get('push_to') or {}
+    return [float(to['x']), float(to['y'])] if 'x' in to and 'y' in to else None
+
+
+def frame(push, to=None):
+    """The last frame of a strong push-in (`box`: left, top, width, height) and the point the move holds still (`hold`), in per cent of the picture as
+    the film crops it. The same sums as `stage2/render.motion_vf`, which is left as it is; test_push_place_pure pins the two together."""
+    half = 0.5 / (1 + push)   # half the last frame's share of the picture
+    mid = [min(max(float(v) / 100, half), 1 - half) for v in (to or (50, 50))]   # the last frame's middle: the place, kept where the frame stays inside the picture
+    return {'box': [round(100 * (m - half), 3) for m in mid] + [round(200 * half, 3)] * 2,
+            'hold': [round(100 * (m - half) / (1 - 2 * half), 3) for m in mid], 'zoom': 1 + push}
+
+
+def why_not(category, elements, shot, text=False, picture=None):
+    """'' for a still that pushes in strongly (`media` gives the push), else why not, in plain words for the operator. The same conditions as `strong`
+    and `media`, in the same order; test_push_place_pure holds the two together."""
+    if category != CATEGORY:
+        return 'a strong push-in is made in a documentary or explainer film only'
+    if shot.get('visual_type') != 'image':
+        return 'it is not a still picture'
+    motion = shot.get('motion') or 'push_in'
+    if motion == 'none':
+        return 'it holds still in the film' + (f" (the plan's reason: {shot['motion_reason']})" if shot.get('motion_reason') else '')
+    if motion != 'push_in':
+        return 'it moves by a pan' if motion.startswith('pan') else 'it pulls back'
+    if text or shot.get('carries_text'):
+        return 'it carries words, and a strong push-in would cut into them'
+    if shows_people(elements, shot):
+        return 'it shows people'
+    if picture is not None and min(picture.get('width') or 0, picture.get('height') or 0) < MIN_SIDE:
+        return f"the picture is too small for a strong push-in ({picture.get('width') or '?'} x {picture.get('height') or '?'}): its end would be soft"
+    return ''
 
 
 def tier(category, elements, shot, kind):

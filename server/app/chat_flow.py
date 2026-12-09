@@ -1934,9 +1934,12 @@ def _waiting_cards(ctx):
             line = P.picture_line(store, session, plan, ref, style=kind.startswith('style')) if kind.startswith('style') or (kind == 'picture to answer' and w.get('step') == 'pictures') else None
             what = 'The style sheet of the graphics' if kind.startswith('style') else names.get(ref.get('element_id')) or w['label']
 
-            def run_(choice, quote, words, ref=ref):
+            if line and line.get('kind') == 'still':   # 9 Dec 2026: how this still moves in the film, for the page's box and for the chat
+                line.update(_push_block(run, plan, session, ref))
+
+            def run_(choice, quote, words, ref=ref, push_to=None):
                 if choice == 'yes':
-                    out = V.approve_reference(store, user, run, outputs, ref['id'], ref['sha256'], quote, conn)
+                    out = V.approve_reference(store, user, run, outputs, ref['id'], ref['sha256'], quote, conn, **({'push_to': push_to} if push_to is not None else {}))
                     if ref.get('parent_wanted'):   # fix set A2.2: one answer, the operator's: approved, and allowed as the parent of new pictures
                         view = P.check_view(session, ref, plan)
                         faults = view['faults']
@@ -2470,6 +2473,27 @@ def working(conn, run):
 
 
 # ---------- the two calls ----------
+
+def _push_block(run, plan, session, ref):
+    """9 Dec 2026 (design/_work/push-in-point-requirement-9-dec.md): what a still's line says of its move in the film. `push`: a strong push-in, with its
+    place, its last frame, the film's crop and the shot's length (`visuals_stage.push_view`), and the words of the page and of the chat. `holds`: a still
+    the plan holds still, with the plan's reason. {} for every other still: it moves a little, as before, and nothing is said."""
+    w = P.where(session, plan, V.made_for(session, ref))
+    shot = w['shot']
+    if not shot:
+        return {}
+    if shot.get('visual_type') == 'image' and shot.get('motion') == 'none':
+        return {'holds': P.W['holds'] + (P.W['holds_why'].format(reason=shot['motion_reason']) if shot.get('motion_reason') else '')}
+    view = V.push_view(run, plan, ref, shot)
+    if not view:
+        return {}
+    secs = round((shot['end_frame'] - shot['start_frame']) / float((V._fps(session) if session.get('source') else None) or 25), 1)
+    whose = "the operator's place" if view['mine'] else "the plan's place" if shot.get('push_to') else 'the middle'
+    return {'push': {**view, 'seconds': secs,
+                     'say': P.W['push_say'].format(secs=f'{secs:g}', shot=shot['id'], where=P.W['push_where'].format(x=view['to'][0], y=view['to'][1], whose=whose)),
+                     'words': {'head': P.W['push_head'], 'play': P.W['push_play'].format(secs=f'{secs:g}'), 'edge': P.W['push_edge'],
+                               'mine': P.W['push_mine'].format(yes=P.W['yes_still']), 'back': P.W['push_back']}}}
+
 
 def _ctx(conn, store, user, run, outputs):
     session = V.session_of(store, run, outputs)

@@ -34,6 +34,13 @@ W = {
     'yes_style': 'Yes, use this look', 'yes_still': 'Yes, put it in the film', 'no': 'No, make another', 'correct': 'Correct it',
     'yes_steps': 'Yes, use all {n} steps', 'correct_step': 'Correct {n}', 'select': 'Select: use it in the film', 'reject': 'Reject', 'plain': 'Take the effect away',
     'say_style': 'Approved. The first picture of every graphic is made from it.', 'say_still': 'Approved and placed in the film at {at}.',
+    # 9 Dec 2026: where a still's strong push-in ends (design/_work/push-in-point-requirement-9-dec.md)
+    'push_head': 'The box shows where the push-in ends. Click the picture to move it.', 'push_play': 'Play the push-in ({secs} s)',
+    'push_edge': "This place is near the picture's edge. The last frame stops at the edge, so the place is inside the box but not at its middle.",
+    'push_mine': 'You moved the box. It is saved with "{yes}".', 'push_back': 'Put the box back',
+    'push_say': 'This picture pushes in over its {secs} seconds and ends on {where}. The operator can move that place: on the page, a click on the picture; '
+                'in the chat, `vw visuals push --shot {shot} --x <0-100> --y <0-100> --quote "<their words>"` (per cent across and down), which answers with the picture and a box to show.',
+    'push_where': '{x:g} % across and {y:g} % down ({whose})', 'holds': 'This picture holds still in the film.', 'holds_why': " The plan's reason: {reason}",
     'say_no_style': 'Rejected. Claude asks for a new style sheet.', 'say_no_still': 'Rejected. Claude asks for {which} picture for this shot.',
     'say_no_still_n': 'Rejected. Claude asks for {which} picture.',
     'say_fix_style': 'Rejected. Claude asks for a new one with your words: "{words}"', 'say_fix_still': 'Rejected. Claude asks for a new picture with your words: "{words}"',

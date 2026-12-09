@@ -1119,7 +1119,9 @@ def _pictures_answer(ctx, a, choice, words):
     if button.get('act') == 'answer':   # section 16 R2 (SK, 8 Dec 2026): a question's choice stays the answer; the operator's words go beside it
         out = item['_run'](choice, button['label'], '', **({'note': words} if words else {}))
     else:
-        out = item['_run'](choice, button['label'], words)   # the operator's words are a wish: the card's own run function marks them (`chat_flow`)
+        # 9 Dec 2026: the place of a still's push-in goes with its "yes" only, into the same approval; with any other answer the picture is made again and the place is not kept
+        place = {'push_to': a['push_to']} if a.get('push_to') is not None and button.get('act') == 'approve' and item['_line'].get('push') else {}
+        out = item['_run'](choice, button['label'], words, **place)   # the operator's words are a wish: the card's own run function marks them (`chat_flow`)
     if a.get('guides'):
         _keep_guides(ctx, item, a, words, was)
     return button['label'] + (f': {words}' if words else ''), out

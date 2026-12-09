@@ -419,6 +419,13 @@ class NotThis(Write):   # design/111 F12
     element_id: str
 
 
+class PushPlace(Write):   # 9 Dec 2026: where a still's strong push-in ends, in per cent across and down, with the operator's words (the chat's side)
+    shot_id: str = Field(min_length=1, max_length=120)
+    x: float
+    y: float
+    quote: str = Field(default='', max_length=600)
+
+
 class RoundStart(Write):   # design/79 Q1
     elements: list[dict[str, Any]] = Field(min_length=1, max_length=80)
 
@@ -2200,6 +2207,11 @@ def visuals_round_undo(run_id: UUID, body: RoundUndo, user=User, conn=DB):
 @app.post('/api/runs/{run_id}/visuals/not-this')
 def visuals_not_this(run_id: UUID, body: NotThis, user=User, conn=DB):
     return _visuals_call(conn, user, run_id, body, lambda run, outputs: visuals_stage.not_this(storage(), user, run, outputs, body.element_id))   # design/111 F12
+
+
+@app.post('/api/runs/{run_id}/visuals/push')
+def visuals_push(run_id: UUID, body: PushPlace, user=User, conn=DB):   # 9 Dec 2026: the page gives the same place with a picture's "yes" (page_flow._pictures_answer)
+    return _visuals_call(conn, user, run_id, body, lambda run, outputs: visuals_stage.set_push_place(storage(), user, run, outputs, body.shot_id, body.x, body.y, body.quote))
 
 
 @app.post('/api/runs/{run_id}/visuals/revise')
