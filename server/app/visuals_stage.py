@@ -6167,15 +6167,18 @@ def _approved_next(store, session, row):
 
 def reject_reference(store, user, run, outputs, ref_id, notes, quote, conn=None, wish=False):
     """design/74 L7: a picture rejected with the operator's words; it is never approved, bound, held or named as a parent afterwards.
-    `wish` (test S29, 8 Dec 2026): the words say what the operator wants in the new try (the page's "What should the new one show?", or words
-    given with reference pictures), not what was wrong: they are kept with the rejection and never join the thing's "Not this" list, which
-    every later prompt of the thing carries. Before: every word said with a rejection joined that list (design/111 F12); a reason still does."""
+    `wish` (test S29, 8 Dec 2026; SK, 9 Dec 2026): the words say what the operator wants in the new try, not a lasting fault of the thing:
+    they are kept with the rejection and never join the thing's "Not this" list, which every later prompt of the thing carries. Every card of a
+    made picture passes it, in the chat and on the page. Before: every word said with a rejection joined that list (design/111 F12); the words
+    of the direct command (`vw visuals reject --notes`) and of the older visuals page still do."""
     session = session_of(store, run, outputs)
     row = session['references'].get(ref_id)
     words = str(quote or '').strip()
     reason = str(notes or '').strip() or ('' if words.lower().rstrip('.') in BARE_NO else words)   # design/217 (F4): a bare "No" stores no reason; nothing joins the not-this list or the library
     if row and row.get('status') == 'rejected' and reason and row.get('rejection'):   # design/99 C3: the reason given after the click joins the same rejection
         row['rejection'].update(notes=reason, **({'wish': True} if wish else {}))
+        if not wish:   # SK, 9 Dec 2026: a reason given later by the direct command replaces a card's wish: the mark goes with the words it marked
+            row['rejection'].pop('wish', None)
         _feedback_image(session, run, user, row, 'reject', row['rejection']['quote'], reason)
         try:
             _not_this_add(store, session, current_plan(store, session) if session.get('current') else None, row.get('element_id'), '' if wish else reason)   # design/111 F12

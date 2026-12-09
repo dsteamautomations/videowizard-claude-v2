@@ -215,33 +215,119 @@ def test_a_line_answered_in_the_chat_meanwhile_keeps_the_chats_answer_and_its_sa
     assert server['s']['references']['k1']['status'] == 'approved' and 'rejection' not in server['s']['references']['k1'] and table == {}
 
 
-# ---------- S29: a wish is not a reason ----------
+# ---------- S29, and SK, 9 Dec 2026: on the card of a made picture the operator's words are always a wish ----------
+# design/_work/correct-it-words-a-wish-requirement-9-dec.md. Older way: a correction with words alone, and a chat "No" with words, joined the
+# thing's "Not this" list as a reason (design/111 F12, source 3); only the page's "No, make another" and words with reference pictures did not.
 
-def test_on_the_page_the_words_of_a_no_and_the_words_given_with_pictures_do_not_join_the_not_this_list(server, table):
-    """The page asks "What should the new one show?" with a No, and takes reference pictures with a correction: those words say what is wanted.
-    A reason said in the chat, and a correction with words alone, join the thing's "Not this" list as before (design/111 F12)."""
+def _lists(server, monkeypatch):
+    """Every thing of the film has a "Not this" list with one line; the shared library must not be written."""
     refs = server['s']['references']
-    server['s']['not_this'] = {r['element_id']: {'lines': [], 'from': {}} for r in refs.values() if r.get('element_id')}
-    listed = lambda: sorted(l for rec in server['s']['not_this'].values() for l in rec['lines'])
-    L = lines(server)   # one sitting, one Send
+    server['s']['not_this'] = {r['element_id']: {'lines': ['no stretcher bond'], 'from': {}} for r in refs.values() if r.get('element_id')}
+    monkeypatch.setattr(V, '_keep_library', lambda *a: pytest.fail('the shared library was written'))
+    server['fb'] = []   # the feedback record's writer (the film's kit leaves it out): (the picture, the verdict, what went wrong)
+    monkeypatch.setattr(V, '_feedback_image', lambda s_, run, user, row, verdict, quote, notes: server['fb'].append((row['id'], verdict, notes)))
+    return lambda: sorted({l for rec in server['s']['not_this'].values() for l in rec['lines']})
+
+
+def _wish(server, ref_id, words):
+    """The words are kept with the picture sent back, marked a wish; a list built later skips them; the feedback record keeps them."""
+    row = server['s']['references'][ref_id]
+    assert row['status'] == 'rejected' and row['rejection']['notes'] == words and row['rejection']['wish'] is True
+    assert words not in V._rejection_lines(server['s'], row.get('element_id'))
+    assert (ref_id, 'reject', words) in server['fb']
+    return True
+
+
+def test_on_the_page_no_words_of_an_answer_join_the_not_this_list(server, table, monkeypatch):
+    """One sitting, one Send: a No with words, a step corrected with a reference picture, the style sheet and a still corrected with words alone."""
+    listed = _lists(server, monkeypatch)
+    L = lines(server)
     steps, h = next(l for l in L.values() if l['kind'] == 'steps'), held(server)
     A.save(None, USER, RUN, ans(L[STILL], 'no', 'Show it at dusk, from further away.'))
     A.save(None, USER, RUN, ans(steps, 'correct:2', 'The icons should look like these.', refs=[{'id': h['id'], 'name': 'dusk.png'}]))
     A.save(None, USER, RUN, ans(L[STYLE], 'correct', 'The lines are too thin.'))
+    A.save(None, USER, RUN, ans(L['The kiln worker with the clay pan'], 'correct', 'Two workers, not three.'))
     assert A.send(None, server['store'], USER, RUN, [])['refused'] == []
     refs = server['s']['references']
     assert refs['k1']['rejection']['notes'] == 'Show it at dusk, from further away.' and refs['k1']['rejection']['wish'] is True
     assert refs['g2']['rejection']['notes'] == 'The icons should look like these.' and refs['g2']['rejection']['wish'] is True
-    assert listed() == ['The lines are too thin']   # a correction with words alone: a reason, as before
+    assert refs['sty']['rejection']['notes'] == 'The lines are too thin.' and refs['sty']['rejection']['wish'] is True   # before: a reason, joined
+    assert refs['k2']['rejection']['notes'] == 'Two workers, not three.' and refs['k2']['rejection']['wish'] is True     # before: a reason, joined
+    assert listed() == ['no stretcher bond']
+    built_later = [l for k in ('k1', 'g2', 'sty', 'k2') for l in V._rejection_lines(server['s'], refs[k].get('element_id'))]
+    assert not {'Show it at dusk, from further away.', 'The icons should look like these.', 'The lines are too thin.', 'Two workers, not three.'} & set(built_later)   # nor when a list is built later
 
 
-def test_in_the_chat_a_no_with_a_reason_joins_the_not_this_list_as_before(server):
-    refs = server['s']['references']
-    server['s']['not_this'] = {r['element_id']: {'lines': [], 'from': {}} for r in refs.values() if r.get('element_id')}
+def _card(server, start):
     ctx = CF._ctx(None, server['store'], USER, RUN, [])
-    item = next(i for i in CF._waiting_items(ctx) if i['id'].startswith('picture:k1:'))
-    item['_run']('no', 'no, the bricks are far too red', 'no, the bricks are far too red')
-    assert [l for rec in server['s']['not_this'].values() for l in rec['lines']] == ['no, the bricks are far too red'] and 'wish' not in refs['k1']['rejection']
+    return next(i for i in CF._waiting_items(ctx) if i['id'].startswith(start))
+
+
+@pytest.mark.parametrize('choice, quote', [('correct', 'Correct it'), ('no', 'No')])
+def test_in_the_chat_the_words_of_a_no_and_of_correct_it_are_a_wish(server, monkeypatch, choice, quote):
+    """The chat calls the card's run function with (choice, the button's label, the operator's words), as `chat_flow.answer` does."""
+    listed = _lists(server, monkeypatch)
+    _card(server, 'picture:k1:')['_run'](choice, quote, 'The bricks are far too red.')
+    assert _wish(server, 'k1', 'The bricks are far too red.') and listed() == ['no stretcher bond']
+    line = V.not_this_line(server['s'], server['p'], server['s']['references']['k1']['element_id'])   # what the new request of the thing carries
+    assert 'no stretcher bond' in line and 'far too red' not in line
+
+
+def test_in_the_chat_the_style_sheet_and_a_step_of_a_graphic_corrected_with_words_alone_are_a_wish(server, monkeypatch):
+    listed = _lists(server, monkeypatch)
+    _card(server, 'picture:sty:')['_run']('correct', 'Correct it', 'The lines are too thin.')
+    _card(server, 'graphics:G1:')['_run']('correct:2', 'Correct step 2', 'The arrow points the wrong way.')
+    assert _wish(server, 'g2', 'The arrow points the wrong way.') and listed() == ['no stretcher bond']
+    sty, g3 = server['s']['references']['sty']['rejection'], server['s']['references']['g3']['rejection']
+    assert sty['notes'] == 'The lines are too thin.' and sty['wish'] is True
+    assert g3['notes'] == '' and 'wish' not in g3 and g3['cause'] == P.W['later_step']   # the later step falls with no words, as before
+
+
+def test_on_the_page_a_step_of_a_graphic_corrected_with_words_alone_is_a_wish(server, table, monkeypatch):
+    listed = _lists(server, monkeypatch)
+    steps = next(l for l in lines(server).values() if l['kind'] == 'steps')
+    A.save(None, USER, RUN, ans(steps, 'correct:2', 'The arrow points the wrong way.'))
+    assert A.send(None, server['store'], USER, RUN, [])['refused'] == []
+    assert _wish(server, 'g2', 'The arrow points the wrong way.') and listed() == ['no stretcher bond']
+
+
+def test_the_same_words_given_on_two_pictures_of_a_thing_join_nothing(server, monkeypatch):
+    listed = _lists(server, monkeypatch)
+    refs = server['s']['references']
+    assert refs['k1']['element_id'] == refs['k2']['element_id']
+    cards = {rid: _card(server, f'picture:{rid}:') for rid in ('k1', 'k2')}   # both wait before the first answer
+    for rid, card in cards.items():
+        card['_run']('correct', 'Correct it', 'Two workers, not three.')
+        assert _wish(server, rid, 'Two workers, not three.')
+    assert listed() == ['no stretcher bond']
+
+
+def test_a_reason_added_later_by_the_direct_command_replaces_the_wish_and_joins(server, monkeypatch):
+    """Edge case 11: the picture was sent back on its card (a wish); the assistant then records a reason with `vw visuals reject --notes`.
+    The reason joins the list at once, and a list built later takes it too: the mark went with the words it marked."""
+    _lists(server, monkeypatch)
+    _card(server, 'picture:k1:')['_run']('correct', 'Correct it', 'Show it at dusk.')
+    monkeypatch.setattr(V, '_keep_library', lambda *a: None)   # the direct command writes the library, as before
+    eid = server['s']['references']['k1']['element_id']
+    V.reject_reference(server['store'], USER, RUN, [], 'k1', 'The bricks are far too red.', 'Rejected')
+    rej = server['s']['references']['k1']['rejection']
+    assert rej['notes'] == 'The bricks are far too red.' and 'wish' not in rej
+    assert server['s']['not_this'][eid]['lines'] == ['no stretcher bond', 'The bricks are far too red'] and 'The bricks are far too red.' in V._rejection_lines(server['s'], eid)
+
+
+def test_in_the_chat_a_bare_no_stores_no_words_and_no_mark(server, monkeypatch):
+    listed = _lists(server, monkeypatch)
+    _card(server, 'picture:k1:')['_run']('no', 'No', '')
+    rej = server['s']['references']['k1']['rejection']
+    assert rej['notes'] == '' and 'wish' not in rej and listed() == ['no stretcher bond']
+
+
+def test_the_direct_command_with_a_reason_still_joins_the_not_this_list(server):
+    """`vw visuals reject --ref R --notes "…"` is no card: the assistant's own command, outside the flow. Kept as it was."""
+    refs = server['s']['references']
+    server['s']['not_this'] = {refs['k1']['element_id']: {'lines': [], 'from': {}}}
+    V.reject_reference(server['store'], USER, RUN, [], 'k1', 'The bricks are far too red.', 'Rejected')
+    assert server['s']['not_this'][refs['k1']['element_id']]['lines'] == ['The bricks are far too red'] and 'wish' not in refs['k1']['rejection']
 
 
 # ---------- S29f (section 18): a motion graphic is built again by a helper: its line's shot is kept with the operator's reference pictures ----------
