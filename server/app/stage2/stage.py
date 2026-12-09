@@ -870,8 +870,9 @@ def others(store, run, slide_no):
         pieces.append({**x, 'clip': row.get('clip_name'), 'what': row.get('what'), 'chapter': row.get('process_stage'), 'grade': row.get('grade'), 'flags': list(row.get('risk_flags') or []),
                        'library': bool(row.get('library')), 'chosen': x['sub_clip_id'] == chosen, 'in_cut': in_cut, 'can': not in_cut and not isinstance(fit, str),
                        'why': 'already in the cut' if in_cut else fit if isinstance(fit, str) else '',
-                       # a library clip's file is in another film's folder, which this film's page does not serve: no preview
-                       'media': {'key': k if k.startswith(f"{run['id']}/") else None, 'in_s': round(float(a / src), 2), 'out_s': round(float(z / src), 2)}})
+                       # SK, 9 Dec 2026 (hotfix, design/35 row 567): a library clip's file is in its source film's folder; the page's file route plays it
+                       # for a film of the same client (design/147 L3, `web.client_key`). Older way: no key, so "No preview here (library clip)".
+                       'media': {'key': k, 'in_s': round(float(a / src), 2), 'out_s': round(float(z / src), 2)}})
     return {'slide': lab, 'title': s['title'], 'seconds': round(s['frames'] / fps, 2), 'pieces': pieces,
             'empty': '' if pieces else 'No clip fits this scene. Keep AI.' if s['type'] == 'ai' else 'No other clip fits this scene.'}
 

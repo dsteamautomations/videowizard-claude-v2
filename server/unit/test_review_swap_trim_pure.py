@@ -105,6 +105,23 @@ def test_other_clips_are_the_ranked_pieces_with_what_each_needs_to_be_used():
     assert got[0]['chapter'] == 'Laying' and got[0]['grade'] == 'A' and got[0]['media']['key'] == 'run-1/media/C5.MP4' and got[1]['why'] == 'already in the cut'
 
 
+def test_a_library_clip_of_another_film_has_its_preview_too():
+    """SK, 9 Dec 2026 (hotfix): "Other clips" showed "No preview here (library clip)" for a clip of the client's library, whose file is in its
+    source film's folder. The page's file route plays such a file (design/147 L3, `web.client_key`), so the list names it. Older way: no key."""
+    store = session_store()
+    pk = package_of(store)
+    pk['sub_clips'][4].update(fit_kinds={'BEAT_01': 'chapter'}, eligibility='ELIGIBLE_AS_IS', grade='A', library=True)
+    put_package(store, pk)
+    sess = saved(store)
+    sess['package']['clips'] = {pk['sub_clips'][4]['clip_id']: {'name': 'C0209.mp4', 'key': 'run-0/media/C0209.mp4'}}   # a library clip carries its source film's key
+    store.files['run-1/stage2/session.json'] = json.dumps(sess).encode('utf-8')
+    p = next(p for p in S.others(store, RUN, '1.3')['pieces'] if p['sub_clip_id'] == 'c5:S')
+    assert p['library'] is True and p['media']['key'] == 'run-0/media/C0209.mp4'
+    assert p['media']['in_s'] < p['media']['out_s']                                       # the part of the clip that would be used
+    from app import web
+    assert web.own_key('run-1', p['media']['key']) is False                               # the page plays it only as a clip of the same client (the route's check)
+
+
 def test_use_this_records_the_swap_as_the_rows_answer_and_changes_no_other_answer():
     store = session_store()
     pk = package_of(store)
