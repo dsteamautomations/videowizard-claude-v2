@@ -2016,7 +2016,7 @@ def _round_one(a, base):
     emit(out, 0, (out.get('next') or ('Set aside.' if what == 'aside' else 'Brought back.')).replace('Bring back returns it', f'`vw visuals round --back {eid}` returns it'))
 
 
-VISUALS_WHAT = ['prepare', 'treatment', 'sequence', 'budget', 'check', 'propose', 'select', 'accept', 'revise', 'elements', 'round', 'search', 'pick', 'nothing-fits', 'frame', 'supply', 'own', 'web',
+VISUALS_WHAT = ['push', 'prepare', 'treatment', 'sequence', 'budget', 'check', 'propose', 'select', 'accept', 'revise', 'elements', 'round', 'search', 'pick', 'nothing-fits', 'frame', 'supply', 'own', 'web',
                 'image', 'approve', 'reject', 'bind', 'packet', 'generator', 'prepare-take', 'take', 'status', 'fetch', 'review', 'still', 'asset', 'generations', 'record', 'feedback', 'footage', 'clip', 'reuse', 'spec', 'measure', 'unplace', 'fix', 'note', 'ask', 'answer', 'approve-against', 'not-this', 'draw', 'font', 'scene', 'plan-join', 'plan', 'next', 'decide', 'card', 'page', 'cap', 'likeness', 'digest', 'trial', 'look', 'pictures', 'boards']   # design/113; design/117   # design/74 L26, L7; design/76; design/73; design/79; design/106 N4
 
 
@@ -2024,6 +2024,7 @@ VISUALS_WHAT = ['prepare', 'treatment', 'sequence', 'budget', 'check', 'propose'
 _PLACE = {'file', 'element', 'name', 'clip', 'at', 'url', 'quote'}
 _REUSE = {'reuse', 'considered', 'crop'}
 VISUALS_FLAGS = {
+    'push': {'shot', 'x', 'y', 'quote'},   # 9 Dec 2026: where a still's strong push-in ends, in the operator's words
     'boards': {'make'},   # SK, 23 Nov 2026: the look boards of a film with no camera footage
     'digest': set(), 'trial': {'file', 'element', 'clip', 'at'}, 'look': {'file'},   # design/211 part A: the digest of the footage, trial frames, the looks
     'prepare': set(), 'budget': set(), 'cap': {'inr', 'quote'}, 'elements': set(), 'feedback': set(), 'check': {'file'}, 'propose': {'file', 'answers'}, 'plan': set(), 'treatment': {'file', 'quote', 'accept', 'send_back', 'notes'}, 'plan-join': {'base', 'gaps', 'rebuild'},
@@ -2543,6 +2544,17 @@ def cmd_visuals(a):
             emit({'action': 'refused', 'message': 'Give the shot and the operator\'s own words: `vw visuals approve-against --shot <shot> --quote "<their words>"`.'}, 2)
         out = write(base + '/approve-against', {'shot_id': a.shot, 'quote': a.quote.strip()})
         emit(out, 0, out.get('for_the_assistant') or 'Recorded.')
+    if a.what == 'push':   # 9 Dec 2026: the place a still's strong push-in ends on (per cent across and down); the server keeps it with the picture and answers with the picture and its box
+        try:
+            place = (float(a.x), float(a.y))
+        except (TypeError, ValueError):
+            place = None
+        if not a.shot or place is None or not str(a.quote or '').strip():
+            emit({'action': 'refused', 'message': "Give the shot, the place and the operator's own words: `vw visuals push --shot <shot> --x <0-100> --y <0-100> --quote '<their words>'` "
+                                                  '(x: per cent across from the left; y: per cent down from the top).'}, 2)
+        out = write(base + '/push', {'shot_id': a.shot, 'x': place[0], 'y': place[1], 'quote': a.quote.strip()})
+        out['show_files'] = [_download(m, f['key'], f"work/chat/{re.sub(r'[^A-Za-z0-9._-]', '-', f['name'])}") for f in out.get('show') or []]
+        emit(out, 0, out.get('say') or 'Kept.')
     if a.what == 'not-this':   # design/111 F12: built by the server from the round, one model call and the rejections
         out = write(base + '/not-this', {'element_id': a.element})
         emit(out, 0, (out.get('next') or '') + ' ' + '; '.join(out.get('lines') or []))
@@ -4347,6 +4359,7 @@ def build_parser():
     for flag in ('--inr', '--file', '--gap', '--choice', '--quote', '--element', '--name', '--clip', '--at', '--propose', '--url', '--kind', '--prompt', '--parents', '--size', '--quality', '--ref', '--sha', '--shot', '--provider', '--model', '--start', '--end', '--motion', '--continuity', '--seconds', '--job', '--decision', '--notes', '--timing', '--answer', '--variants', '--end-answer', '--camera', '--support', '--look', '--reuse', '--considered', '--crop', '--question',
                  '--keywords', '--search', '--n', '--reason', '--verdicts', '--picks', '--sets', '--move', '--role', '--item', '--choices', '--cost', '--keeps', '--source', '--accept', '--send-back', '--base', '--verdict', '--words', '--make', '--aside', '--back', '--made', '--in-s', '--uploaded', '--answers'):   # design/177: round's step-2 actions   # design/124 Changes 6, 9   # design/73, design/79; design/94 --move; design/106 --role; design/110; design/121 --source
         s.add_argument(flag)
+    s.add_argument('--x', help='push: per cent across the picture from its left, 0 to 100'); s.add_argument('--y', help='push: per cent down the picture from its top, 0 to 100')
     s.add_argument('--undo', action='store_true', help='round: undo Done until the next step used it (design/110 rule 0)')
     s.add_argument('--rest', action='store_true', help="round: make the other sets, on the operator's word (design/211)"); s.add_argument('--rewrite', nargs='?', const=True, default=None, help='round: alone, list the sets that wait for a where line or a rewrite and fetch their pictures; with a file, send the rows {element_id, where} (Minor corrections) or {element_id, prompt} (Make again)')
     s.add_argument('--looks', nargs='?', const=True, default=None, help='round: alone, list the sets to look at and fetch their pictures; with a file, record the looks (design/211)')
