@@ -6127,11 +6127,8 @@ def approve_reference(store, user, run, outputs, ref_id, sha256, quote, conn=Non
         need(not flaw, f"{ref_id} cannot be the golden picture: it was approved with a stated flaw ({flaw}); make a new golden picture of {row.get('element_id')}.")
     quote = said(quote, 'Approved', user)   # design/99 C2
     if push_to is not None:   # 9 Dec 2026: the place of this still's push-in, given on the page with the "yes": refused before anything is approved, kept by this call's one save
-        try:
-            push_shot = locate(store, session, made_for(session, row))[3]
-        except ValueError:
-            push_shot = None
-        _take_push_place(run, current_plan(store, session), row, push_shot, push_to, user, quote)
+        push_plan = current_plan(store, session)   # the shot as the picture's line finds it (`pictures.where`) and as `set_push_place` does
+        _take_push_place(run, push_plan, row, next((sh for _, sh in _accepted_shots(push_plan, session) if sh['id'] == made_for(session, row)), None), push_to, user, quote)
     row.update(status='approved', approval={'by': user['id'], 'at': datetime.now(timezone.utc).isoformat(), 'sha256': sha256, 'quote': quote})
     if row.get('parent_wanted'):   # fix set A2.2: approved as a picture another picture is made from: the same answer allows it as the parent (the fork-4 question is not asked after it)
         row['parent_ok'] = True

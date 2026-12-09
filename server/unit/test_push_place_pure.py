@@ -263,3 +263,21 @@ def test_the_draft_of_the_page_keeps_the_place_until_send(monkeypatch):
     out = AP.save(None, USER, RUN, {'key': 'pic:picture:k1', 'item': 'picture:k1', 'choice': 'yes', 'notes': '', 'push_to': [30, 60], 'at': 'now'})
     assert put == [{'choice': 'yes', 'notes': '', 'push_to': [30, 60]}] and out['push_to'] == [30, 60]
     assert "{**r['answer'], 'key': r['key'], 'item': r['item']}" in inspect.getsource(AP.send)   # Send hands the whole draft to the record
+
+
+def test_11_the_real_approval_from_the_real_card_keeps_the_place_and_a_bad_place_approves_nothing(held, doc, monkeypatch):
+    """The whole way after Send: the card's own run function (`chat_flow._waiting_items`), the real `approve_reference`, the picture's row."""
+    box = held(session(big('k1')), plan(still()))
+    for name, back in (('_fingerprints', 'd'), ('_place_still', None), ('_feedback_image', None), ('_approved_next', 'next'), ('figure_repeat', None)):
+        monkeypatch.setattr(V, name, lambda *a_, back=back, **k: back)
+    item = _item(box, monkeypatch)
+    monkeypatch.setattr(CF, '_waiting_items', lambda ctx: [item])
+    monkeypatch.setattr(CF, 'hint_on_page', lambda *a_: None)
+    with pytest.raises(Exception, match='0 to 100'):
+        PF._pictures_answer({'session': box['s']}, {'item': item['id'], 'push_to': [30, 160]}, 'yes', '')
+    row = box['s']['references']['k1']
+    assert row['status'] == 'candidate' and 'push_to' not in row                                 # refused whole: nothing approved, nothing kept
+    PF._pictures_answer({'session': box['s']}, {'item': item['id'], 'push_to': [30, 60]}, 'yes', '')
+    row = box['s']['references']['k1']
+    assert row['status'] == 'approved' and (row['push_to']['x'], row['push_to']['y'], row['push_to']['quote']) == (30.0, 60.0, 'Yes, put it in the film')
+    assert P.media(DOC, box['p']['elements'], box['p']['gaps'][0]['scenes'][0]['shots'][0], picture=row)['push_to'] == [30.0, 60.0]   # and it is what the record writes
