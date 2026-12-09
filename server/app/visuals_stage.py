@@ -6073,7 +6073,7 @@ def push_picture(store, run, row, view):
     return key
 
 
-def set_push_place(store, user, run, outputs, shot_id, x, y, quote):
+def set_push_place(store, user, run, outputs, shot_id, x, y, quote, conn=None):
     """9 Dec 2026, the chat's side (`vw visuals push`) of the place a still's push-in ends on; the page gives it with the picture's "yes"
     (`approve_reference`). Kept on the picture now in the shot, until its section is recorded. The answer carries the picture with the box to show."""
     session = session_of(store, run, outputs)
@@ -6087,11 +6087,12 @@ def set_push_place(store, user, run, outputs, shot_id, x, y, quote):
     row = rows.get(((session.get('assets') or {}).get(shot_id) or {}).get('reference_id') or '') or next(
         (r for r in reversed(list(rows.values())) if r.get('kind') == 'keyframe' and r.get('status') in ('approved', 'candidate') and r.get('key') and made_for(session, r) == shot_id), None)
     need(row, f'{shot_id} has no picture yet: the place is given on a made picture.')
+    need_free(conn, store, run, [shot_id])   # an open defect on this shot holds it on every path
     _take_push_place(run, plan, row, shot, [x, y], user, quote.strip())
     save_session(store, run, session)
     view = push_view(run, plan, row, shot)
     mid = [view['box'][0] + view['box'][2] / 2, view['box'][1] + view['box'][3] / 2]
-    edge = '' if all(abs(m - t) < 0.01 for m, t in zip(mid, view['to'])) else " The place is near the picture's edge: the last frame stops at the edge, so the place is inside it but not at its middle."
+    edge = '' if all(abs(m - t) <= 1 for m, t in zip(mid, view['to'])) else " The place is near the picture's edge: the last frame stops at the edge, so the place is inside it but not at its middle."
     return {'shot_id': shot_id, 'reference_id': row['id'], 'push': view, 'show': [{'key': push_picture(store, run, row, view), 'name': f'{shot_id}-push-in.jpg'}],
             'say': f"Kept: the push-in of {shot_id} now ends {view['to'][0]:g} % across and {view['to'][1]:g} % down.{edge} Nothing was made and nothing was spent. "
                    'Show the operator the picture: the yellow box is the last frame. To move it again: '

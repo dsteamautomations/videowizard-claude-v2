@@ -2492,7 +2492,7 @@ def _push_block(run, plan, session, ref):
     return {'push': {**view, 'seconds': secs,
                      'say': P.W['push_say'].format(secs=f'{secs:g}', shot=shot['id'], where=P.W['push_where'].format(x=view['to'][0], y=view['to'][1], whose=whose)),
                      'words': {'head': P.W['push_head'], 'play': P.W['push_play'].format(secs=f'{secs:g}'), 'edge': P.W['push_edge'],
-                               'mine': P.W['push_mine'].format(yes=P.W['yes_still']), 'back': P.W['push_back']}}}
+                               'mine': P.W['push_mine'].format(yes=P.W['yes_still']), 'back': P.W['push_back'], 'large': P.W['push_large'], 'crop': P.W['push_crop']}}}
 
 
 def _ctx(conn, store, user, run, outputs):

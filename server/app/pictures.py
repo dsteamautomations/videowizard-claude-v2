@@ -37,7 +37,8 @@ W = {
     # 9 Dec 2026: where a still's strong push-in ends (design/_work/push-in-point-requirement-9-dec.md)
     'push_head': 'The box shows where the push-in ends. Click the picture to move it.', 'push_play': 'Play the push-in ({secs} s)',
     'push_edge': "This place is near the picture's edge. The last frame stops at the edge, so the place is inside the box but not at its middle.",
-    'push_mine': 'You moved the box. It is saved with "{yes}".', 'push_back': 'Put the box back',
+    'push_mine': 'You moved the box. It is saved with "{yes}".', 'push_back': 'Put the box back', 'push_large': 'See the picture large',
+    'push_crop': 'The film uses the part of the picture inside the dashed line.',
     'push_say': 'This picture pushes in over its {secs} seconds and ends on {where}. The operator can move that place: on the page, a click on the picture; '
                 'in the chat, `vw visuals push --shot {shot} --x <0-100> --y <0-100> --quote "<their words>"` (per cent across and down), which answers with the picture and a box to show.',
     'push_where': '{x:g} % across and {y:g} % down ({whose})', 'holds': 'This picture holds still in the film.', 'holds_why': " The plan's reason: {reason}",
@@ -1223,7 +1224,7 @@ def chat_text(line):
     said = c.get('short') or c.get('head')   # release 1, B3: the short line, a warning in full, the count of the lines that did not apply (the chat has no fold); a line with no short line says its head
     rows = ([line['where']] if line.get('where') else []) + ([said] if said else []) + (c.get('faults') or [])[1 if c.get('state') == 'fail' and c.get('show') != 'all' and not c.get('short') else 0:6] \
         + ([na['head']] if na else []) + ([c['by']] if c.get('who') and c.get('by') and c.get('short') else []) \
-        + (c.get('advice') or [])[:4] + ([line['finish']] if line.get('finish') else []) + ([line['held']] if line.get('held') else [])
+        + (c.get('advice') or [])[:4] + ([line['finish']] if line.get('finish') else []) + ([line['held']] if line.get('held') else [])         + ([line['push']['say']] if line.get('push') else []) + ([line['holds']] if line.get('holds') else [])   # 9 Dec 2026: how a still moves in the film (`chat_flow._push_block`)
     return '\n'.join('- ' + r for r in rows if r)
 
 

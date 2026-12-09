@@ -185,11 +185,13 @@ def _item(box, monkeypatch):
 
 def test_10_the_line_of_a_strong_still_carries_the_box_and_the_shots_length(held, doc, monkeypatch):
     box = held(session(big('k1')), plan(still(push_to={'x': 70, 'y': 40})))
-    push = _item(box, monkeypatch)['_line']['push']
+    item = _item(box, monkeypatch)
+    push = item['_line']['push']
+    assert '- ' + push['say'] in item['text'].split(chr(10))                                       # the chat's card says it too: the assistant learns the command from the card
     assert push['to'] == [70.0, 40.0] and push['box'] == P.frame(P.SHARE, [70, 40])['box'] and push['hold'] == P.frame(P.SHARE, [70, 40])['hold']
     assert push['zoom'] == 1.65 and push['crop'] == [0, 0, 100, 100] and push['seconds'] == 4.6 and push['mine'] is False   # 115 frames at 25 a second
     assert push['say'].startswith('This picture pushes in') and 'vw visuals push --shot S1' in push['say']
-    assert set(push['words']) == {'head', 'play', 'edge', 'mine', 'back'}
+    assert set(push['words']) == {'head', 'play', 'edge', 'mine', 'back', 'large', 'crop'}
 
 
 def test_10_any_other_still_carries_no_box_and_a_frozen_one_says_why(held, doc, monkeypatch):
@@ -197,8 +199,19 @@ def test_10_any_other_still_carries_no_box_and_a_frozen_one_says_why(held, doc, 
     line = _item(box, monkeypatch)['_line']
     assert 'push' not in line and 'holds' not in line                                           # people: the small move, as before, and nothing said
     box = held(session(big('k1')), plan(still(motion='none', motion_reason="The operator's word: all AI pictures to be stills, no push-ins.")))
-    line = _item(box, monkeypatch)['_line']
+    item = _item(box, monkeypatch)
+    line = item['_line']
     assert 'push' not in line and line['holds'] == "This picture holds still in the film. The plan's reason: The operator's word: all AI pictures to be stills, no push-ins."
+    assert '- ' + line['holds'] in item['text'].split(chr(10))
+
+
+def test_10_the_chat_command_is_held_by_an_open_defect_on_its_shot_like_every_write(held, doc, monkeypatch):
+    held(session(big('k1')), plan(still()))
+    seen = []
+    monkeypatch.setattr(V, 'need_free', lambda conn, store, run, shots: seen.append((conn, shots)))
+    monkeypatch.setattr(V, 'push_picture', lambda store, run, row, view: 'k')
+    V.set_push_place(None, USER, RUN, [], 'S1', 30, 60, 'on the door', conn='the connection')
+    assert seen == [('the connection', ['S1'])]
     box = held(session(ref('k1')), plan(still()))                                               # a picture of the usual size
     assert 'push' not in _item(box, monkeypatch)['_line']
 

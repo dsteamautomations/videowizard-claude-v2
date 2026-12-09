@@ -2211,7 +2211,7 @@ def visuals_not_this(run_id: UUID, body: NotThis, user=User, conn=DB):
 
 @app.post('/api/runs/{run_id}/visuals/push')
 def visuals_push(run_id: UUID, body: PushPlace, user=User, conn=DB):   # 9 Dec 2026: the page gives the same place with a picture's "yes" (page_flow._pictures_answer)
-    return _visuals_call(conn, user, run_id, body, lambda run, outputs: visuals_stage.set_push_place(storage(), user, run, outputs, body.shot_id, body.x, body.y, body.quote))
+    return _visuals_call(conn, user, run_id, body, lambda run, outputs: visuals_stage.set_push_place(storage(), user, run, outputs, body.shot_id, body.x, body.y, body.quote, conn))
 
 
 @app.post('/api/runs/{run_id}/visuals/revise')
