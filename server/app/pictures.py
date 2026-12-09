@@ -430,12 +430,15 @@ def late(ref, now=None):
 def retry_due(session, ref, plan=None):
     """Release 1 of 27 Nov 2026, phase 2 part D (SK, 6.16): a still's picture that Claude's check failed is made again once before the operator
     sees anything: True for the first picture of a still shot whose look has a failed line. Never a second time (`still_retries`, written
-    when the remake is ordered or given up), never on top of a picture the operator sent back, never for a look that could not open it.
+    when the remake is ordered or given up), never on top of a picture the operator sent back, never for a look that could not open it, never for a spare
+    of a shot that already has its picture (SK, 9 Dec 2026; older way: a spare whose check failed was named for a remake).
     Retired: a still whose check failed waits for the operator before it is made again."""
     sid = V.made_for(session, ref)
     if (not sid or ref.get('kind') not in ('keyframe', 'isolated') or ref.get('status') != 'candidate' or ref.get('set') or 'guide_sha256' in ref
             or not claude_checks(session, ref, plan) or older(ref) or sid in (session.get('still_retries') or {})
             or ref.get('parent_wanted')):   # another picture was ordered from it: the operator is asked now, as before (fix set 3, A2.2)
+        return False
+    if V.spare(session, ref):   # SK, 9 Dec 2026: the shot already has its picture (or its AI video is chosen): a spare is never made again
         return False
     look = looked(ref)
     if not look or look.get('not_checked') or not _failed_lines(ref):

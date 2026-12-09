@@ -61,6 +61,37 @@ def test_the_remake_is_counted_once_and_the_first_picture_stays_as_the_earlier_t
     assert not P.retry_due(s, s['references'][new], plan) and P.offered(s, s['references'][new], plan) and P.stills_failed(s, plan) == []
 
 
+def _answered(s, with_video=False):
+    """IM1 is answered: another picture of it is approved and stands in the film (or its AI video is chosen); K1 waits as a spare."""
+    k1 = s['references']['K1']
+    if with_video:
+        s.setdefault('selections', {})['IM1'] = {'take': 't1'}
+    else:
+        s['references']['K0'] = {**k1, 'id': 'K0', 'name': 'still-IM1-first', 'status': 'approved'}
+        s.setdefault('assets', {})['IM1'] = {'reference_id': 'K0'}
+    return k1
+
+
+@pytest.mark.parametrize('with_video', [False, True])
+def test_a_spare_of_an_answered_shot_is_never_made_again(with_video):
+    """SK, 9 Dec 2026 (VW-31: 20 spares of 10 answered shots were named for a remake): a waiting picture of a shot that already has its
+    picture is a spare; a failed line of its check is no ground for a remake, and the next-step line does not ask for one."""
+    s, plan, _ = state(stills(failed=True))
+    k1 = _answered(s, with_video)
+    assert VS.spare(s, k1) and P._failed_lines(k1)
+    assert not P.retry_due(s, k1, plan) and P.stills_failed(s, plan) == []
+    assert 'again once' not in P.waits_words(s, plan)
+    assert P.offered(s, k1, plan)                                              # its card (a plain Set aside) is not held back
+    assert {i['id']: i['state'] for i in P.expected(s, plan, [])}['IM1'] != P.STATE['redo']
+
+
+def test_once_the_standing_picture_is_rejected_the_spare_is_an_ordinary_picture_again():
+    s, plan, _ = state(stills(failed=True))
+    k1 = _answered(s)
+    s['references']['K0'].update(status='rejected', rejection={'by': 'server'})
+    assert not VS.spare(s, k1) and P.retry_due(s, k1, plan)
+
+
 def test_a_picture_the_operator_sent_back_is_not_retried_on_top():
     store = stills(failed=True)
     s = saved(store)
