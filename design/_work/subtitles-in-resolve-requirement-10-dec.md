@@ -112,6 +112,8 @@ Server (`server/unit`):
 
 ## 10. The editor's four screenshots (SK, 10 Dec) against VW-31's package
 
+> **Corrected later on 10 Dec.** SK's words after speaking with the editor: the editor wants the subtitles on **one line**, not two. Where this section and Part 3 say "two lines of 42 characters", that reading was wrong. The requirement now in force for the voice, the editable text and the subtitles is `resolve-import-three-changes-requirement-10-dec.md`.
+
 SK's words with the screenshots: "2. voiceover sync / 3. srt double / 4. there is one more Text Timeline - Editatble videos is not properly organized". The screenshots are kept in `vw2-archive/2026-12-10/subtitles/editor-screenshot-1..4.png`. The package was read on the server by read-only scripts (`pkg_read.py`, `job_read.py`, run by Claude). The package the editor got is the final one, made 9 Dec 10:08 UTC.
 
 | # | What the screenshot shows | What the package holds (proven by the read) | Cause | Proven? |
