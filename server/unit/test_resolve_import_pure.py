@@ -45,7 +45,7 @@ def test_a_long_sentence_is_cues_of_one_line_each_of_about_equal_length():
     assert len(cues) == 4 and ' '.join(c['text'] for c in cues) == LONG   # 42 characters need four lines for it; the old rule's fourth was "homes." alone
     assert all('\n' not in c['text'] and len(c['text']) <= 42 for c in cues)
     assert min(len(c['text']) for c in cues) >= 20   # four lines of about 30 characters; the shortest is "and traditional homes."
-    assert cues[0]['start_frame'] == 9 and cues[-1]['end_frame'] == 233
+    assert cues[0]['start_frame'] == 9 and cues[-1]['end_frame'] == 233 and min(c['end_frame'] - c['start_frame'] for c in cues) >= 25   # none under a second
     assert all(a['end_frame'] == b['start_frame'] for a, b in zip(cues, cues[1:]))   # they touch, never overlap
     for c in cues:   # each line is shown from the moment its first word is spoken
         assert c['start_frame'] == next(w['start_frame'] for w in words if w['text'] == c['text'].split()[0])
@@ -132,3 +132,9 @@ def test_both_instruction_texts_name_the_one_subtitle_file_and_the_voice_pieces_
     for text in (D.open_edit_text({'code': 'VW-9', 'client': 'C'}, pieces=3), E.open_edit_text('VW-9', pieces=3)):
         assert 'in 3 pieces' in text and 'never drag `narration.mp3` in whole' in text
     assert 'voiceover on A1' not in final   # Resolve puts the clips' own sound on the first track when clips have sound; the text names no track number
+
+
+def test_the_early_package_writes_the_same_file_name_as_the_final_one():
+    import inspect
+    src = inspect.getsource(D.bundle_early)
+    assert "'Subtitles.srt': (captions.encode('utf-8'), 'text/plain')" in src and ".srt\"" not in src and "pieces=len(pieces)" in src

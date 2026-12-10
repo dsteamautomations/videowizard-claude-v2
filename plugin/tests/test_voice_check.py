@@ -71,7 +71,7 @@ def test_one_whole_voice_clip_on_a_film_with_pauses_is_said_in_plain_words():
     diffs = handoff.compare(readback([OWN, [Item('D:/edit/Media/Voiceover/narration.mp3', 0, 7000, 0)]]), EVENTS, PIECES)
     assert {'cut': None, 'file': 'voiceover', 'field': 'count', 'timeline': 1, 'plan': 3} in diffs
     said = handoff.voice_said(diffs)
-    assert 'one whole clip' in said and '3 pieces' in said and 'import the timeline again' in said
+    assert 'one whole clip' in said and '3 pieces' in said and 'Tell the builder' in said   # straight after the tool's own import: importing again would give the same
 
 
 def test_a_voice_on_no_track_is_not_checked_and_never_passes():

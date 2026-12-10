@@ -38,8 +38,10 @@ def srt_of(beats, sentences=None, fps=25, words=None):
     its words; on the timeline, so shifted by every pause before it. A film with no sentence times falls back to its beats, divided the same way.
     (Until then, design/19 A7: one cue for a whole sentence, which Resolve wrapped to two or three lines over the text overlays.)"""
     from . import early as E
-    rows = sentences or [{'start_frame': round(b['narration_first_word_s'] * float(fps)), 'end_frame': round(b['narration_last_word_s'] * float(fps)), 'text': b['text']} for b in beats]
-    return E.srt(E.cues(rows, words or [], fps), fps)
+    if sentences:
+        return E.srt(E.cues(sentences, words or [], fps), fps)
+    rows = [{'start_frame': round(b['narration_first_word_s'] * 1000), 'end_frame': round(b['narration_last_word_s'] * 1000), 'text': b['text']} for b in beats]
+    return E.srt(E.cues(rows, [], 1000), 1000)   # a beat's times are in seconds: kept to the thousandth, not rounded to a frame
 
 
 def format_line(fmt):

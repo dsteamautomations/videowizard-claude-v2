@@ -417,7 +417,7 @@ def voice_said(differences):
         return ' The voiceover was not found on any audio track of the timeline, so it could not be checked.'
     if d['timeline'] == 1 and d['plan'] > 1:
         return (f" The voiceover is one whole clip in Resolve, but the film lays it in {d['plan']} pieces with the approved pauses between them, so it runs early after the first pause. "
-                'Do not drag narration.mp3 in by hand: delete that timeline and import the timeline again.')
+                'Tell the builder: the import did not keep the pieces.')
     return f" The voiceover is in {d['timeline']} pieces in Resolve; the film lays it in {d['plan']}."
 
 
