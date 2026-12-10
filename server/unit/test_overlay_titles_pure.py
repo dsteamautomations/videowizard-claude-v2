@@ -33,6 +33,20 @@ def titles(text):
     return root, list(root.iter('title'))
 
 
+def runs(title):
+    """The lines inside one title, each with its own style: [(words, the style's attributes)]. Every line but the last ends in a line break."""
+    got = title.findall('text/text-style')
+    assert all(r.text.endswith('\n') for r in got[:-1]) and not got[-1].text.endswith('\n')
+    style = {d.get('id'): d.find('text-style').attrib for d in title.findall('text-style-def')}
+    return [(r.text.rstrip('\n'), style[r.get('ref')]) for r in got]
+
+
+def place(title):
+    """A title's place as the file gives it: per cent of the frame's height from the middle of the frame, up is plus."""
+    assert title.find('param') is None                                                          # the older form of the place is gone
+    return tuple(float(v) for v in title.find('adjust-transform').get('position').split())
+
+
 def test_each_line_gets_the_size_colour_and_place_the_clip_was_drawn_with():
     got = {r['id']: OT.lines_of(r['row'], PAGE) for r in (O22, O24, O36)}
     a, = got['O22']
@@ -45,33 +59,61 @@ def test_each_line_gets_the_size_colour_and_place_the_clip_was_drawn_with():
     assert (d['px'], e['px']) == (46, 32) and abs(d['y'] - 748) <= 1 and abs(e['y'] - 821) <= 1
 
 
-def test_the_file_holds_one_title_for_each_line_of_each_approved_overlay_at_its_time():
+def test_the_file_holds_one_title_for_each_approved_overlay_with_its_lines_inside():
+    """SK, 10 Dec 2026 (the editor's Resolve import of VW-31): one overlay is one title. (Until then: one title for each line, each on its own track.)"""
     root, ts = titles(OT.fcpxml('VW-25', SESSION, PAGE, 15399))
-    assert [t.get('name') for t in ts] == ['O22 line 1', 'O24 line 1', 'O24 line 2', 'O36 line 1', 'O36 line 2']   # in the film's order; removed and proposed ones left out
-    assert (ts[0].get('offset'), ts[0].get('duration')) == ('8/50s', '110/50s') and ts[1].get('offset') == ts[2].get('offset') == '2458/50s'
-    assert [t.find('text/text-style').text for t in ts][:2] == ['Filler Slab Technology', 'Tiles Fill Weak Zone']
-    style = ts[2].find('text-style-def/text-style')
-    assert style.get('font') == 'Inter' and style.get('fontSize') == '62' and style.get('fontFace') == 'Bold' and style.get('fontColor') == '0.1686 0.1686 0.1686 1'
-    x, y = (float(v) for v in ts[0].find('param').get('value').split())
-    assert abs(x) <= 2 and abs(y) <= 1                                                          # the title in the middle of the frame: 0 0
-    x, y = (float(v) for v in ts[1].find('param').get('value').split())
-    assert x < 0 and abs(y - (540 - 701)) <= 1                                                  # bottom left: left of the centre, below it (up is positive)
+    assert [t.get('name') for t in ts] == ['O22', 'O24', 'O36']                                 # named as in Overlays.csv, in the film's order; removed and proposed ones left out
+    assert (ts[0].get('offset'), ts[0].get('duration')) == ('8/50s', '110/50s') and (ts[1].get('offset'), ts[1].get('duration')) == ('2458/50s', '210/50s')
+    assert [[words for words, _ in runs(t)] for t in ts] == [['Filler Slab Technology'], ['Tiles Fill Weak Zone', 'Lighter Slab, Same Strength'],
+                                                              ['Technology Resource Center', 'Vivekananda Kendra–NARDEP, Kanyakumari']]
+    (_, first), (_, second) = runs(ts[1])                                                       # each line keeps its own look inside the one title
+    assert first['fontColor'] == '1.0000 1.0000 1.0000 1' and second['fontColor'] == '0.1686 0.1686 0.1686 1'
+    assert second['font'] == 'Inter' and second['fontSize'] == '62' and second['fontFace'] == 'Bold'
+    assert [st['fontSize'] for _, st in runs(ts[2])] == ['46', '32']
+    assert len({d.get('id') for d in root.iter('text-style-def')}) == 5                         # one style for each line, no id used twice in the file
+    x, y = place(ts[0])
+    assert abs(x) <= 0.2 and abs(y) <= 0.1                                                      # the title in the middle of the frame: 0 0
+    x, y = place(ts[1])
+    assert x < 0 and abs(y - (540 - (701 + 802) / 2) * 100 / 1080) <= 0.1                       # bottom left: left of the middle, below it; the middle of its two lines
     assert root.find('.//project').get('name') == 'VW-25 text' and root.find('.//sequence').get('duration') == '15399/50s'
     assert root.find('.//format').get('width') == '1920' and root.find('.//format').get('frameDuration') == '1/50s'
 
 
-def test_titles_that_show_together_never_share_a_lane():
+def test_an_overlay_of_seven_lines_is_one_title_with_seven_lines():
+    """VW-31's first overlay had a heading and six items: seven separate titles on seven tracks, landing on top of each other in Resolve."""
+    seven = rec('O14', 50, 300, kind='list', heading="India's Heritage", lines=['Temples', 'Forts', 'Palaces', 'Stepwells', 'Monasteries', 'Traditional homes'], card=dict(OT.O.CARDS['dark']))
+    _, ts = titles(OT.fcpxml('VW-31', {'rows': [seven]}, PAGE, 7037))
+    assert [(t.get('name'), t.get('lane')) for t in ts] == [('O14', '1')]
+    got = runs(ts[0])
+    assert [w for w, _ in got] == ["INDIA'S HERITAGE", 'Temples', 'Forts', 'Palaces', 'Stepwells', 'Monasteries', 'Traditional homes']
+    assert got[0][1]['fontColor'] != got[1][1]['fontColor'] and len({st['fontColor'] for _, st in got[1:]}) == 1   # the heading in its colour, the items in theirs
+
+
+def test_an_overlay_of_one_line_is_one_title():
+    _, ts = titles(OT.fcpxml('VW-30', {'rows': [rec('O01', 0, 100, lines=['One'])]}, PAGE, 400))
+    assert [(t.get('name'), [w for w, _ in runs(t)]) for t in ts] == [('O01', ['One'])]
+
+
+def test_overlays_share_a_track_and_only_those_that_show_together_get_a_second():
     both = {'rows': [rec('O01', 0, 100), rec('O02', 50, 150, lines=['One']), rec('O03', 100, 200, lines=['Two'])]}
     _, ts = titles(OT.fcpxml('VW-30', both, PAGE, 400))
-    lanes = {t.get('name'): int(t.get('lane')) for t in ts}
-    assert len({lanes['O01 line 1'], lanes['O01 line 2'], lanes['O02 line 1']}) == 3            # two lines of one overlay, and an overlay that begins under them
-    assert lanes['O03 line 1'] in (lanes['O01 line 1'], lanes['O01 line 2']) and all(n >= 1 for n in lanes.values())   # a lane is free again once its title has ended
+    assert {t.get('name'): int(t.get('lane')) for t in ts} == {'O01': 1, 'O02': 2, 'O03': 1}   # a track is free again once its title has ended
+
+
+def test_a_film_of_52_overlays_needs_no_more_tracks_than_show_at_one_time():
+    rows = [rec('O%02d' % i, i * 40, i * 40 + (60 if i % 5 == 0 else 30), lines=['A', 'B', 'C'][:1 + i % 3]) for i in range(52)]   # every fifth runs on under the next one
+    _, ts = titles(OT.fcpxml('VW-31', {'rows': rows}, PAGE, 52 * 40 + 100))
+    span = lambda t: (int(t.get('offset').split('/')[0]), int(t.get('offset').split('/')[0]) + int(t.get('duration').split('/')[0]))
+    assert len(ts) == 52 and max(int(t.get('lane')) for t in ts) == 2                           # before: one track for each line that shows together
+    for a in ts:
+        for b in ts:
+            assert a is b or a.get('lane') != b.get('lane') or span(a)[1] <= span(b)[0] or span(b)[1] <= span(a)[0], (a.get('name'), b.get('name'))
 
 
 @pytest.mark.parametrize('words', ['Cement & Sand <2 bags>', 'He said "wait" \'now\'', 'Done ✅ 100%', 'சிமெண்ட் மற்றும் மணல்', 'सीमेंट और रेत'])
 def test_any_words_come_through_as_they_are(words):
-    _, ts = titles(OT.fcpxml('VW-30', {'rows': [rec('O01', 0, 100, lines=[words])]}, {**PAGE, 'scripts': ['latin', 'tamil', 'devanagari']}, 400))
-    assert ts[0].find('text/text-style').text == words
+    _, ts = titles(OT.fcpxml('VW-30', {'rows': [rec('O01', 0, 100, lines=[words, 'Second & last'])]}, {**PAGE, 'scripts': ['latin', 'tamil', 'devanagari']}, 400))
+    assert [w for w, _ in runs(ts[0])] == [words, 'Second & last']
 
 
 @pytest.mark.parametrize('fps, offset, frame', [(24, '48/24s', '1/24s'), (25, '48/25s', '1/25s'), (30, '48/30s', '1/30s'), ('29.97', '48048/30000s', '1001/30000s'), ('30000/1001', '48048/30000s', '1001/30000s')])
@@ -87,11 +129,14 @@ def test_an_overlay_at_the_first_frame_and_one_past_the_last_stay_inside_the_fil
 
 def test_an_upright_film_places_its_titles_inside_its_own_frame():
     page = {**PAGE, 'width': 1080, 'height': 1920}
-    for place in ('top left', 'centre', 'bottom right', {'x': 70, 'y': 30}):
-        for l in OT.lines_of(rec('O01', 0, 50, place=place)['row'], page):
-            assert 0 < l['x'] < 1080 and 0 < l['y'] < 1920, (place, l)
-    spot, = OT.lines_of(rec('O01', 0, 50, place={'x': 70, 'y': 30}, lines=['One'], card=dict(BARE))['row'], page)
+    for where in ('top left', 'centre', 'bottom right', {'x': 70, 'y': 30}):
+        for l in OT.lines_of(rec('O01', 0, 50, place=where)['row'], page):
+            assert 0 < l['x'] < 1080 and 0 < l['y'] < 1920, (where, l)
+    at = rec('O01', 0, 50, place={'x': 70, 'y': 30}, lines=['One'], card=dict(BARE))
+    spot, = OT.lines_of(at['row'], page)
     assert abs(spot['x'] - 756) <= 1 and abs(spot['y'] - 576) <= 1                              # a spot is the middle of the overlay
+    x, y = place(titles(OT.fcpxml('VW-30', {'rows': [at]}, page, 400))[1][0])
+    assert abs(x - (756 - 540) * 100 / 1920) <= 0.1 and abs(y - (960 - 576) * 100 / 1920) <= 0.1   # both in per cent of this film's own height (1920), not of 1080
 
 
 def test_a_list_gives_its_heading_and_each_item_a_title():
@@ -108,11 +153,13 @@ def test_a_width_that_cannot_be_measured_still_places_the_title(monkeypatch):
 def test_the_package_gets_the_titles_file_the_fonts_and_a_section(tmp_path):
     files, note = OT.package_files('VW-25', SESSION, PAGE, 15399)
     assert sorted(files) == ['Fonts/' + f for f in sorted({x['file'] for x in OT.F.font_faces('Inter', ['latin'])})] + ['VW-25-text.fcpxml']
-    assert files['VW-25-text.fcpxml'][1] == 'application/xml' and len(titles(files['VW-25-text.fcpxml'][0].decode('utf-8'))[1]) == 5
+    assert files['VW-25-text.fcpxml'][1] == 'application/xml' and len(titles(files['VW-25-text.fcpxml'][0].decode('utf-8'))[1]) == 3
     assert all(data[:4] in (b'\x00\x01\x00\x00', b'OTTO', b'true') for name, (data, _) in files.items() if name.startswith('Fonts/'))   # real font files
     assert D.layout('generated', 'VW-25-text.fcpxml') == 'Timeline/VW-25-text.fcpxml' and D.layout('generated', 'Fonts/Inter-Variable.ttf') == 'Fonts/Inter-Variable.ttf'
-    for said in ('## To edit a text overlay', 'Timeline/VW-25-text.fcpxml', 'File > Import > Timeline', 'Decompose in Place', 'Fonts/', 'no card', 'no motion', 'not been tried', 'only where the words must change'):
+    for said in ('## To edit a text overlay', 'Timeline/VW-25-text.fcpxml', 'File > Import > Timeline', 'Decompose in Place', 'Fonts/', 'no card', 'no motion', 'not been tried', 'only where the words must change',
+                 'one title for each overlay', 'named after its overlay', 'in the middle of the frame'):
         assert said in note, said
+    assert 'for each line' not in note                                                          # the older way: one title for each line
     assert 'free' not in note.lower()
 
 
@@ -159,6 +206,6 @@ def test_the_real_package_builder_puts_the_file_the_font_and_the_section_into_th
     by_name = {f['name']: f for f in manifest['files']}
     code = w['run']['code']
     assert f'Timeline/{code}-text.fcpxml' in by_name and any(n.startswith('Fonts/') for n in by_name) and 'Media/Overlays/O01.mov' in by_name
-    assert len(titles(w['store'].get(by_name[f'Timeline/{code}-text.fcpxml']['key']).decode('utf-8'))[1]) == 2
+    assert len(titles(w['store'].get(by_name[f'Timeline/{code}-text.fcpxml']['key']).decode('utf-8'))[1]) == 1   # one overlay of two lines: one title
     text = w['store'].get(by_name['OPEN-EDIT.md']['key']).decode('utf-8')
     assert '## To edit a text overlay' in text and 'could not be made' not in text and f'Timeline/{code}-text.fcpxml' in text
