@@ -84,3 +84,16 @@ def test_two_sentences_keep_their_own_times_and_the_file_has_no_second_line():
     assert cues[0] == {'start_frame': 0, 'end_frame': 40, 'text': 'One short line.'} and cues[1]['start_frame'] == 40
     blocks = E.srt(cues, 25).strip().split('\n\n')
     assert len(blocks) == len(cues) and all(len(bk.split('\n')) == 3 for bk in blocks)   # number, times, one line of words
+
+
+def test_timed_words_that_are_not_the_sentences_own_words_are_not_used_and_no_word_is_lost():
+    s, words = timed(LONG, 0, 300)
+    cues = E.cues([s], words[:5] + words[7:], 25)   # two words have no time: the text is the sentence's, whole, the time shared by characters
+    assert ' '.join(c['text'] for c in cues) == LONG and all(len(c['text']) <= 42 for c in cues) and cues[-1]['end_frame'] == 300
+
+
+def test_a_file_used_twice_is_declared_at_its_longest_use():
+    cut = lambda name, out, rec: {'file': 'Media/AI/a.mp4', 'kind': 'movie', 'source_in_frame': 0, 'source_out_frame': out, 'record_in_frame': rec, 'record_out_frame': rec + out,
+                                  'source_fps': 25, 'marker': {'name': name}}
+    root = ET.fromstring(TL.fcpxml('VW-X', TLINE, [cut('S1', 50, 0), cut('S2', 120, 50)], [], [], [], 170, reference=False))
+    assert [a.get('duration') for a in root.iter('asset')] == [TL._t(Fraction(120, 25))]

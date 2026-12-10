@@ -141,9 +141,7 @@ def cues(sentences, words, fps):
     for s in sentences or []:
         mine = [w for w in words or [] if s['start_frame'] <= w['start_frame'] < s['end_frame']]
         text = s['text'].strip()
-        if len(mine) >= 2 and all(len(w['text'].split()) == 1 for w in mine):
-            text = ' '.join(w['text'] for w in mine)
-        else:
+        if [w['text'] for w in mine] != text.split():   # the times are used only when the timed words are the sentence's own words, one for one
             mine = []
         lines = _even(text)
         if len(lines) < 2:
