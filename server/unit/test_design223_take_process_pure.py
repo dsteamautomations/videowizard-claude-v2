@@ -604,6 +604,30 @@ def test_the_providers_own_status_and_message_are_kept(monkeypatch):
     assert VP.provider_message({'status': 'failed'}) == ''
 
 
+@pytest.mark.parametrize('status, code', [(429, 'VIDEO_REJECTED'), (400, 'VIDEO_REJECTED'), (403, 'VIDEO_REJECTED'), (408, 'VIDEO_UNKNOWN'), (500, 'VIDEO_UNKNOWN'), (503, 'VIDEO_UNKNOWN')])
+def test_a_429_at_the_paid_call_is_a_refusal_not_an_unknown_sending(monkeypatch, status, code):
+    """SK, 9 Dec 2026 (hotfix; VW-31 B01-S01: a take refused with 429 on 8 Dec stood as "sending unknown" for good, the shot read "being made",
+    no new take could be ordered and the videos' page stayed closed): a 429 at the paid call is the provider's refusal, as every other 4xx
+    but 408; a time-out and a 5xx stay unknown."""
+    class Reply:
+        is_success, status_code = False, status
+
+        def read(self):
+            return b'{"error": {"status": "RESOURCE_EXHAUSTED", "message": "quota"}}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+    monkeypatch.setattr(VP.httpx, 'stream', lambda *a, **k: Reply())
+    p = Sender()
+    p.key_index = None
+    with pytest.raises(Problem) as e:
+        p.submit({}, 'id')
+    assert e.value.code == code and e.value.extra['http_status'] == status
+
+
 def test_a_failed_version_is_shown_with_the_providers_message_and_the_earlier_video_stays(held):
     s = session(take_checks={'j1': frames()})
     s['guides']['S1']['corrections'] = [{'id': 'c1', 'job_id': 'j1', 'words': 'the poles', 'route': 'edit', 'jobs': ['v1']}]

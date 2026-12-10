@@ -166,3 +166,35 @@ def test_a_take_saved_before_this_has_no_number_and_is_made_as_before(tmp_path, 
     (tmp_path / 'job-1' / 'response.json').write_text(json.dumps({'preparation_id': 'prep', 'provider_id': REMOTE, 'result': {'id': REMOTE, 'status': 'in_progress'}}), encoding='utf-8')
     out, saved = run_take(tmp_path, monkeypatch, result={'provider_id': REMOTE, 'polls': 4})
     assert out[0] == 'submitted' and Fake.made == [None] and saved['key_index'] == 1            # found by the search, kept
+
+
+# ---------- SK, 9 Dec 2026 (hotfix): a 429 at the paid call ----------
+
+def test_a_take_refused_with_429_at_the_paid_call_fails_plainly_and_is_not_held_as_unknown(tmp_path, monkeypatch):
+    """VW-31 B01-S01: the take stood as "sending unknown" for good. Now the job fails with the provider's words, so the shot reads "could not be
+    made" and the operator is asked to send it again."""
+    class Reply:
+        is_success, status_code = False, 429
+
+        def read(self):
+            return b'{"error": {"status": "RESOURCE_EXHAUSTED", "message": "spending cap"}}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    class Refused(VP.Provider):
+        def __init__(self, name, key_index=None):
+            self.name, self.key, self.key_index = name, 'k', None
+
+        def build(self, snapshot, store):
+            return {}
+    monkeypatch.setattr(VP.httpx, 'stream', lambda *a, **k: Reply())
+    monkeypatch.setattr(VW, 'SPOOL', tmp_path)
+    monkeypatch.setattr(VW, 'storage', lambda: Store({'provider': 'google', 'model': 'm', 'duration_seconds': 5}))
+    monkeypatch.setattr(VW, 'provider_factory', Refused)
+    status, result, error, cost, wait = VW.process_take({'id': 'job-1', 'run_id': 'run-1', 'request': {'request_key': 'req', 'preparation_id': 'prep'}, 'result': None})
+    assert status == 'failed' and result['http_status'] == 429 and 'spending cap' in result['provider_message']
+    assert 'refused the call (HTTP 429)' in error and 'Nothing was made or charged' in error and cost is None and wait is None

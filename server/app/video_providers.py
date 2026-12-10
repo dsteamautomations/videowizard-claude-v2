@@ -106,7 +106,7 @@ class Provider:
                     except Exception:said=''
                     if self.key_index is not None and response.status_code in (429,401,403):   # design/114: the key cools; the next attempt takes another
                         from . import keys as _keys;_keys.cool('gemini',self.key_index,_keys.reason_of(response.status_code))
-                    code='VIDEO_REJECTED' if paid and 400<=response.status_code<500 and response.status_code not in (408,429) else 'VIDEO_UNKNOWN' if paid else 'VIDEO_PROVIDER'
+                    code='VIDEO_REJECTED' if paid and 400<=response.status_code<500 and response.status_code!=408 else 'VIDEO_UNKNOWN' if paid else 'VIDEO_PROVIDER'   # SK, 9 Dec 2026 (design/35 row 577, live with 0.145.0): a 429 is the provider's refusal (older way: filed as unknown, the take stood open for good)
                     raise Problem(502,code,'Provider request was not accepted or could not be confirmed. Review this saved attempt; no automatic resubmission.',http_status=response.status_code,provider_message=said)
                 raw=bytearray()
                 for chunk in response.iter_bytes():
