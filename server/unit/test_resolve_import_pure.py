@@ -32,6 +32,20 @@ def test_one_voice_piece_is_declared_as_before():
     assert assets[0].get('duration') == TL._t(Fraction(578, 25)) and len(clips) == 1
 
 
+def test_a_pause_at_the_very_end_writes_no_empty_piece_and_none_can_stand_at_the_very_start():
+    """The approved edge case, pinned in the last review (10 Dec 2026). A pause goes only after a word, so none stands before the first word; a pause
+    after the last word makes the film longer and adds no piece."""
+    from app.stage2 import narration as N
+    words = [{'id': 'w1', 'text': 'One.', 'start_s': 0.4, 'end_s': 1.0}, {'id': 'w2', 'text': 'Two.', 'start_s': 1.2, 'end_s': 2.0}]
+    plan, _ = N.plan(words, 2.5, 25, [{'after_word_id': 'w1', 'seconds': 2, 'reason': 'a breath'}, {'after_word_id': 'w2', 'seconds': 1, 'reason': 'the close'}])
+    assert [(q['source_start_frame'], q['source_end_frame']) for q in plan['pieces']] == [(0, 28), (28, 62)] and plan['total_frames'] > plan['pieces'][-1]['timeline_start_frame'] + 34
+    pieces = [{'file': 'Media/Voiceover/narration.mp3', 'record_in_frame': q['timeline_start_frame'], 'source_in_frame': q['source_start_frame'], 'source_out_frame': q['source_end_frame']} for q in plan['pieces']]
+    root = ET.fromstring(TL.fcpxml('VW-X', TLINE, [], pieces, [], [], plan['total_frames'], reference=False))
+    clips = [c for c in root.iter('asset-clip') if c.get('name') == 'Voiceover']
+    assert len(clips) == 2 and all(Fraction(c.get('duration').rstrip('s')) > 0 for c in clips)   # two pieces, none empty; the silence after the last word is the film's own tail
+    assert next(x for x in root.iter('asset') if x.get('name') == 'narration.mp3').get('duration') == TL._t(Fraction(62, 25))
+
+
 def timed(text, start, end):
     """A sentence and its words, the time shared evenly by word."""
     ws = text.split()
