@@ -137,3 +137,19 @@ Older way: the final package's file has one cue for a whole sentence; the earlie
 - The new check is tested on the stand-in for Resolve only. The editor's two test imports do not run it; its first real run is the first `vw delivery open` after release.
 - Whether the word times match the sound of the voice. Not checked.
 - The look of a title (card, icon, motion): stays in the clip only.
+
+## As built so far (10 Dec, branch `day-10-dec`, local)
+
+| Part | State | Commit |
+|---|---|---|
+| The voice file declared at its full length (every file is declared at its longest use) | Built, tested | `8a37c7b`, `685ca20` |
+| A cue is one line of at most 42 characters, lines of about equal length; time shared by characters without word times | Built, tested | `8a37c7b`, `685ca20` |
+| One `Subtitles.srt` by that rule in both packages and for language films; both `OPEN-EDIT.md` texts name it and, for a film with a pause, the voice pieces | Built, tested | `0386796` |
+| The check after the import finds the voice by its file and says a whole clip in plain words | Built, tested on a stand-in for Resolve | `b0fc35d` |
+| The text timeline, one title for each overlay | **Not built**: waits for the editor's answer on the form of the place. A test file shows the shape | |
+
+Two differences from the approved text, for SK:
+- **The final timeline file does not name the cues (no subtitle track in it).** The approved text asked for it. I held it back: nobody has seen what Resolve does with that track, and an editor who also imports `Subtitles.srt` could get the subtitles twice. It is one line to add once the editor has tried a file with the track.
+- **`OPEN-EDIT.md` no longer says "the voiceover on A1".** Resolve puts the clips' own sound on the first track when clips have sound; the text now names no track number.
+
+Test files for the editor (made on this PC, sent to SK): `vw2-archive/2026-12-10/vw31-test-files/`.
