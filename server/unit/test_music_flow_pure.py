@@ -239,3 +239,35 @@ def test_the_written_procedure_offers_music_before_the_render_and_never_as_a_gat
     from pathlib import Path
     text = json.dumps(next(s for s in json.loads((Path(M.__file__).resolve().parents[1] / 'procedures' / 'v3.json').read_text(encoding='utf-8'))['stages'] if s['name'] == 'assembly')['steps'])
     assert '`vw music status`' in text and "operator's choice" in text and ', no music)' not in text
+
+
+# ---------- found in the self-review ----------
+
+def test_a_reply_that_is_no_mp3_is_kept_for_the_builder_and_the_job_is_left_unknown(spool):
+    class Odd(Provider):
+        def music(self, snapshot):
+            return types.SimpleNamespace(content=b'RIFF-not-an-mp3', headers={})
+    status, _, error, _, retry = M.process(job(), Odd(), Store())
+    assert status == 'submission_unknown' and retry is None and 'kept' in error and (spool / 'job-7.music.reply').read_bytes() == b'RIFF-not-an-mp3'   # paid bytes are never thrown away
+
+
+def test_a_reply_saved_without_its_headers_is_still_stored(spool):
+    (spool / 'job-7.music.mp3').write_bytes(MP3)   # the worker stopped between the two writes
+    status, result, error, cost, _ = M.process({**job(), 'status': 'storage_pending'}, Provider(fail=AssertionError('asked twice')), Store())
+    assert status == 'ready' and result['song_id'] is None and cost['seconds'] == 230.0
+
+
+def test_another_piece_asked_twice_while_one_is_being_made_is_one_call():
+    store, conn = approved(), Conn()
+    M.make(conn, store, RUN, FILM_S)
+    conn.rows[0].update(status='ready', result={'key': 'k', 'sha256': 'a' * 64, 'bytes': 9, 'duration_s': 230.0})
+    M.make(conn, store, RUN, FILM_S, again=True)
+    M.make(conn, store, RUN, FILM_S, again=True)   # the second click, while the new piece is still queued
+    assert len(conn.rows) == 2 and M.load(store, RUN)['take'] == 2
+
+
+def test_a_refused_make_says_to_tell_sk_when_the_plan_has_no_music():
+    store, conn = approved(), Conn()
+    M.make(conn, store, RUN, FILM_S)
+    conn.rows[0].update(status='failed', error='ElevenLabs did not complete the request (HTTP 403).')
+    assert 'tell SK' in M.view(conn, store, RUN, FILM_S)['next']

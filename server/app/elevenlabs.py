@@ -93,7 +93,7 @@ class ElevenLabs:
 
     def music(self, snapshot):
         """One piece of music from a description (music.request_of). The field names are read from ElevenLabs' documents (10 Dec 2026), not yet proven by a call."""
-        return self.request('POST', '/v1/music', json={'prompt': snapshot['prompt'], 'music_length_ms': snapshot['length_ms'], 'model_id': snapshot['model_id'], 'force_instrumental': True})
+        return self.request('POST', '/v1/music', params={'output_format': 'mp3_44100_128'}, json={'prompt': snapshot['prompt'], 'music_length_ms': snapshot['length_ms'], 'model_id': snapshot['model_id'], 'force_instrumental': True})
 
     def synthesize(self, snapshot):
         suffix = '/with-timestamps' if snapshot.get('timing_mode') == 'generation' else ''

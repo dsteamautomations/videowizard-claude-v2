@@ -141,6 +141,8 @@ def make(conn, store, run, film_s, again=False):
     if not fits(film_s):
         raise Problem(409, 'NOT_ALLOWED', f'This film is {film_s:.0f} seconds: too long for one piece of music ({LONGEST_S} seconds at most). The film goes on without music; tell the builder.')
     m.pop('off', None)
+    now = _job(conn, m)
+    again = again and not (now and now['status'] in ('queued', 'running', 'storage_pending'))   # a second click while a piece is being made is not a second paid call
     m['take'] = (m.get('take') or 0) + 1 if again or not m.get('take') else m['take']
     request = request_of(m['words'], film_s, m['take'])
     d = hashlib.sha256(json.dumps(request, sort_keys=True, ensure_ascii=False).encode('utf-8')).hexdigest()
@@ -194,7 +196,8 @@ def view(conn, store, run, film_s):
                 'Tell the builder; or, if the operator accepts paying again, ask for another piece: `vw music make --again`.')
     elif job['status'] != 'ready':
         said = (f'ElevenLabs did not make the music, and nothing was paid: {job.get("error") or "no reason given"} '
-                'Change the description with the operator (`vw music words --text "..." --quote "<their words>"`), approve it and make it again.')
+                'If the reason is the account (no access to music, or out of credit), tell SK: the description is not at fault. Otherwise: '
+                'change the description with the operator (`vw music words --text "..." --quote "<their words>"`), approve it and make it again.')
     elif float(job['result']['duration_s']) + 0.05 < film_s:
         said = (f'The music that was made is {float(job["result"]["duration_s"]):.0f} seconds, shorter than the film ({film_s:.0f} seconds), so the film is made without it. '
                 'The file is kept. For a piece that covers the film, ask for another: `vw music make --again` (a paid call).')
@@ -259,11 +262,13 @@ def process(job, provider, store):
             raise Problem(409, 'PROVIDER_UNKNOWN', 'The saved reply is missing. Do not make the music again; tell the builder.')
         if not audio.is_file():
             response = provider.music(snap)
-            if not W.is_mp3(response.content):
-                raise Problem(502, 'PROVIDER_UNKNOWN', 'The reply was not a usable MP3. The call may have been paid; tell the builder.')
+            if not W.is_mp3(response.content):   # paid bytes are never thrown away: the builder can read what came
+                W.durable(W.SPOOL / f'{jid}.music.reply', response.content)
+                raise Problem(502, 'PROVIDER_UNKNOWN', 'The reply was not a usable MP3. The call may have been paid; the reply is kept on the server. Tell the builder.')
             W.durable(audio, response.content)
             W.durable(W.SPOOL / f'{jid}.music.json', json.dumps({k: response.headers.get(k) for k in ('request-id', 'song-id')}).encode('utf-8'))
-        data, head = audio.read_bytes(), json.loads((W.SPOOL / f'{jid}.music.json').read_text(encoding='utf-8'))
+        head = W.SPOOL / f'{jid}.music.json'
+        data, head = audio.read_bytes(), json.loads(head.read_text(encoding='utf-8')) if head.is_file() else {}
         sha, seconds = hashlib.sha256(data).hexdigest(), W.inspect_audio(audio)['duration_s']
         store.put(key, data, 'audio/mpeg')
         if hashlib.sha256(store.get(key)).hexdigest() != sha:
