@@ -3535,6 +3535,9 @@ OWN_MOST = 'Three pictures at most. Remove one first.'
 OWN_ONE = 'One photo of a person at most. Remove one first.'
 OWN_WORDS_REFUSED = 'Your words with the picture cannot be kept: {why} Write them again without it.'
 OWN_WORDS_LONG = 'Your words with the picture are {n} characters long: {max} characters at most. Write them shorter.'
+OWN_GONE = ("Rejected. {eid} has no picture of its own now, so its reference set was not made. It is made on the operator's word (paid): "
+            '`vw visuals round --make {eid} --quote "<the operator\'s words>"`; or the operator adds another picture of their own, or goes on without a reference.')   # defect 101
+OWN_MADE_FROM = ' Made from the withdrawn picture and still standing: {what}. They are not changed: the operator judges them.'
 LIKENESS_REFUSED = 'Give another photo of this person, or make them a stand-in, made from the description.'   # design/207 (D1): when the picture service refuses the photo
 
 
@@ -6263,7 +6266,10 @@ def reject_reference(store, user, run, outputs, ref_id, notes, quote, conn=None,
     `wish` (test S29, 8 Dec 2026; SK, 9 Dec 2026): the words say what the operator wants in the new try, not a lasting fault of the thing:
     they are kept with the rejection and never join the thing's "Not this" list, which every later prompt of the thing carries. Every card of a
     made picture passes it, in the chat and on the page. Before: every word said with a rejection joined that list (design/111 F12); the words
-    of the direct command (`vw visuals reject --notes`) and of the older visuals page still do."""
+    of the direct command (`vw visuals reject --notes`) and of the older visuals page still do.
+    Defect 101 (VW-35, 10 Dec 2026; design/35 row 571): when the operator withdraws the last own picture of a thing whose own picture was its reference
+    ("no set is made"), and the thing has no starting picture left, the thing goes back to "its set was not made" and a complete round opens again for
+    that line; the answer says so and names what still stands that was made with the picture. Before: the mark stayed and no set could ever be made."""
     session = session_of(store, run, outputs)
     row = session['references'].get(ref_id)
     words = str(quote or '').strip()
@@ -6288,21 +6294,34 @@ def reject_reference(store, user, run, outputs, ref_id, notes, quote, conn=None,
                 r['answer']['golden'] = None
     row.update(status='rejected', rejection={'notes': reason, 'quote': quote, 'by': user['id'], 'at': datetime.now(timezone.utc).isoformat(), **({'wish': True} if wish and reason else {})})
     eid = row.get('element_id')
-    if eid and golden_of(session, eid) == ref_id:   # correction 2 B (VW-26, 1 Dec 2026): the operator replaces the starting picture; pictures already made from it are not touched
+    was_gold = bool(eid) and golden_of(session, eid) == ref_id
+    if was_gold:   # correction 2 B (VW-26, 1 Dec 2026): the operator replaces the starting picture; pictures already made from it are not touched
         session['golden'].pop(eid, None)
         ((session.get('round') or {}).get('elements') or {}).get(eid, {}).pop('own_look_due', None)
-        if conn is not None:
-            from . import runlog
-            runlog.write(conn, {'run_id': run['id'], 'stage': 'visuals', 'kind': 'decision', 'about': f'thing {eid}', 'rule': 'correction 2 (a starting picture can be replaced)',
-                                'entry': f'the starting picture of {eid} rejected: "{quote}"; the next approved start picture of {eid} becomes its starting picture',
-                                'by_kind': 'operator', 'by_name': user.get('name') or '', 'quote': quote})
+    slot = ((session.get('round') or {}).get('elements') or {}).get(eid) or {}
+    gone = row.get('kind') == 'supplied' and bool(slot.get('from_footage') and slot.get('own')) and not golden_of(session, eid) and not _own_pictures(session, eid)
+    if gone:   # defect 101: the last own picture of a thing whose own picture was its reference: its set was not made; the operator makes it, adds a picture, or leaves it
+        slot.pop('from_footage')
+        slot.pop('own')
+        if session['round'].get('pass') == 'complete':   # with the operator again for this one line (as `likeness` does for a person)
+            session['round']['pass'] = 2
+    if (was_gold or gone) and conn is not None:
+        from . import runlog
+        runlog.write(conn, {'run_id': run['id'], 'stage': 'visuals', 'kind': 'decision', 'about': f'thing {eid}',
+                            'rule': 'defect 101 (the last own picture withdrawn)' if gone else 'correction 2 (a starting picture can be replaced)',
+                            'entry': f"the last own picture of {eid} withdrawn: \"{quote}\"; {eid} has no picture of its own now: its set is made on the operator's word" if gone else
+                                     f'the starting picture of {eid} rejected: "{quote}"; the next approved start picture of {eid} becomes its starting picture',
+                            'by_kind': 'operator', 'by_name': user.get('name') or '', 'quote': quote})
     _feedback_image(session, run, user, row, 'reject', quote, row['rejection']['notes'])
     try:   # design/111 F12: the rejection's words join the element's not-this list at once (a wish never does)
         _not_this_add(store, session, current_plan(store, session) if session.get('current') else None, row.get('element_id'), '' if wish else reason)
     except (ValueError, Problem):
         pass
     save_session(store, run, session)
-    return {**row, 'next': _rejected_next(store, session, row)}   # design/97 A4
+    kids = [x for x in session['references'].values() if row.get('kind') == 'supplied' and x.get('status') not in ('rejected', 'failed')
+            and any(p.get('id') == ref_id for p in (x.get('generation') or {}).get('parents') or [])]   # defect 101: what still stands that was made with the withdrawn picture
+    made = list(dict.fromkeys(f"the set of {x.get('element_id')}" for x in kids if x.get('kind') == 'sheet')) + [f"picture {x['id']}" for x in kids if x.get('kind') != 'sheet']
+    return {**row, 'next': (OWN_GONE.format(eid=eid) if gone else _rejected_next(store, session, row)) + (OWN_MADE_FROM.format(what='; '.join(made)) if made else '')}   # design/97 A4
 
 
 def _slot(session, row):
@@ -6321,7 +6340,9 @@ def verdict_lock(session, row):
     Returns why it can no longer be changed, in the operator's words, or None. Used: a footage picture answered at step 1 of a kept round, once that step is done; an approved
     picture placed in a shot, or one a sheet was made from (the operator's own picture recorded as a starting picture is no longer locked: correction 2, VW-26); a rejected picture of a set
     (a set is judged as a whole), a rejected source once the element has a sheet, a rejected made picture while another one stands in its place.
-    Not locked, as before: a start image an end image or a take was made from."""
+    Not locked, as before: a start image an end image or a take was made from.
+    Defect 101 (VW-35, 10 Dec 2026): the operator's own picture is not locked by a set of another thing made with it (a place's set takes the pictures of
+    the things shown in it); that set is not touched. Before: any live sheet that named the picture as a parent locked it."""
     rid, eid, kind, status, refs = row['id'], row.get('element_id'), row.get('kind'), row.get('status'), session['references']
     if status not in ('approved', 'rejected'):
         return None
@@ -6334,7 +6355,8 @@ def verdict_lock(session, row):
         shot = next((sid for sid, a in (session.get('assets') or {}).items() if a.get('reference_id') == rid or any(st.get('reference_id') == rid for st in a.get('states') or [])), None)
         if shot:
             return f'This picture is placed in shot {shot}; take it out of the shot first.'
-        if any(x.get('kind') == 'sheet' and live(x) and any(p.get('id') == rid for p in (x.get('generation') or {}).get('parents') or []) for x in refs.values()):
+        if any(x.get('kind') == 'sheet' and live(x) and not (kind == 'supplied' and x.get('element_id') != eid)   # defect 101: not the operator's own picture for a set of another thing
+               and any(p.get('id') == rid for p in (x.get('generation') or {}).get('parents') or []) for x in refs.values()):
             return f'A sheet was made from this picture; {here}.'
         return None
     if kind == 'sheet' and row.get('set') and kept(session):

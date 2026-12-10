@@ -690,3 +690,157 @@ def test_removing_an_own_picture_clears_a_stored_answer_that_chose_it():
     assert view(store, conn)['round']['elements']['E2']['answer'] == {'verdict': 'yes', 'golden': None, 'words': ''}
     assert [i['kind'] for i in view(store, conn)['waiting'] if i['group'] == 'E2'] == ['set to judge']   # it asks for its starting picture again
     assert g(lambda: VS.reapprove_reference(store, USER, NEW, [], mine['id'], mine['sha256'], '', conn))['status'] == 'approved'
+
+
+# ---------- defect 101 (VW-35), 10 Dec 2026: the operator withdraws their own picture of a thing (design/_work/own-picture-withdrawn-requirement-10-dec.md) ----------
+
+def own_thing(n=1):
+    """A kept round at 'making': E1 (an object) has no footage picture and `n` own pictures, so the first is its reference and no set is made for it (F2);
+    E2's set is back. Returns (store, conn, the ids of the own pictures, the starting picture first)."""
+    store, conn = new_store(doc_with(KILN)), FakeConn([])
+    mine = [own(store, conn, 'E1', colour=(9, 9, k), name=f'mine{k}.png')['id'] for k in range(n)]
+    rows = [{'element_id': 'E1', 'prompt': 'the plinth top'}, {'element_id': 'E2', 'prompt': 'the kiln during firing'}]
+    VS.round_start(store, USER, NEW, [], rows, conn=conn)
+    VS.round_done(store, USER, NEW, [], {r['element_id']: {'verdict': 'approve'} for r in rows}, 'yes', conn=conn)
+    back(store)
+    row = saved(store)['round']['elements']['E1']
+    gold = saved(store)['golden']['E1']
+    assert row['from_footage'] and row['own'] and gold in mine and not row.get('set')
+    return store, conn, [gold] + [x for x in mine if x != gold]
+
+
+def withdraw(store, conn, rid, **more):
+    return g(lambda: VS.reject_reference(store, USER, NEW, [], rid, '', 'Not this one.', conn, **more))
+
+
+def test_an_own_picture_a_set_of_another_thing_was_made_from_is_withdrawn_and_that_set_stays():
+    store, conn, (m,) = own_thing()
+    s = saved(store)
+    kiln = sheets(s, 'E2')
+    for rid in kiln:   # a place's set is made with the pictures of the things shown in it
+        s['references'][rid]['generation'] = {'op': 'generate', 'parents': [{'id': m}]}
+    VS.save_session(store, NEW, s)
+    assert pic(store, conn, m)['locked'] is None   # the page shows no lock on it
+    out = withdraw(store, conn, m)
+    s = saved(store)
+    assert out['status'] == 'rejected' and sheets(s, 'E2') == kiln   # the set made from it is not touched: the operator judges it
+    assert 'Made from the withdrawn picture and still standing: the set of E2' in out['next']
+
+
+def test_an_own_picture_its_own_things_sheet_was_made_from_stays_locked():
+    refs = {'M1': {**ref('M1', 'approved'), 'kind': 'supplied', 'element_id': 'E2'},
+            'S1': {**ref('S1'), 'kind': 'sheet', 'element_id': 'E2', 'generation': {'op': 'generate', 'parents': [{'id': 'M1'}]}}}
+    store = new_store(doc_with(KILN), refs)
+    with pytest.raises(Problem, match='A sheet was made from this picture; it can no longer be changed here'):
+        g(lambda: VS.reject_reference(store, USER, OLD, [], 'M1', '', ''))
+
+
+def test_a_footage_picture_a_set_of_another_thing_was_made_from_stays_locked():
+    refs = {'F9': {**ref('F9', 'approved'), 'kind': 'frame', 'element_id': 'E1'},
+            'S1': {**ref('S1'), 'kind': 'sheet', 'element_id': 'E2', 'generation': {'op': 'generate', 'parents': [{'id': 'F9'}]}}}
+    store = new_store(doc_with(KILN), refs)
+    with pytest.raises(Problem, match='A sheet was made from this picture; it can no longer be changed here'):
+        g(lambda: VS.reject_reference(store, USER, OLD, [], 'F9', '', ''))
+
+
+@pytest.mark.parametrize('wish', [False, True])   # the direct command, and a card of the chat or the page
+def test_the_last_own_picture_withdrawn_puts_the_thing_back_to_set_not_made(wish):
+    store, conn, (m,) = own_thing()
+    with pytest.raises(Problem, match='E1 is referenced by its footage picture: it has no set'):   # before: no set can be made for it
+        g(lambda: VS.set_make(conn, store, USER, NEW, [], 'E1'))
+    out = withdraw(store, conn, m, wish=wish)
+    s = saved(store)
+    row = s['round']['elements']['E1']
+    assert s['references'][m]['status'] == 'rejected' and 'E1' not in s['golden'] and not row.get('from_footage') and not row.get('own')
+    assert 'has no picture of its own now' in out['next'] and '`vw visuals round --make E1 --quote' in out['next'] and 'still standing' not in out['next']
+    assert [p[5] for sql, p in conn.sql if 'insert into vw2_log' in sql and p[3] == 'thing E1'][-1].endswith("its set is made on the operator's word")
+    assert VS._round_row(s, 'E1', (2, 'making', 'complete'))['prompt'] == 'the plinth top'   # the Make path takes it now
+
+
+def test_one_of_two_own_pictures_withdrawn_leaves_the_thing_on_its_own_picture_until_the_last_goes():
+    store, conn, (a, b) = own_thing(2)
+    out = withdraw(store, conn, a)
+    s = saved(store)
+    row = s['round']['elements']['E1']
+    assert 'E1' not in s['golden'] and row['from_footage'] and row['own'] and s['references'][b]['status'] == 'approved'   # as before (decision 2)
+    assert 'has no picture of its own now' not in out['next']
+    withdraw(store, conn, b)
+    row = saved(store)['round']['elements']['E1']
+    assert not row.get('from_footage') and not row.get('own')
+
+
+def test_the_last_own_picture_withdrawn_after_the_round_is_complete_opens_it_again():
+    store, conn, (m,) = own_thing()
+    s = saved(store)
+    s['round']['pass'] = 'complete'
+    VS.save_session(store, NEW, s)
+    withdraw(store, conn, m)
+    assert saved(store)['round']['pass'] == 2   # with the operator again, for this one line
+
+
+def test_a_thing_with_a_made_starting_picture_stays_as_it_is_when_its_last_own_picture_goes():
+    store, conn, (a, b) = own_thing(2)
+    withdraw(store, conn, a)
+    s = saved(store)
+    s['references']['K1'] = {**ref('K1', 'approved'), 'element_id': 'E1'}   # correction 2 B (1 Dec 2026): the next approved start picture became the starting picture
+    s['golden']['E1'] = 'K1'
+    VS.save_session(store, NEW, s)
+    out = withdraw(store, conn, b)
+    s = saved(store)
+    row = s['round']['elements']['E1']
+    assert row['from_footage'] and row['own'] and s['golden']['E1'] == 'K1' and s['round']['pass'] == 'making' and 'has no picture of its own now' not in out['next']
+
+
+def test_a_withdrawal_sent_again_changes_nothing_more():
+    store, conn, (m,) = own_thing()
+    withdraw(store, conn, m)
+    before = saved(store)
+    with pytest.raises(Problem, match='only those can be rejected'):
+        g(lambda: VS.reject_reference(store, USER, NEW, [], m, '', '', conn))
+    after = saved(store)
+    assert after['round'] == before['round'] and after.get('golden') == before.get('golden') and after['references'][m] == before['references'][m]
+    g(lambda: VS.reject_reference(store, USER, NEW, [], m, 'the wrong tank', '', conn))   # with words: they join the same rejection, as before; nothing else changes
+    again = saved(store)
+    assert again['references'][m]['rejection']['notes'] == 'the wrong tank' and again['round'] == before['round'] and again.get('golden') == before.get('golden')
+
+
+def test_an_own_picture_placed_in_a_shot_stays_locked():
+    store, conn, (m,) = own_thing()
+    s = saved(store)
+    s['assets'] = {'IM1': {'reference_id': m}}
+    VS.save_session(store, NEW, s)
+    with pytest.raises(Problem, match='This picture is placed in shot IM1; take it out of the shot first'):
+        withdraw(store, conn, m)
+    row = saved(store)['round']['elements']['E1']
+    assert row['from_footage'] and row['own'] and saved(store)['golden']['E1'] == m
+
+
+def test_the_same_file_given_again_after_the_withdrawal_is_the_reference_again():
+    store, conn, (m,) = own_thing()
+    withdraw(store, conn, m)
+    again = own(store, conn, 'E1', colour=(9, 9, 0), name='mine0.png')
+    s = saved(store)
+    row = s['round']['elements']['E1']
+    assert again['id'] != m and row['from_footage'] and row['own'] and s['golden']['E1'] == again['id']
+
+
+def test_nothing_is_cleared_while_step_1_is_open_on_a_thing_left_out_or_for_a_person():
+    store, conn = new_store(doc_with(KILN)), FakeConn([])
+    m = own(store, conn, 'E1')['id']
+    VS.round_start(store, USER, NEW, [], [{'element_id': 'E1', 'prompt': 'the plinth top'}, {'element_id': 'E2', 'prompt': 'the kiln during firing'}], conn=conn)
+    before = saved(store)['round']
+    withdraw(store, conn, m)   # step 1 is open: the thing carries no mark yet
+    assert saved(store)['round'] == before and before['pass'] == 1
+    store, conn, (m,) = own_thing()
+    s = saved(store)
+    s['round']['elements']['E1'] = {k: v for k, v in s['round']['elements']['E1'].items() if k not in ('from_footage', 'own')} | {'ignored': True}
+    VS.save_session(store, NEW, s)
+    before = saved(store)['round']
+    withdraw(store, conn, m)   # a thing the operator left out
+    assert saved(store)['round'] == before
+    store, conn, s = with_sets(doc_with(KILN, MASON))
+    VS.likeness(store, USER, NEW, [], 'P1', 'Yes, I have his permission.', conn=conn)
+    photo = own(store, conn, 'P1')['id']
+    before = saved(store)['round']
+    withdraw(store, conn, photo)   # a person never carries the mark
+    assert saved(store)['round'] == before
