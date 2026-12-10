@@ -1,0 +1,192 @@
+"""Background music under the voice (SK, 10 Dec 2026): the description the operator approves, the one paid call that is never paid twice, the
+worker that keeps the reply before anything else, and the piece the film may use. No call to ElevenLabs is made here."""
+import types
+
+import pytest
+
+from app import elevenlabs as EL
+from app import music as M
+from app import worker as W
+from app.errors import Problem
+from test_language_part1_pure import Conn as Jobs
+from test_no_footage_1c_pure import Store
+
+RUN, USER, FILM_S = {'id': 'run-1', 'code': 'VW-9'}, {'id': 'u1', 'name': 'Asha'}, 200.0
+WORDS = 'Calm, warm sitar and soft strings, unhurried, for a film on old Indian houses.'
+MP3 = b'ID3' + b'\x00' * 64
+
+
+class Conn(Jobs):
+    def __init__(self):
+        super().__init__()
+        self.sql = []
+
+    def execute(self, sql, params=()):
+        self.sql.append(' '.join(sql.split()))
+        return super().execute(sql, params)
+
+
+def approved(store=None, words=WORDS):
+    store = store or Store()
+    M.put_words(store, RUN, words, USER)
+    M.approve(store, RUN, 'yes, that music', USER)
+    return store
+
+
+def test_the_assistants_description_needs_the_operators_own_words_before_anything_is_paid():
+    store, conn = Store(), Conn()
+    M.put_words(store, RUN, WORDS, USER)
+    with pytest.raises(Problem) as e:
+        M.make(conn, store, RUN, FILM_S)
+    assert 'approve' in e.value.message and conn.rows == []
+    with pytest.raises(Problem):
+        M.approve(store, RUN, '  ', USER)
+    M.approve(store, RUN, 'yes, that music', USER)
+    M.put_words(store, RUN, WORDS + ' A little slower.', USER, quote='make it slower')   # the operator's change, in their words
+    with pytest.raises(Problem) as e:   # the approval was of the earlier words
+        M.make(conn, store, RUN, FILM_S)
+    assert 'changed' in e.value.message and conn.rows == []
+    with pytest.raises(Problem):
+        M.put_words(store, RUN, '   ', USER)
+
+
+def test_one_approved_description_is_one_paid_call_and_another_piece_is_a_deliberate_new_one():
+    store, conn = approved(), Conn()
+    M.make(conn, store, RUN, FILM_S)
+    M.make(conn, store, RUN, FILM_S)   # a double click, a retry after a network fault
+    assert len(conn.rows) == 1
+    req = conn.rows[0]['request']
+    assert req['prompt'] == WORDS and req['length_ms'] == 230000 and req['model_id'] == M.MODEL and req['take'] == 1 and req['kind'] == 'music'
+    assert "'elevenlabs-music'" in next(s for s in conn.sql if s.startswith('insert'))   # its own provider name: a plain elevenlabs job is read as text to speak
+    M.make(conn, store, RUN, FILM_S, again=True)
+    assert len(conn.rows) == 2 and conn.rows[1]['request']['take'] == 2
+
+
+def test_a_call_whose_outcome_is_unknown_is_never_sent_again_by_itself():
+    store, conn = approved(), Conn()
+    M.make(conn, store, RUN, FILM_S)
+    conn.rows[0]['status'] = 'submission_unknown'
+    M.make(conn, store, RUN, FILM_S)
+    assert len(conn.rows) == 1
+    said = M.view(conn, store, RUN, FILM_S)['next']
+    assert 'may have been paid' in said and 'tell the builder' in said.lower()
+    conn.rows[0]['status'] = 'failed'   # refused by ElevenLabs: nothing was paid, the same words may be asked again
+    conn.rows[0]['error'] = 'ElevenLabs did not complete the request (HTTP 400). Suggested description: calm strings'
+    assert 'calm strings' in M.view(conn, store, RUN, FILM_S)['next']
+    M.make(conn, store, RUN, FILM_S)
+    assert len(conn.rows) == 2
+
+
+def test_a_film_longer_than_the_longest_piece_is_told_plainly_and_nothing_is_paid():
+    store, conn = approved(), Conn()
+    with pytest.raises(Problem) as e:
+        M.make(conn, store, RUN, 301.0)
+    assert 'too long for one piece' in e.value.message and conn.rows == []
+
+
+def job(status='queued'):
+    return {'id': 'job-7', 'run_id': 'run-1', 'status': status, 'request': M.request_of(WORDS, FILM_S, 1)}
+
+
+class Provider:
+    def __init__(self, fail=None):
+        self.calls, self.fail = [], fail
+
+    def music(self, snapshot):
+        self.calls.append(snapshot)
+        if self.fail:
+            raise self.fail
+        return types.SimpleNamespace(content=MP3, headers={'request-id': 'req-1', 'song-id': 'song-1'})
+
+
+@pytest.fixture
+def spool(tmp_path, monkeypatch):
+    monkeypatch.setattr(W, 'SPOOL', tmp_path)
+    monkeypatch.setattr(W, 'is_mp3', lambda data: data.startswith(b'ID3'))
+    monkeypatch.setattr(W, 'inspect_audio', lambda path: {'duration_s': 230.0})
+    return tmp_path
+
+
+def test_the_worker_keeps_the_paid_reply_before_anything_else_and_never_asks_twice(spool):
+    store, provider = Store(), Provider()
+    status, result, error, cost, retry = M.process(job(), provider, store)
+    assert status == 'ready' and error is None and (spool / 'job-7.music.mp3').read_bytes() == MP3
+    assert result['key'] == 'run-1/music/job-7.mp3' and store.get(result['key']) == MP3 and result['duration_s'] == 230.0 and result['bytes'] == len(MP3)
+    assert cost == {'seconds': 230.0, 'usd': round(230.0 / 60 * M.USD_PER_MINUTE, 3), 'model': M.MODEL}
+    assert provider.calls[0]['prompt'] == WORDS
+
+    class Down(Store):
+        def put(self, k, data, mime=None):
+            raise OSError('storage is down')
+    status, result, error, cost, retry = M.process(job(), Provider(fail=AssertionError('asked twice')), Down())   # the reply is on the disk: it is stored again, not bought again
+    assert status == 'storage_pending' and retry
+
+
+def test_a_refusal_fails_the_job_and_a_lost_connection_is_left_unknown(spool):
+    status, _, error, _, retry = M.process(job(), Provider(fail=Problem(502, 'PROVIDER_REJECTED', 'ElevenLabs did not complete the request (HTTP 400). Suggested description: calm strings')), Store())
+    assert status == 'failed' and 'calm strings' in error and retry is None
+    status, _, error, _, retry = M.process(job(), Provider(fail=Problem(502, 'PROVIDER_UNKNOWN', 'Provider connection interrupted')), Store())
+    assert status == 'submission_unknown' and retry is None   # it may have been paid: never retried by itself
+
+
+def test_the_piece_the_film_may_use_is_ready_long_enough_and_wanted():
+    store, conn = approved(), Conn()
+    assert M.piece(conn, store, RUN, FILM_S) is None
+    M.make(conn, store, RUN, FILM_S)
+    assert M.piece(conn, store, RUN, FILM_S) is None   # still being made
+    conn.rows[0].update(status='ready', result={'key': 'run-1/music/job-1.mp3', 'sha256': 'a' * 64, 'bytes': 9, 'duration_s': 230.0})
+    assert M.piece(conn, store, RUN, FILM_S) == {'key': 'run-1/music/job-1.mp3', 'sha256': 'a' * 64, 'bytes': 9, 'duration_s': 230.0}
+    assert M.piece(conn, store, RUN, 240.0) is None and 'shorter than the film' in M.view(conn, store, RUN, 240.0)['next']   # the reply is checked against the film, and the paid file is kept
+    assert M.piece(conn, store, RUN, 229.0) is not None   # the film grew a little: the same piece still covers it, no new call
+    M.none(store, RUN, 'no music on this one', USER)
+    assert M.piece(conn, store, RUN, FILM_S) is None and 'no music' in M.view(conn, store, RUN, FILM_S)['next'].lower()
+    with pytest.raises(Problem):
+        M.none(Store(), RUN, '', USER)
+
+
+def test_the_call_names_the_model_asks_for_no_singing_and_waits_long_enough(monkeypatch):
+    seen = {}
+
+    class Reply:
+        headers, is_success, status_code = {'request-id': 'r'}, True, 200
+
+        def read(self):
+            return b''
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def stream(method, url, **kw):
+        seen.update(method=method, url=url, **kw)
+        return Reply()
+    monkeypatch.setattr(EL.httpx, 'stream', stream)
+    monkeypatch.setattr(EL, 'settings', lambda: types.SimpleNamespace(ELEVENLABS_API_KEY=types.SimpleNamespace(get_secret_value=lambda: 'k')))
+    EL.ElevenLabs().music(M.request_of(WORDS, FILM_S, 1))
+    assert seen['method'] == 'POST' and seen['url'].endswith('/v1/music')
+    assert seen['json'] == {'prompt': WORDS, 'music_length_ms': 230000, 'model_id': M.MODEL, 'force_instrumental': True}
+    assert seen['timeout'].read >= 480   # a piece of five minutes takes longer than a list of voices
+
+
+def test_a_refused_description_carries_elevenlabs_suggestion_to_the_operator(monkeypatch):
+    class Reply:
+        headers, is_success, status_code = {'request-id': 'r'}, False, 400
+
+        def read(self):
+            return b''
+
+        def json(self):
+            return {'detail': {'status': 'bad_prompt', 'message': 'The prompt names an artist.', 'data': {'prompt_suggestion': 'calm strings in an old Indian style'}}}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+    monkeypatch.setattr(EL.httpx, 'stream', lambda *a, **kw: Reply())
+    monkeypatch.setattr(EL, 'settings', lambda: types.SimpleNamespace(ELEVENLABS_API_KEY=types.SimpleNamespace(get_secret_value=lambda: 'k')))
+    with pytest.raises(Problem) as e:
+        EL.ElevenLabs().music(M.request_of(WORDS, FILM_S, 1))
+    assert e.value.code == 'PROVIDER_REJECTED' and 'bad_prompt' in e.value.message and 'calm strings in an old Indian style' in e.value.message

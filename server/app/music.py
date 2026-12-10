@@ -5,6 +5,12 @@ while words are spoken, up in a silence of the voice of at least PAUSE_S (the fi
 listening is needed: the film's word times say where the voice is. (Until 10 Dec 2026 a film had no music; the editor added it by hand, the music
 track at -28 under the whole film.)"""
 
+import hashlib
+import json
+from datetime import datetime, timezone
+
+from .errors import Problem
+
 # The values to tune by ear on the first film; all in this one place.
 LOW_DB = -28.0    # under the voice: the team's own setting in Resolve (VW-31)
 HIGH_DB = -18.0   # in a pause, and where the film has no voice
@@ -12,6 +18,11 @@ PAUSE_S = 1.5     # a silence shorter than this does not lift the music (no pump
 RAMP_S = 0.5      # every change of level takes this long
 SPARE_S = 30.0    # music past the film's end, for the editor's opening or closing
 LONGEST_S = 300   # one piece: ElevenLabs' documents say 5 minutes on two pages and 10 on a third; the lower one, until tried
+
+# What ElevenLabs' documents say (read 10 Dec 2026; not yet proven by a call), all in this one place.
+MODEL = 'music_v2_5'      # named in every call: the model used when none is named is retired on 31 January 2027
+USD_PER_MINUTE = 0.15     # their price page
+PROVIDER = 'elevenlabs-music'   # the job's own provider name: the worker reads a plain 'elevenlabs' job as text to speak
 
 
 def rises(words, fps, film_frames):
@@ -55,3 +66,182 @@ def fits(film_s):
 def length_ms(film_s):
     """The length asked for: the film plus the spare, never past the longest piece."""
     return round(min(film_s + SPARE_S, LONGEST_S) * 1000)
+
+
+# ---------- the description, the operator's yes, the one paid call ----------
+
+def _key(run):
+    return f"{run['id']}/music/music.json"
+
+
+def load(store, run):
+    """The film's music: {'words', 'by', 'approval', 'take', 'job_id', 'off'}; {} when nothing was said yet."""
+    try:
+        return json.loads(store.get(_key(run)).decode('utf-8'))
+    except Problem:
+        return {}
+
+
+def _save(store, run, m):
+    store.put(_key(run), json.dumps(m, ensure_ascii=False, sort_keys=True).encode('utf-8'), 'application/json')
+    return m
+
+
+def _said(quote, user, **more):
+    return {'quote': quote.strip(), 'by': user.get('name') or user.get('id'), 'at': datetime.now(timezone.utc).isoformat(), **more}
+
+
+def put_words(store, run, words, user, quote=None):
+    """The description of the music: the assistant's proposal (no quote), or the operator's change (their words in quote). Nothing is paid."""
+    words = ' '.join(str(words or '').split())
+    if not words:
+        raise Problem(422, 'INVALID', 'Say what the music should be like, in a line or two: the mood, the instruments, the pace.')
+    m = load(store, run)
+    m.update(words=words, by='operator' if (quote or '').strip() else 'assistant')
+    m.pop('off', None)
+    return _save(store, run, m)
+
+
+def approve(store, run, quote, user):
+    m = load(store, run)
+    if not m.get('words'):
+        raise Problem(409, 'NOT_ALLOWED', 'There is no description of the music yet. Propose one first.')
+    if not (quote or '').strip():
+        raise Problem(422, 'INVALID', "Ask the operator, then pass their own words: the music is a paid call.")
+    m['approval'] = _said(quote, user, words=m['words'])
+    return _save(store, run, m)
+
+
+def none(store, run, quote, user):
+    """The operator wants no music on this film: the film is made as before."""
+    if not (quote or '').strip():
+        raise Problem(422, 'INVALID', "Ask the operator, then pass their own words.")
+    m = load(store, run)
+    m['off'] = _said(quote, user)
+    return _save(store, run, m)
+
+
+def request_of(words, film_s, take):
+    """What one call asks for. The take number is part of it: another piece is a deliberate new call, never a silent one."""
+    return {'kind': 'music', 'prompt': words, 'length_ms': length_ms(film_s), 'model_id': MODEL, 'take': take}
+
+
+NOT_AGAIN = ('queued', 'running', 'storage_pending', 'ready', 'submission_unknown')   # only a refused call (nothing paid) may be sent again with the same words
+
+
+def make(conn, store, run, film_s, again=False):
+    """Queue the one paid call for the approved description. The same request is never sent twice: a double click, a retry, or a call whose
+    outcome is unknown (it may have been paid) all find the job that is there. again=True is the operator asking for another piece."""
+    from psycopg.types.json import Jsonb
+    m = load(store, run)
+    if not m.get('approval'):
+        raise Problem(409, 'NOT_ALLOWED', 'The operator has not said yes to the music yet. Show them the description and approve it with their words first.')
+    if m['approval'].get('words') != m.get('words'):
+        raise Problem(409, 'NOT_ALLOWED', 'The description changed after the operator said yes. Show them the new one and approve it again.')
+    if not fits(film_s):
+        raise Problem(409, 'NOT_ALLOWED', f'This film is {film_s:.0f} seconds: too long for one piece of music ({LONGEST_S} seconds at most). The film goes on without music; tell the builder.')
+    m.pop('off', None)
+    m['take'] = (m.get('take') or 0) + 1 if again or not m.get('take') else m['take']
+    request = request_of(m['words'], film_s, m['take'])
+    d = hashlib.sha256(json.dumps(request, sort_keys=True, ensure_ascii=False).encode('utf-8')).hexdigest()
+    row = conn.execute("select id, status from vw2_jobs where run_id=%s and stage='music' and request->>'digest'=%s and status = any(%s) order by created_at desc limit 1",
+                       (run['id'], d, list(NOT_AGAIN))).fetchone()
+    if not row:
+        row = conn.execute("insert into vw2_jobs(run_id, stage, unit, provider, request, request_id) values (%s,'music',%s,'elevenlabs-music',%s, gen_random_uuid()) returning id, status",
+                           (run['id'], 'music', Jsonb({**request, 'digest': d}))).fetchone()
+    m['job_id'] = str(row['id'])
+    return _save(store, run, m)
+
+
+def _job(conn, m):
+    return conn.execute('select id, status, result, error from vw2_jobs where id=%s', (m['job_id'],)).fetchone() if m.get('job_id') else None
+
+
+def piece(conn, store, run, film_s):
+    """The music file this film may use: made, at least as long as the film, and wanted. None otherwise (the film is then made without music)."""
+    m = load(store, run)
+    job = None if m.get('off') else _job(conn, m)
+    ok = job and job['status'] == 'ready' and float(job['result']['duration_s']) + 0.05 >= film_s
+    return {k: job['result'][k] for k in ('key', 'sha256', 'bytes', 'duration_s')} if ok else None
+
+
+def view(conn, store, run, film_s):
+    """Where the film's music stands and what to do next, in plain words for the assistant to pass on."""
+    m = load(store, run)
+    job = _job(conn, m)
+    cost = f"about {length_ms(film_s) / 60000 * USD_PER_MINUTE:.2f} US dollars" if fits(film_s) else ''
+    if m.get('off'):
+        said = 'No music on this film: the operator said so. To add music after all, propose a description: `vw music words --text "..."`.'
+    elif not fits(film_s):
+        said = f'This film is {film_s:.0f} seconds: too long for one piece of music ({LONGEST_S} seconds at most), so it goes on without music.'
+    elif not m.get('words'):
+        said = ('This film has no music yet. Music is the operator\'s choice. If they want it: propose one or two lines on the mood, the instruments and the pace '
+                '(never the name of an artist, a band or a song), with `vw music words --text "..."`. If they do not: `vw music none --quote "<their words>"`.')
+    elif not m.get('approval') or m['approval'].get('words') != m['words']:
+        said = (f'Show the operator this description of the music and ask for their yes or their change: "{m["words"]}". Making it is a paid call, {cost}. '
+                'Their yes: `vw music approve --quote "<their words>"`. Their change: `vw music words --text "..." --quote "<their words>"`.')
+    elif not job:
+        said = f'The operator approved the music. Make it: `vw music make` (a paid call, {cost}).'
+    elif job['status'] in ('queued', 'running', 'storage_pending'):
+        said = 'The music is being made. It takes a few minutes; ask again with `vw music status`.'
+    elif job['status'] == 'submission_unknown':
+        said = ('The connection to ElevenLabs was lost while the music was being made, so the call may have been paid and nothing came back. It is not sent again by itself. '
+                'Tell the builder; or, if the operator accepts paying again, ask for another piece: `vw music make --again`.')
+    elif job['status'] != 'ready':
+        said = (f'ElevenLabs did not make the music, and nothing was paid: {job.get("error") or "no reason given"} '
+                'Change the description with the operator (`vw music words --text "..." --quote "<their words>"`), approve it and make it again.')
+    elif float(job['result']['duration_s']) + 0.05 < film_s:
+        said = (f'The music that was made is {float(job["result"]["duration_s"]):.0f} seconds, shorter than the film ({film_s:.0f} seconds), so the film is made without it. '
+                'The file is kept. For a piece that covers the film, ask for another: `vw music make --again` (a paid call).')
+    else:
+        said = ('The music is made. The next proof film (`vw assembly render`) plays it under the voice: low while words are spoken, up in a silence of the voice of '
+                f'{PAUSE_S:g} seconds or more. For another piece: `vw music make --again` (a paid call, {cost}). For no music: `vw music none --quote "<their words>"`.')
+    return {'music': {k: m.get(k) for k in ('words', 'by', 'approval', 'take', 'off')}, 'job': job and {'id': str(job['id']), 'status': job['status'], 'error': job.get('error')},
+            'film_seconds': round(film_s, 2), 'next': said}
+
+
+# ---------- the worker ----------
+
+def process(job, provider, store):
+    """One music job: (status, result, error, cost, retry in seconds). The reply is written to the spool before anything else, so a fault after
+    the paid call never buys the piece twice. A lost connection leaves the job 'submission_unknown': it may have been paid, and is never retried."""
+    from . import worker as W
+    snap, jid = job['request'], str(job['id'])
+    audio = W.SPOOL / f'{jid}.music.mp3'
+    key = f"{job['run_id']}/music/{jid}.mp3"
+    try:
+        if job['status'] == 'storage_pending' and not audio.is_file():
+            raise Problem(409, 'PROVIDER_UNKNOWN', 'The saved reply is missing. Do not make the music again; tell the builder.')
+        if not audio.is_file():
+            response = provider.music(snap)
+            if not W.is_mp3(response.content):
+                raise Problem(502, 'PROVIDER_UNKNOWN', 'The reply was not a usable MP3. The call may have been paid; tell the builder.')
+            W.durable(audio, response.content)
+            W.durable(W.SPOOL / f'{jid}.music.json', json.dumps({k: response.headers.get(k) for k in ('request-id', 'song-id')}).encode('utf-8'))
+        data, head = audio.read_bytes(), json.loads((W.SPOOL / f'{jid}.music.json').read_text(encoding='utf-8'))
+        sha, seconds = hashlib.sha256(data).hexdigest(), W.inspect_audio(audio)['duration_s']
+        store.put(key, data, 'audio/mpeg')
+        if hashlib.sha256(store.get(key)).hexdigest() != sha:
+            raise Problem(502, 'STORAGE', 'The music file read back differently.')
+        return ('ready', {'key': key, 'sha256': sha, 'bytes': len(data), 'duration_s': seconds, 'provider_request_id': head.get('request-id'), 'song_id': head.get('song-id')}, None,
+                {'seconds': seconds, 'usd': round(seconds / 60 * USD_PER_MINUTE, 3), 'model': snap['model_id']}, None)
+    except (Problem, OSError, ValueError) as exc:
+        status = 'storage_pending' if audio.is_file() else 'failed' if isinstance(exc, Problem) and exc.code == 'PROVIDER_REJECTED' else 'submission_unknown'
+        return status, None, exc.message if isinstance(exc, Problem) else str(exc), None, 10 if status == 'storage_pending' else None
+
+
+def tick():
+    """One music job, when one waits. True when something was done."""
+    from . import elevenlabs, jobs
+    from .db import connect
+    from .storage import storage
+    with connect() as conn:
+        job = jobs.claim(conn, PROVIDER)
+    if not job:
+        return False
+    status, result, error, cost, retry_in = process(job, elevenlabs.ElevenLabs(), storage())
+    with connect() as conn:
+        if status == 'ready':
+            jobs.record_file(conn, job['run_id'], 'music', result['key'], result['key'].rsplit('/', 1)[-1], result['sha256'], result['bytes'], 'audio/mpeg')
+        jobs.finish(conn, job['id'], status, result=result, error=error, cost=cost, retry_in=retry_in)
+    return True

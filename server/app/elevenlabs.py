@@ -40,7 +40,7 @@ class ElevenLabs:
         key = settings().ELEVENLABS_API_KEY.get_secret_value()
         if not key:
             raise Problem(503, 'VOICE_CONFIGURATION', 'The administrator must configure the ElevenLabs key.')
-        synthesis = method == 'POST' and path.startswith('/v1/text-to-speech/')
+        synthesis = method == 'POST' and path.startswith(('/v1/text-to-speech/', '/v1/music'))   # music, 10 Dec 2026: a piece of minutes takes minutes
         timeout = httpx.Timeout(connect=15, read=480 if synthesis else 120, write=60, pool=15)
         started = time.monotonic()
         request_id = None
@@ -61,6 +61,8 @@ class ElevenLabs:
             try:   # ElevenLabs says why (e.g. quota_exceeded with the characters needed vs left); pass that on so the operator hears the real reason
                 d = response.json().get('detail')
                 detail = (f" ElevenLabs says: {d.get('status')}: {d.get('message')}" if isinstance(d, dict) else f' ElevenLabs says: {d}') if d else ''
+                hint = isinstance(d, dict) and ((d.get('data') or {}).get('prompt_suggestion') or d.get('prompt_suggestion'))   # music: a refused description comes with a suggested one (read from their documents, 10 Dec 2026)
+                detail += f' Suggested description: {hint}' if hint else ''
             except ValueError:
                 pass
             error = Problem(502, code, f'ElevenLabs did not complete the request (HTTP {response.status_code}).{detail[:400]} Check account access, quota and model/voice compatibility; no automatic retry.')
@@ -88,6 +90,10 @@ class ElevenLabs:
 
     def voice(self, voice_id):
         return self.public_voice(self.request('GET', '/v1/voices/' + identifier(voice_id)).json())
+
+    def music(self, snapshot):
+        """One piece of music from a description (music.request_of). The field names are read from ElevenLabs' documents (10 Dec 2026), not yet proven by a call."""
+        return self.request('POST', '/v1/music', json={'prompt': snapshot['prompt'], 'music_length_ms': snapshot['length_ms'], 'model_id': snapshot['model_id'], 'force_instrumental': True})
 
     def synthesize(self, snapshot):
         suffix = '/with-timestamps' if snapshot.get('timing_mode') == 'generation' else ''
