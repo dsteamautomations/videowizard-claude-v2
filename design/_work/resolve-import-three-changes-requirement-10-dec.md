@@ -1,6 +1,6 @@
 # Three changes from the editor's Resolve import (VW-31) — requirement, 10 Dec 2026
 
-Status: **waits for SK's approval. No code, no tests yet.** This note replaces the parked note `subtitles-in-resolve-requirement-10-dec.md` for these three points.
+Status: **approved by SK on 10 Dec 2026. All three changes are built and tested locally on branch `day-10-dec` (see "As built so far"); nothing is deployed, and nothing has been tried in Resolve.** This note replaces the parked note `subtitles-in-resolve-requirement-10-dec.md` for these three points.
 
 ## SK's words (10 Dec, after speaking with the editor, who has Resolve on his laptop)
 
@@ -146,10 +146,20 @@ Older way: the final package's file has one cue for a whole sentence; the earlie
 | A cue is one line of at most 42 characters, lines of about equal length; time shared by characters without word times | Built, tested | `8a37c7b`, `685ca20` |
 | One `Subtitles.srt` by that rule in both packages and for language films; both `OPEN-EDIT.md` texts name it and, for a film with a pause, the voice pieces | Built, tested | `0386796` |
 | The check after the import finds the voice by its file and says a whole clip in plain words | Built, tested on a stand-in for Resolve | `b0fc35d` |
-| The text timeline, one title for each overlay | **Not built**: waits for the editor's answer on the form of the place. A test file shows the shape | |
+| The text timeline, one title for each overlay, its lines inside it; overlays that do not show together share a track | Built, tested (10 Dec, on SK's "Yes, text timeline"). The place is a transform, form (a) of the test; **not proven in Resolve** | `e1115b3` |
 
-Two differences from the approved text, for SK:
+Three differences from the approved text, for SK:
 - **The final timeline file does not name the cues (no subtitle track in it).** The approved text asked for it. I held it back: nobody has seen what Resolve does with that track, and an editor who also imports `Subtitles.srt` could get the subtitles twice. It is one line to add once the editor has tried a file with the track.
 - **`OPEN-EDIT.md` no longer says "the voiceover on A1".** Resolve puts the clips' own sound on the first track when clips have sound; the text now names no track number.
+
+- **The text timeline is built before the editor's answer on the form of the place.** The approved text said the test import chooses the form. SK said "Yes, text timeline" on 10 Dec to building it now in the form of the test file `VW-31-text-test.fcpxml` and adjusting the place after the answer. If another form sits right, the change is in one function (`overlay_titles.fcpxml`). The fallback (the place in the title's name, when no form sits right) is not built.
+
+### The text timeline as built (10 Dec)
+
+- One overlay is one title, named by its overlay id (`O14`, as in `Overlays.csv`). Each line is a run of text inside it with its own font, size, weight and colour.
+- Tracks: an overlay takes the first track that is free at its start. VW-31: 41 titles on 2 tracks (before: 94 titles on up to 8).
+- Place: the middle of the overlay's lines, as a transform in per cent of the film's own height. The lines are centred on each other, so a clip that sets its lines against the left or right side does not look the same as its title; `OPEN-EDIT.md` says so, and says what to do when a title lands in the middle of the frame (move it to the place `Overlays.csv` gives).
+- Check on VW-31's real overlays (read-only on the server, Claude's script, the server's own font library): the built file is the same as the editor's test file `VW-31-text-test.fcpxml` in all 41 titles (name, track, time, lines, styles); the place differs by at most 0.05 pixel. So the editor's answer on the test file applies to the built file as it is. Evidence: `vw2-archive/2026-12-10/text-timeline/`.
+- Not covered: nothing tried in Resolve; the space between the lines of a title is the font's own, not the clip's; the titles stay in their own timeline file (decision 3).
 
 Test files for the editor (made on this PC, sent to SK): `vw2-archive/2026-12-10/vw31-test-files/`.
