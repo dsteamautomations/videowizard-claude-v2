@@ -108,7 +108,7 @@ About three to four days: the call and its paid-call guard, the level line and t
 
 ### What the first real film shows (VW-31's word times, read on this PC)
 
-With the approved 1.5 seconds, **VW-31 gets no rise at all**: its longest silence is 1.48 seconds, and the first word starts at 0.36 seconds. Its music would lie at -28 dB from start to end, as in the editor's hand work. At 1.2 seconds it would rise once (4:01.8 to 4:03.3). At 1.0 second, twice (0:22.8 to 0:23.8 and the same place at 4:01.8). The value is `PAUSE_S` in `server/app/music.py`. It is left at the approved 1.5 seconds.
+With the approved 1.5 seconds, **VW-31 gets no rise at all**: its longest silence is 1.48 seconds, and the first word starts at 0.36 seconds. Its music would lie at -28 dB from start to end, as in the editor's hand work. At 1.2 seconds it would rise once (4:01.8 to 4:03.3). At 1.0 second, twice (0:22.8 to 0:23.8 and the same place at 4:01.8). The value is `PAUSE_S` in `server/app/music.py`. It is left at the approved 1.5 seconds. **SK's decision (10 Dec, after the two listening samples were sent): "Keep 1.5".**
 
 ### The one paid test call (10 Dec 2026, on SK's word "Yes, make it"; made by Claude from the builder PC through the new code)
 
