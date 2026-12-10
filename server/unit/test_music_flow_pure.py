@@ -60,6 +60,7 @@ def test_one_approved_description_is_one_paid_call_and_another_piece_is_a_delibe
     req = conn.rows[0]['request']
     assert req['prompt'] == WORDS and req['length_ms'] == 230000 and req['model_id'] == M.MODEL and req['take'] == 1 and req['kind'] == 'music'
     assert "'elevenlabs-music'" in next(s for s in conn.sql if s.startswith('insert'))   # its own provider name: a plain elevenlabs job is read as text to speak
+    conn.rows[0].update(status='ready', result={'key': 'k', 'sha256': 'a' * 64, 'bytes': 9, 'duration_s': 230.0})   # the piece is made and heard
     M.make(conn, store, RUN, FILM_S, again=True)
     assert len(conn.rows) == 2 and conn.rows[1]['request']['take'] == 2
 
