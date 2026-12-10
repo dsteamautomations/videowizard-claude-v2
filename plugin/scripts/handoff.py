@@ -408,6 +408,19 @@ def compare(cuts, events, narration_pieces):
     return out
 
 
+def voice_said(differences):
+    """SK, 10 Dec 2026: what the count of the voiceover's pieces means, in plain words for the operator; '' when the count agrees."""
+    d = next((d for d in differences or [] if d.get('file') == 'voiceover' and d.get('field') == 'count'), None)
+    if not d:
+        return ''
+    if not d['timeline']:
+        return ' The voiceover was not found on any audio track of the timeline, so it could not be checked.'
+    if d['timeline'] == 1 and d['plan'] > 1:
+        return (f" The voiceover is one whole clip in Resolve, but the film lays it in {d['plan']} pieces with the approved pauses between them, so it runs early after the first pause. "
+                'Tell the builder: the import did not keep the pieces.')
+    return f" The voiceover is in {d['timeline']} pieces in Resolve; the film lays it in {d['plan']}."
+
+
 RELINK_BAD = ('missing', 'ask', 'by_hand', 'timecode')   # design/115 H4 (review 28 Oct): the outcomes that stop an import on the originals
 
 

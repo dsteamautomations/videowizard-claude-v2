@@ -18,9 +18,9 @@ def test_checklist_without_a_check_says_not_measured():
     assert 'not measured' in bus['item']
 
 
-def test_open_edit_names_one_cue_per_sentence():
+def test_open_edit_names_the_subtitle_file_one_line_a_cue():   # SK, 10 Dec 2026; until then: one cue per narrated sentence
     text = D.open_edit_text({'code': 'VW-9', 'client': 'C'})
-    assert 'one cue per narrated sentence' in text and 'approved pauses' in text and 'narration beats' not in text
+    assert 'pick `Subtitles.srt`' in text and 'one line of at most 42 characters' in text and 'narration beats' not in text
 
 
 def test_checklist_deliver_line_carries_the_format(monkeypatch):

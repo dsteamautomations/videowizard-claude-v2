@@ -33,16 +33,15 @@ def all_clips(media_o, pk):
     return {**own, **{cid: c for cid, c in ((pk or {}).get('clips') or {}).items() if c.get('library_from') and cid not in own}}   # a clip this film holds itself keeps its own row
 
 
-def srt_of(beats, sentences=None, fps=25):
-    """design/19 A7: one cue per sentence on the timeline (shifted by every pause before it); falls back to one per beat."""
-    lines = []
+def srt_of(beats, sentences=None, fps=25, words=None):
+    """SK, 10 Dec 2026: the film's subtitles by the one rule of both packages (early.cues): a cue is one line of at most 42 characters, in time with
+    its words; on the timeline, so shifted by every pause before it. A film with no sentence times falls back to its beats, divided the same way.
+    (Until then, design/19 A7: one cue for a whole sentence, which Resolve wrapped to two or three lines over the text overlays.)"""
+    from . import early as E
     if sentences:
-        for i, s in enumerate(sentences, 1):
-            lines += [str(i), f"{srt_time(s['start_frame'] / fps)} --> {srt_time(s['end_frame'] / fps)}", s['text'].strip(), '']
-        return '\n'.join(lines) + '\n'
-    for i, b in enumerate(beats, 1):
-        lines += [str(i), f"{srt_time(b['narration_first_word_s'])} --> {srt_time(b['narration_last_word_s'])}", b['text'].strip(), '']
-    return '\n'.join(lines) + '\n'
+        return E.srt(E.cues(sentences, words or [], fps), fps)
+    rows = [{'start_frame': round(b['narration_first_word_s'] * 1000), 'end_frame': round(b['narration_last_word_s'] * 1000), 'text': b['text']} for b in beats]
+    return E.srt(E.cues(rows, [], 1000), 1000)   # a beat's times are in seconds: kept to the thousandth, not rounded to a frame
 
 
 def format_line(fmt):
@@ -257,7 +256,7 @@ def bundle(conn, store, user, run, outputs):
         f = next(x for x in o['files'] if x['name'] == name)
         files.append({'role': 'plan', 'name': 'Plans/' + name, **{k: f[k] for k in ('key', 'sha256', 'bytes')}})
     files.append({'role': 'plan', 'name': 'Plans/options-package.json', **{k: s2['package'][k] for k in ('key', 'sha256', 'bytes')}})
-    srt = lang['srt'] if lang else srt_of(pk['beats'], (pk.get('narration') or {}).get('sentences'), pk['timeline']['fps']).encode('utf-8')
+    srt = lang['srt'] if lang else srt_of(pk['beats'], (pk.get('narration') or {}).get('sentences'), pk['timeline']['fps'], (pk.get('narration') or {}).get('words')).encode('utf-8')
     pk_flat = {**pk, 'sfx_cues_flat': assembly.get('sfx_cues') or []}
     brief_summary = (S2._output(outputs, 'brief') or {}).get('summary') or {}
     from .. import auth
@@ -287,7 +286,7 @@ def bundle(conn, store, user, run, outputs):
     csv_text = media_pool_csv(pk).encode('utf-8')
     events = resolve_events(assembly, pk, master, clips)
     from .early import layers_note
-    open_edit = (open_edit_text(target, card, brief_summary.get('directory_differences') or [], ai=has_ai(shots), camera=any(e.get('clip_id') for e in events), kept=reserved.applies(film_category(run)))
+    open_edit = (open_edit_text(target, card, brief_summary.get('directory_differences') or [], ai=has_ai(shots), camera=any(e.get('clip_id') for e in events), kept=reserved.applies(film_category(run)), pieces=1 if lang else len((pk.get('narration') or {}).get('pieces') or [1]))
                  + (f"\nThis is the {lang['link']['name']} version of {run['code']}. The picture, the cuts and the on-screen text are that film's; the narration "
                     f"(`{layout('narration', 'narration.wav')}`, as long as the film, laid from the first frame) and the subtitles are {lang['link']['name']}. "
                     f"A file that {run['code']}'s package already holds is the same file.\n" if lang else '')
@@ -379,9 +378,9 @@ def bundle_early(conn, store, user, run, outputs, session):
     title_files, titles_note = overlay_titles.package_files(run['code'], overlay_session, lambda: overlay_titles.page_of(run, pk['timeline']), plan['duration_frames'])
     generated = {f"{run['code']}.fcpxml": (TL.fcpxml(run['code'], pk['timeline'], events, pieces, [], [], plan['duration_frames'], reference=False, captions=cues, overlays=overlay_rows).encode('utf-8'), 'application/xml'),
                  f"{run['code']}.edl": (TL.edl(run['code'], pk['timeline'], events).encode('utf-8'), 'text/plain'),
-                 f"{run['code']}.srt": (captions.encode('utf-8'), 'text/plain'), 'Cut-list.csv': (E.cut_list_csv(events, fps).encode('utf-8'), 'text/csv'),
+                 'Subtitles.srt': (captions.encode('utf-8'), 'text/plain'), 'Cut-list.csv': (E.cut_list_csv(events, fps).encode('utf-8'), 'text/csv'),
                  'Relink-list.csv': (TL.relink_csv(clips.values(), set(used), cuts_per_clip).encode('utf-8'), 'text/csv'),
-                 'OPEN-EDIT.md': ((E.open_edit_text(run['code'], camera=bool(used), overlays=overlay_rows, kept=reserved.applies(film_category(run))) + titles_note + TL.timecode_note(clips.values(), set(used))).encode('utf-8'), 'text/markdown'),
+                 'OPEN-EDIT.md': ((E.open_edit_text(run['code'], camera=bool(used), overlays=overlay_rows, kept=reserved.applies(film_category(run)), pieces=len(pieces)) + titles_note + TL.timecode_note(clips.values(), set(used))).encode('utf-8'), 'text/markdown'),
                  **({'Overlays.csv': (overlay_stage.overlays_csv(overlay_rows, fps).encode('utf-8'), 'text/csv')} if overlay_rows else {}), **title_files}
     for name, (data, mime) in generated.items():
         k = key(run, 'delivery/' + name)
@@ -445,21 +444,26 @@ def brand_lines(card, fetched):
     return items
 
 
-def open_edit_text(run, card=None, differences=None, ai=False, camera=True, kept=True):   # camera False (SK, 23 Nov 2026): no camera file in the cut, so nothing to relink
+VOICE_PIECES = (" The voiceover lies in {n} pieces, with the approved pauses between them: never drag `narration.mp3` in whole, it has no pauses inside and would run "
+                "early after the first pause.")   # SK, 10 Dec 2026: said in both packages, only for a film with a pause (VW-31's editor had the voice as one whole clip)
+
+
+def open_edit_text(run, card=None, differences=None, ai=False, camera=True, kept=True, pieces=1):   # camera False (SK, 23 Nov 2026): no camera file in the cut, so nothing to relink
     """OPEN-EDIT.md (design/107: a timeline file any Resolve imports, then relink to the originals; design/105: the Editor's table and the AI-shot list;
     design/50: the brand section and the recorded differences). On the operator's computer, Windows or Mac."""
     code = run['code']
     text = (f"# OPEN-EDIT\n\nRun {code} — client {run.get('client')}.\n\nThis folder is the whole edit. It opens on the operator's computer, Windows or Mac, in DaVinci Resolve, free or Studio.\n\n"
             "## Open the edit\n\n"
             "1. Open DaVinci Resolve and make a new project.\n"
-            f"2. File > Import > Timeline, and pick `Timeline/{code}.fcpxml`. Every cut lands at its frame, with the voiceover on A1 and the nat sound on A2; A3 and A4 are yours.\n"
+            f"2. File > Import > Timeline, and pick `Timeline/{code}.fcpxml`. Every cut lands at its frame, with the voiceover and the nat sound each on an audio track of its own."
+            + (VOICE_PIECES.format(n=pieces) if pieces > 1 else '') + "\n"
             "3. Approved-film.mp4 is the film the operator approved; the timeline reproduces its cuts, crops and zooms. The track named REFERENCE – approved film holds it, switched off: turn it on to compare any moment.\n"
             f"4. `Timeline/{code}.edl` is the same cut list as plain text, a second way in if an import ever fails.\n"
-            "5. Subtitles.srt has one cue per narrated sentence, shifted by the approved pauses. Finishing-checklist.md lists everything the API could not do, and ends with the Editor's table: suggestions from the film's data, one line each; nothing in it is applied.\n")
+            "5. Subtitles: File > Import > Subtitle, pick `Subtitles.srt`, and place it at the first frame. Every subtitle is one line of at most 42 characters, in time with the voice. Finishing-checklist.md lists everything the API could not do, and ends with the Editor's table: suggestions from the film's data, one line each; nothing in it is applied.\n")
     if ai:   # design/105 E-c
         text += "6. AI-shots.md lists every AI shot with its timecode: tick the platform's AI-generated or altered-content option when uploading.\n"
     if not camera:
-        text = text.replace(' and the nat sound on A2; A3 and A4 are yours.', '; the other sound tracks are yours.')
+        text = text.replace('with the voiceover and the nat sound each on an audio track of its own.', 'with the voiceover on an audio track of its own.')
     text += ("\nEvery file of this film is in this folder (Media/AI/ and Media/Voiceover/): nothing has to be linked to another file.\n"
              "\nOn Resolve Studio the plugin can do the import itself and export the project (.drp) and the timeline (.drt) into Timeline/.\n") if not camera else (
              "\n## Relink to the full-quality originals\n\n"

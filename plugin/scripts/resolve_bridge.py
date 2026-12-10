@@ -230,13 +230,16 @@ class ResolveAdapter:
         return name
 
     def readback(self):
-        out = []
-        for lane, track, idx in ((1, 'video', 1), (-1, 'audio', 1)):
-            for it in self.tl.GetItemListInTrack(track, idx) or []:
-                mp = it.GetMediaPoolItem()
-                out.append({'file': (mp.GetClipProperty('File Path') if mp else '') or it.GetName(), 'lane': lane, 'record_in': it.GetStart(), 'record_out': it.GetEnd(),
-                            'source_in': it.GetLeftOffset(), 'source_out': it.GetLeftOffset() + it.GetDuration()})
-        return out
+        """The cuts of video track 1 and the voiceover. SK, 10 Dec 2026: the voiceover is found by its file (narration.mp3, or a language film's
+        narration.wav) on whichever audio track Resolve put it. Until then audio track 1 was read as the voiceover; when clips have sound of their own,
+        Resolve lays that on track 1 and the voiceover on track 2 (VW-31), so the check never looked at the voiceover."""
+        def row(it, lane):
+            mp = it.GetMediaPoolItem()
+            return {'file': (mp.GetClipProperty('File Path') if mp else '') or it.GetName(), 'lane': lane, 'record_in': it.GetStart(), 'record_out': it.GetEnd(),
+                    'source_in': it.GetLeftOffset(), 'source_out': it.GetLeftOffset() + it.GetDuration()}
+        out = [row(it, 1) for it in self.tl.GetItemListInTrack('video', 1) or []]
+        voice = [row(it, -1) for idx in range(1, int(self.tl.GetTrackCount('audio') or 0) + 1) for it in self.tl.GetItemListInTrack('audio', idx) or []]
+        return out + sorted((v for v in voice if v['file'].replace(chr(92), '/').rsplit('/', 1)[-1].lower().startswith('narration.')), key=lambda v: v['record_in'])
 
 
 def build(adapter, bundle_dir, manifest, run_code, out_dir):

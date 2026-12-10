@@ -1,8 +1,10 @@
 """Editable text overlays (SK, 2 Dec 2026): the text overlays of the editor's package a second time, as editable titles. One timeline file,
-Timeline/<code>-text.fcpxml, holds one title for each line of each approved overlay, at the overlay's time, with its words, font, size, colour and
-place; the film's font files go under Fonts/. The clips under Media/Overlays/ stay as they are. A title has no card, no icon and no motion.
-(Until 2 Dec 2026 the package held the clips and Overlays.csv only: a spelling change meant typing the text again by hand in Resolve.)
-The file's form is the one-time file made for VW-25 on 1 Dec 2026. It has not been tried in Resolve."""
+Timeline/<code>-text.fcpxml, holds one title for each approved overlay, at the overlay's time, with its lines inside it (each with its words, font,
+size and colour) and its place; the film's font files go under Fonts/. The clips under Media/Overlays/ stay as they are. A title has no card, no icon
+and no motion. (Until 2 Dec 2026 the package held the clips and Overlays.csv only: a spelling change meant typing the text again by hand in Resolve.)
+SK, 10 Dec 2026, after the editor's Resolve import of VW-31: one overlay is one title, and overlays that do not show together share a track. (Until
+then: one title for each line, each line on its own track, the place as a Position value; in Resolve the lines of an overlay landed on top of each
+other at the middle of the frame.) The place is now a transform. This form has not been tried in Resolve: the editor has a test file of it."""
 from fractions import Fraction
 from xml.sax.saxutils import escape, quoteattr
 
@@ -15,15 +17,17 @@ ASSISTANT_LINE = ("When the film has text overlays, the package also holds `Time
                   "a word (the steps are in OPEN-EDIT.md, \"To edit a text overlay\"). Say that it exists; never promise the card, the icon or the motion in it: a title carries the words, "
                   "the font, the size, the colour and the place only, and the file has not been tried in Resolve yet.")
 
-NOTE = ("\n## To edit a text overlay\n\n`Timeline/{code}-text.fcpxml` holds the text overlays a second time, as editable titles: one title for each line of text, at the overlay's time, "
-        "with its words, font, size, colour and place. Use it only where the words must change; an overlay that needs no change stays as its clip, with its full look.\n\n"
+NOTE = ("\n## To edit a text overlay\n\n`Timeline/{code}-text.fcpxml` holds the text overlays a second time, as editable titles: one title for each overlay, named after its overlay "
+        "(`O14`, as in `Overlays.csv`), at the overlay's time, with its lines inside it and their words, font, size and colour. Overlays that do not show together share a track. "
+        "Use it only where the words must change; an overlay that needs no change stays as its clip, with its full look.\n\n"
         "1. Install the film's font from `Fonts/`{fonts}, then close Resolve and open it again.\n"
         "2. File > Import > Timeline, and pick `Timeline/{code}-text.fcpxml`. A timeline named `{code} text` appears.\n"
         "3. Open the film's timeline, drag `{code} text` from the Media Pool onto an empty video track above all the others, at the first frame, then right-click it > Decompose in Place.\n"
         "4. For the overlay to change: switch off its clip (`Overlays.csv` names its track), keep its title, click the title and type in the Inspector. Delete the titles you do not use.\n\n"
         "A title has no card (the coloured ground behind the words), no icon and no motion, and a word stressed in another colour comes in the line's colour: add these by hand where needed. "
-        "This file has not been tried in Resolve yet: the size or the place may need a touch. If the import fails or the titles come in wrong, the film's timeline is unchanged "
-        "and the clips work as before; tell the operator what Resolve showed.\n")
+        "This file has not been tried in Resolve yet: the size or the place may need a touch. A title that sits in the middle of the frame did not get its place: move it to the place "
+        "`Overlays.csv` gives. The lines of a title are centred on each other, also where the clip sets them against one side. If the import fails or the titles come in wrong, "
+        "the film's timeline is unchanged and the clips work as before; tell the operator what Resolve showed.\n")
 NOT_PACKED = ' (the font {names} could not be packed: install it from the computer, or pick a font in the Inspector)'
 FAILED = ("\n## To edit a text overlay\n\nThe editable text file could not be made for this package. The text overlays are the clips under `Media/Overlays/`; "
           "to change a word, type the text again in Resolve at the time and place `Overlays.csv` gives.\n")
@@ -119,7 +123,8 @@ def _rgba(colour):
 
 
 def fcpxml(code, session, page, frames):
-    """The titles file. Titles that show together lie on separate lanes; a title is cut at the film's end."""
+    """The titles file: one title for each overlay, one run of text with its own style for each of its lines. Overlays that show together lie on separate
+    lanes, the others share one; a title is cut at the film's end. The place is the middle of the overlay's lines, as a transform."""
     W, H = page['width'], page['height']
     t, frame = _rate(page['fps'])
     titles, ends, n = [], [], 0
@@ -127,17 +132,21 @@ def fcpxml(code, session, page, frames):
         start, end = r['row']['start_frame'], min(r['row']['end_frame'], frames)
         if start >= end:
             continue
-        for k, line in enumerate(lines_of(r['row'], page), 1):
+        lines = lines_of(r['row'], page)
+        lane = next((i for i, e in enumerate(ends) if e <= start), len(ends))
+        ends[lane:lane + 1] = [end]
+        x, y = sum(l['x'] for l in lines) / len(lines) - W / 2, H / 2 - sum(l['y'] for l in lines) / len(lines)   # from the frame's centre; up is positive
+        runs, styles = '', ''
+        for k, line in enumerate(lines, 1):
             n += 1
-            lane = next((i for i, e in enumerate(ends) if e <= start), len(ends))
-            ends[lane:lane + 1] = [end]
-            titles.append(
-                f'        <title ref="r2" lane="{lane + 1}" offset="{t(start)}" name={quoteattr("%s line %d" % (r["id"], k))} start="0s" duration="{t(end - start)}">\n'
-                f'          <param name="Position" key="9999/999166631/999166633/1/100/101" value="{line["x"] - W / 2:.1f} {H / 2 - line["y"]:.1f}"/>\n'   # from the frame's centre; up is positive
-                f'          <text><text-style ref="ts{n}">{escape(line["text"])}</text-style></text>\n'
-                f'          <text-style-def id="ts{n}"><text-style font={quoteattr(line["family"])} fontSize="{line["px"]}" fontFace="{"Bold" if line["bold"] else "Regular"}" '
-                f'fontColor="{_rgba(line["colour"])}" alignment="center"/></text-style-def>\n'
-                '        </title>')
+            runs += f'<text-style ref="ts{n}">{escape(line["text"])}{chr(10) if k < len(lines) else ""}</text-style>'
+            styles += (f'          <text-style-def id="ts{n}"><text-style font={quoteattr(line["family"])} fontSize="{line["px"]}" fontFace="{"Bold" if line["bold"] else "Regular"}" '
+                       f'fontColor="{_rgba(line["colour"])}" alignment="center"/></text-style-def>\n')
+        titles.append(
+            f'        <title ref="r2" lane="{lane + 1}" offset="{t(start)}" name={quoteattr(r["id"])} start="0s" duration="{t(end - start)}">\n'
+            f'          <text>{runs}</text>\n' + styles +
+            f'          <adjust-transform position="{x * 100 / H:.4f} {y * 100 / H:.4f}"/>\n'   # per cent of the frame's height, both ways
+            '        </title>')
     return ('<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE fcpxml>\n<fcpxml version="1.9">\n  <resources>\n'
             f'    <format id="r1" name="FFVideoFormat{H}p{round(float(Fraction(str(page["fps"]))))}" frameDuration="{frame}" width="{W}" height="{H}"/>\n'
             '    <effect id="r2" name="Basic Title" uid=".../Titles.localized/Bumper:Opener.localized/Basic Title.localized/Basic Title.moti"/>\n'

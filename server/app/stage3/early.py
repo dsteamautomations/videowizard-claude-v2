@@ -5,7 +5,7 @@ import csv
 import io
 from fractions import Fraction
 
-from .delivery import layout, resolve_events
+from .delivery import VOICE_PIECES, layout, resolve_events
 
 
 def gaps_missing(plan, outputs):
@@ -107,13 +107,13 @@ def cut_list_csv(events, fps):
     return buf.getvalue()
 
 
-LINE_CHARS, LINES = 42, 2   # design/115 H3: a cue is at most two lines of 42 characters
+LINE_CHARS = 42   # SK, 10 Dec 2026: a cue is ONE line of at most 42 characters, the editor's own rule in Resolve (design/115 H3 had two lines)
 
 
-def _wrap(text):
+def _wrap(text, width=LINE_CHARS):
     words, lines, cur = text.split(), [], ''
     for w in words:
-        if cur and len(cur) + 1 + len(w) > LINE_CHARS:
+        if cur and len(cur) + 1 + len(w) > width:
             lines.append(cur)
             cur = w
         else:
@@ -123,27 +123,37 @@ def _wrap(text):
     return lines
 
 
+def _even(text):
+    """The lines of a text, of about equal length: the narrowest width that needs no more lines than 42 characters does. So no last word alone."""
+    lines = _wrap(text)
+    for width in range(LINE_CHARS - 1, 0, -1):
+        tighter = _wrap(text, width)
+        if len(tighter) > len(lines):
+            break
+        lines = tighter
+    return lines
+
+
 def cues(sentences, words, fps):
-    """One cue per sentence, broken at the recorded pauses when a sentence runs over two lines: the words of the sentence are grouped so that
-    each group fits, splitting at the largest gap between words. Returns [{'start_frame', 'end_frame', 'text'}]."""
+    """One cue for each line of each sentence. A line starts when its first word is spoken; where the words have no times of their own (a language
+    film, or fewer timed words than the text has), the sentence's time is shared by the number of characters. Returns [{'start_frame', 'end_frame', 'text'}]."""
     out = []
     for s in sentences or []:
         mine = [w for w in words or [] if s['start_frame'] <= w['start_frame'] < s['end_frame']]
-        if len(_wrap(s['text'].strip())) <= LINES or len(mine) < 2:
-            out.append({'start_frame': s['start_frame'], 'end_frame': s['end_frame'], 'text': '\n'.join(_wrap(s['text'].strip())[:LINES]) or s['text'].strip()})
+        text = s['text'].strip()
+        if [w['text'] for w in mine] != text.split():   # the times are used only when the timed words are the sentence's own words, one for one
+            mine = []
+        lines = _even(text)
+        if len(lines) < 2:
+            out.append({'start_frame': s['start_frame'], 'end_frame': s['end_frame'], 'text': s['text'].strip()})
             continue
-        groups, cur = [], [mine[0]]
-        for w in mine[1:]:
-            text = ' '.join(x['text'] for x in cur + [w])
-            if len(_wrap(text)) > LINES:
-                groups.append(cur)
-                cur = [w]
-            else:
-                cur.append(w)
-        groups.append(cur)
-        for i, g in enumerate(groups):
-            end = groups[i + 1][0]['start_frame'] if i + 1 < len(groups) else s['end_frame']
-            out.append({'start_frame': g[0]['start_frame'], 'end_frame': end, 'text': '\n'.join(_wrap(' '.join(x['text'] for x in g))[:LINES])})
+        starts, n, span, total = [], 0, s['end_frame'] - s['start_frame'], sum(len(x) for x in lines)
+        for k, line in enumerate(lines):
+            starts.append(mine[n]['start_frame'] if mine else s['start_frame'] + round(span * sum(len(x) for x in lines[:k]) / total))
+            n += len(line.split())
+        starts[0] = s['start_frame'] if not mine else starts[0]
+        for k, line in enumerate(lines):
+            out.append({'start_frame': starts[k], 'end_frame': starts[k + 1] if k + 1 < len(lines) else s['end_frame'], 'text': line})
     return out
 
 
@@ -188,23 +198,24 @@ def layers_note(rows):
 FREE_PARTS = "\nThe bottom 21 % of the frame and the two top corners (the top third, its left and right quarter) are kept free of the tool's own text: the subtitles and the logos go there.\n"   # 2 Dec 2026 (reserved.py)
 
 
-def open_edit_text(code, camera=True, overlays=(), kept=True):   # kept: a documentary or explainer (reserved.applies)
-    text = _open_edit_text(code) + (FREE_PARTS if kept else '') + layers_note(overlays)
+def open_edit_text(code, camera=True, overlays=(), kept=True, pieces=1):   # kept: a documentary or explainer (reserved.applies)
+    text = _open_edit_text(code, pieces) + (FREE_PARTS if kept else '') + layers_note(overlays)
     for a, b in () if camera else NO_CAMERA:
         assert a in text, a[:60]
         text = text.replace(a, b)
     return text
 
 
-def _open_edit_text(code):
+def _open_edit_text(code, pieces=1):
     return (f"# {code}: the editor's package (made once every shot was placed, before the server's assembly)\n\n"
-            "What is here: `Timeline/` (the FCPXML timeline, an EDL, `Cut-list.csv`, the captions `.srt`), `Media/AI/` (every AI take, picture and drawing, the only copies),\n"
+            "What is here: `Timeline/` (the FCPXML timeline, an EDL, `Cut-list.csv`), `Subtitles.srt` (the subtitles), `Media/AI/` (every AI take, picture and drawing, the only copies),\n"
             "`Media/Voiceover/` (the final narration), `Relink-list.csv` (every camera file the film uses, with its length, frame rate, timecode and fingerprint), `manifest.json`.\n"
             "The camera files themselves are not in this folder: you hold the originals. The timeline names them by their file names, and every cut carries its source in and out.\n\n"
             "## Open it in DaVinci Resolve Studio\n\n"
             "1. `vw delivery open --originals \"<the folder with the camera originals>\"` imports the timeline into a project named after the run and links the camera cuts to the originals in one step; "
             "or, by hand: File > Import > Timeline, pick `Timeline/" + code + ".fcpxml`; then in the Media Pool select the camera clips, right-click, Relink, and pick the originals' folder.\n"
-            "2. Captions: File > Import > Subtitle, pick `Timeline/" + code + ".srt`; it lands on a subtitle track, one cue per sentence.\n"
+            "2. Subtitles: File > Import > Subtitle, pick `Subtitles.srt`, and place it at the first frame; every subtitle is one line of at most 42 characters, in time with the voice."
+            + (VOICE_PIECES.format(n=pieces) if pieces > 1 else '') + "\n"
             "3. `Cut-list.csv` is the same timeline as a table: one row per cut, source and film in and out in seconds and timecode, and a note per AI picture with its planned move (push in or pan), which the server would have applied; apply it or not as you judge. "
             "Each camera cut's marker, and its note in the cut list, says its scene and shot, the words spoken under it, whether it is B-roll, the crop and what the crop is for, any warning (a soft picture, a glance at the camera) "
             "and what the operator decided at review (a trim, another clip). The cut list also carries the position and the rotation, in case the import drops them. A cut marked \"hold the last frame\" is frozen on its last frame to fill its length.\n"
