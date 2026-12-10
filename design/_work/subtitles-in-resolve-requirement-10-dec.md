@@ -13,7 +13,7 @@ SK's words (10 Dec): "today, the subtitle is done manually by the team in Resolv
 
 - The tool's timing for VW-31 is consistent with itself: 595 words, 43 sentences, 2 approved pauses (3 pieces), 7,037 frames (281.5 s at 25). Every sentence's words, taken by time, are that sentence's words (0 of 43 differ). 74 cues, none overlap, none longer than 7 s; **3 cues are shorter than 1 second**.
 - The tool's subtitle file was in VW-31's package: `VW-31.srt` (the package was made on 9 Dec, 07:43 and 10:08 UTC).
-- No defect was filed about subtitles. One Resolve job of the run failed on 9 Dec 05:07 UTC; not looked into.
+- No defect was filed about subtitles. (Corrected: the log line of 9 Dec 05:07 UTC that I read as "a Resolve job failed" is not about DaVinci Resolve. It is the operator setting aside a video job that was refused with 429 on 8 Dec.)
 - Not checked: the word times against the sound itself (only against each other).
 - My reading, not proven: the subtitles that were out of sync were the ones made by hand in Resolve, not the tool's file. One question to the operator would settle it: did they use `Timeline/VW-31.srt`?
 
@@ -110,9 +110,24 @@ Server (`server/unit`):
 - **One-time or global:** global, every film.
 - **Code:** `plugin/scripts/resolve_bridge.py`, `plugin/scripts/vw.py` (delivery open, assembly fetch); `server/app/stage3/early.py` (the cue rule, the hand steps), `stage3/delivery.py` (the manifest), `stage3/assembly.py` (the cues with the proof film). **Restarts:** the server; a plugin release. No worker code expected (to confirm at the build).
 
+## 10. The editor's four screenshots (SK, 10 Dec) against VW-31's package
+
+SK's words with the screenshots: "2. voiceover sync / 3. srt double / 4. there is one more Text Timeline - Editatble videos is not properly organized". The screenshots are kept in `vw2-archive/2026-12-10/subtitles/editor-screenshot-1..4.png`. The package was read on the server by read-only scripts (`pkg_read.py`, `job_read.py`, run by Claude). The package the editor got is the final one, made 9 Dec 10:08 UTC.
+
+| # | What the screenshot shows | What the package holds (proven by the read) | Cause | Proven? |
+|---|---|---|---|---|
+| A | The subtitle on screen is one whole sentence on three lines; the Media Pool holds an item "Subtitles" | The final package lists one subtitle file, `Subtitles.srt`: 43 cues, each a whole sentence on one line, the longest 172 characters. The better file (`VW-31.srt`: 74 cues, at most two lines of 42 characters) is written by the earlier package only (`bundle_early`) and the final package does not list it. The final package's timeline file has no caption track (`delivery.bundle` passes none) and `OPEN-EDIT.md` there has no step for importing the subtitles | Two cue rules in two packages; the final package carries the worse one | Proven from the files and the code |
+| B | The voice is one clip, "narration.mp3 04:40:00"; a hole of about 0.6 s in the picture before B04_S2 with a black frame; the two clips before the hole sit about half a second early | The timeline file lays the voice in **three** pieces with the two approved pauses (at 0 s; at 23.48 s; at 243.16 s) and has **no** hole on the picture track; B04_S1 runs 1:05.72 to 1:09.72 and B04_S2 follows at once | The timeline on screen is not the timeline the package describes. With the voice as one whole clip it runs 0.36 s early after 0:23 and 1.48 s early after 4:02, against the picture and against the subtitles, which follow the tool's times. That is "running off" | The difference is proven. **Why** is not: Resolve's import, or a hand edit, or the voice laid in by hand. The tool's own check (`vw delivery open` reads the cuts and the voice back and compares at 0 frames) leaves no record on the server |
+| C | The text timeline has six or more tracks; the lines of one overlay lie on top of each other at the middle of the frame | `VW-31-text.fcpxml`: 94 titles, **one title for each line** of each overlay, each line on a lane of its own (up to 8 lanes), its place given as a "Position" value in the form of Final Cut's own title | Resolve did not take the place: every line lands at the middle. The code's own note says of this file: "It has not been tried in Resolve" | The stacking is seen; that the cause is the Position value is my reading, to be proven in the trial |
+
+What this changes in the requirement:
+- **Part 1 and Part 3 gain: one subtitle file, one rule.** Both packages carry the same file, made by the one cue rule (two lines of 42 characters, the short-cue join). The whole-sentence file is retired. The final package's timeline file names the cues too, and its `OPEN-EDIT.md` gets the subtitle step.
+- **Part 0, the trial, now answers three things on a real Resolve, with VW-31's package:** (1) the subtitles (as before); (2) the voice: after a fresh import, is the voice in three pieces and is the picture track whole, as the package says, and what does the read-back report; (3) the titles: does a title's place arrive, and in which form Resolve takes it (the "Position" value, a transform on the title, or neither).
+- **A new Part 4, the text timeline, waits for the trial.** Likely shape: one title for each overlay with its lines inside it, so one overlay is one item on one track; its place in the form Resolve takes. If Resolve takes no place at all, the file says the place in the title's name and `Overlays.csv` stays the table to place by.
+- **The voice (B) gets no code until the trial says who changed the timeline.** If Resolve's import joins the pieces, the fix is in the timeline file or in `vw delivery open`. If the editor laid the voice by hand, the fix is words in `OPEN-EDIT.md` and a check line.
+
 ## Not covered
 
 - Nothing was run except the read of VW-31. Every statement about Resolve is from general knowledge or from the code, not proven: that is what Part 0 is for.
-- Why VW-31's Resolve job of 9 Dec 05:07 UTC failed.
 - Whether the operator used the tool's `.srt` or Resolve's own subtitles.
 - The word times against the sound itself.
