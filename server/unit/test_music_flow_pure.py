@@ -287,3 +287,22 @@ def test_a_film_built_again_at_another_length_never_buys_the_same_piece_twice():
     assert len(conn.rows) == 1
     M.make(conn, store, RUN, 190.0, again=True)   # only the operator's "another piece" is a new call, asked at the film's length of now
     assert len(conn.rows) == 2 and conn.rows[1]['request']['length_ms'] == 220000
+
+
+def test_a_changed_description_keeps_the_old_piece_until_the_new_one_is_approved_and_made():
+    """The approved edge case (last review, 10 Dec 2026): the film does not lose its music because the operator is trying other words."""
+    store, conn = approved(), Conn()
+    M.make(conn, store, RUN, FILM_S)
+    conn.rows[0].update(status='ready', result={'key': 'run-1/music/job-1.mp3', 'sha256': 'a' * 64, 'bytes': 9, 'duration_s': 230.0})
+    old = M.piece(conn, store, RUN, FILM_S)
+    M.put_words(store, RUN, WORDS + ' A little slower.', USER, quote='make it slower')
+    assert M.piece(conn, store, RUN, FILM_S) == old and 'ask for their yes' in M.view(conn, store, RUN, FILM_S)['next']   # the new words wait for the operator's yes; the old piece plays on
+    M.approve(store, RUN, 'yes, slower', USER)
+    assert M.piece(conn, store, RUN, FILM_S) == old and len(conn.rows) == 1                # approved, nothing paid yet
+    M.make(conn, store, RUN, FILM_S)
+    assert len(conn.rows) == 2 and conn.rows[1]['request']['prompt'].endswith('A little slower.')
+    assert M.piece(conn, store, RUN, FILM_S) is None                                       # the new piece is being made: a film rendered now has no music
+    M.put_words(store, RUN, WORDS, USER, quote='the first one was better')                 # the way back: the first words again
+    M.approve(store, RUN, 'yes, the first one', USER)
+    M.make(conn, store, RUN, FILM_S)
+    assert len(conn.rows) == 2 and M.piece(conn, store, RUN, FILM_S) == old                # the piece that was paid for, not a new call

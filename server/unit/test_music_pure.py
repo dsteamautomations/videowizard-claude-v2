@@ -50,3 +50,11 @@ def test_the_length_asked_for_is_the_film_plus_the_spare_and_never_past_the_long
     assert M.length_ms(281.48) == M.LONGEST_S * 1000   # VW-31: the film plus the spare passes the longest piece, so the longest piece is asked for
     assert M.length_ms(295.0) == M.LONGEST_S * 1000 and M.length_ms(400.0) == M.LONGEST_S * 1000
     assert M.fits(281.48) and M.fits(300.0) and not M.fits(300.5)   # a film longer than the longest piece gets no music (not built until tried)
+
+
+def test_the_values_to_tune_keep_the_level_line_between_low_and_high():
+    """Last review, 10 Dec 2026: the level line holds only while a silence that lifts the music is at least as long as one ramp. A tuner who sets
+    PAUSE_S under RAMP_S would push the music under the low level; this test says so before a film does."""
+    assert M.PAUSE_S >= M.RAMP_S > 0 and M.LOW_DB < M.HIGH_DB <= 0
+    up = M.rises([{'start_frame': 100, 'end_frame': 200}, {'start_frame': 200 + round(M.PAUSE_S * 25), 'end_frame': 400}], 25, 500)
+    assert all(M.LOW_DB <= M.level_db(t / 10, up, 20.0) <= M.HIGH_DB for t in range(0, 500))   # every tenth of a second, the spare past the film included
