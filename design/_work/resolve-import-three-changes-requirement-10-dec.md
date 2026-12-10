@@ -22,9 +22,11 @@ Read by Claude's read-only scripts on the server and on a fetched copy of VW-31'
 | 1a | The timeline file declares the voice file as **23.12 s long**: the length of the first piece only (`server/app/stage3/timeline.py` line 124; the file is declared once, with the first piece's end). The real file is 280 s. Pieces 2 and 3 ask for sound past the declared end. A film with no pause has one piece and never meets this | Proven from the file and the code |
 | 1b | In the editor's Resolve the voice is **one whole clip of 4:40**, not three pieces. A whole clip runs 0.36 s early after 0:23 and 1.48 s early after 4:02 | Seen in the screenshot. **Why is not proven**: Resolve's import reacting to 1a, or the voice laid in by hand, look the same |
 | 1c | The tool's own check after the import reads **audio track 1** as the voice (`plugin/scripts/resolve_bridge.py` line 234). In VW-31, 24 picture clips are declared with their own sound, and in the screenshot their sound is on track 1 and the voice on track 2. So the check does not look at the voice on such a film | Read from the code and the screenshot |
-| 1d | A hole of about 0.6 s before B04_S2 in the screenshot. The package has no hole, and the two clips are the right length (9.92 s and 4.00 s, read from the files' headers) | Seen, cause unknown. Not designed for |
+| 1d | A hole of about 0.6 s before B04_S2 in the screenshot. The package has no hole, and the two clips are the right length (9.92 s and 4.00 s, read from the files' headers) | Seen, cause unknown. Not designed for. Of the length labels in the screenshot, one differs from the package: B03-S02 shows 9 s 10 frames against 9 s 23 frames (13 frames short), about the size of the hole; the others match (B03-S01, B04_S1, B04_S2, B04_S6) |
 | 2 | The text timeline holds **94 titles, one for each line** of each overlay, on up to 8 tracks. In Resolve all lines of an overlay land on top of each other at the middle of the frame: the place does not arrive. It is a separate timeline that is dragged in whole. The code's own note: "It has not been tried in Resolve" | The file is proven; that Resolve drops the place is seen |
 | 3 | The final package carries `Subtitles.srt`: one cue for a whole sentence on one line, up to 172 characters. Resolve wraps it to two or three lines, over the overlay text. The earlier package carries a second file by another rule (two lines of 42). The final timeline file has no subtitle track | Proven |
+| 1e | The timeline file declares 24 picture clips with their own sound. My probe of three of them listed a picture stream only | Open: the probe read the files through a pipe and may have missed a stream. Not leaned on |
+| 3c | A language film's subtitles are one cue for each narration line, whole, with a start and an end and **no word times** (`language.py` line 794) | Read from the code |
 | 3b | With one line of 42 characters, today's splitting rule gives VW-31 126 cues, and **11 of them are under 1 second**: a last word alone ("homes." for 0.52 s) | Proven (run in memory on VW-31's real timing) |
 
 ## Change 1. The voice is in sync after the import
@@ -36,9 +38,10 @@ What is built:
 2. The check after the import finds the voice by its file, on whichever audio track Resolve put it, and compares every piece. A voice that is one whole clip on a film with pauses is reported in plain words: what was expected, what is there, and what to do.
 3. `OPEN-EDIT.md` says, only when the film has pauses: the voice lies in N pieces; never drag `narration.mp3` in whole, it has no pauses inside and runs early after the first pause.
 
-**The proof, without Resolve here.** I change one value in a copy of VW-31's timeline file on this PC (the voice file's declared length; the timeline is named "VW-31 voice test"). The editor imports it and looks at one thing: is the voice in three pieces, and is it in sync at 4:05? Five minutes of the editor's time.
-- Voice in three pieces and in sync: point 1 was the cause; the build above is all.
-- Still one clip, or out of sync: Resolve does not take the pieces. Then the package carries a voice file **as long as the film, with the pauses inside**, laid as one clip from the first frame. Language films already work this way (`delivery.py` line 300). It also stays in sync when laid by hand. It costs more: a new sound file is made on the server.
+**The proof, without Resolve here: two fresh imports.** I change one value in a copy of VW-31's timeline file on this PC (the voice file's declared length; the timeline is named "VW-31 voice test"). The copy goes beside the original in the package's `Timeline` folder, so the media links. The editor imports **both** into a new, empty project, the same way as before (and says which way that was: `vw delivery open` or File > Import > Timeline), touches nothing, and reads off for each: the number of voice pieces, whether the voice is in sync at 4:05, and the length shown on B03-S02. About ten minutes.
+- Original: one whole clip. Copy: three pieces, in sync. Then the declared length was the cause; the build above is all.
+- Original already in three pieces and in sync: then the import is right and the voice was laid by hand. The fix is the words in `OPEN-EDIT.md` and the check; the declared length is still corrected.
+- Copy still one clip, or out of sync: Resolve does not take the pieces. Then the package carries a voice file **as long as the film, with the pauses inside**, laid as one clip from the first frame. Language films already work this way (`delivery.py` line 300). It also stays in sync when laid by hand. It costs more: a new sound file is made by a worker job, as the language film's is (read from the code).
 
 Older way: the voice file declared with the first piece's length; the check reads audio track 1.
 
@@ -59,7 +62,8 @@ Older way: one title for each line, each on its own track, place written in Fina
 **Requirement.** One subtitle file, by one rule, in both packages: every cue is **one line of at most 42 characters**, in time with the voice.
 - A sentence that needs more than one line is divided at word ends into lines of about equal length, each shown while its words are spoken. No last word alone: no cue under 1 second where the sentence can be divided evenly.
 - The whole-sentence `Subtitles.srt` is retired. Both packages carry the same file under the same name; the timeline file of both names the cues; `OPEN-EDIT.md` of both has the import step.
-- Language films: the same rule on their own words and times.
+- The file is named `Subtitles.srt` in both packages (the earlier package's `Timeline/<code>.srt` goes).
+- Where there are no word times (every language film; any film whose word times are missing), a line that is too long is divided the same way and its time is shared out by the number of characters in each part. So no film gets a long cue.
 - A single word longer than 42 characters stays whole on its line.
 
 Older way: the final package's file has one cue for a whole sentence; the earlier package's file has two lines of 42.
@@ -86,7 +90,7 @@ Older way: the final package's file has one cue for a whole sentence; the earlie
 | An overlay that ends after the film | The title is cut at the film's end, as today |
 | Text with `&`, `<`, quotes, Hindi or Tamil letters | Written safely; the film's font is named and shipped under `Fonts/` as today |
 | A sentence of one short word | One cue |
-| A sentence with fewer timed words than lines needed | The sentence stays one cue on one line, however long, and the check line names it |
+| A sentence with fewer timed words than lines needed | Divided at word ends, the time shared by the number of characters |
 | Two sentences with no silence between | Cues touch, never overlap |
 | Numbers, dashes without spaces ("structures—temples") | Divided at spaces only |
 
@@ -97,7 +101,7 @@ Older way: the final package's file has one cue for a whole sentence; the earlie
 | Resolve still lays one voice clip after the fix | Seen in the test import before any release; the film-length voice file is built instead |
 | None of the three title forms sits right in Resolve | Titles carry the place in the name; SK is told before the build |
 | The check cannot read a track (Resolve's script reply is empty) | Reported as "could not check the voice", never as passed |
-| The word times of a film are missing | Subtitles fall back to one cue per sentence on one line; the check line says so |
+| The word times of a film are missing | Lines are divided at word ends and the time is shared by characters; the check line says the times are shared, not heard |
 
 ## Tests first (from this list)
 
@@ -109,20 +113,20 @@ Older way: the final package's file has one cue for a whole sentence; the earlie
 6. One overlay with seven lines gives one title with seven lines; 52 overlays of VW-31's shape need at most the tracks that overlap in time.
 7. A title's words with `&` and Tamil letters are written safely.
 8. Every cue is one line, at most 42 characters, on VW-31-shaped timing; none overlaps; none under 1 second where the sentence divides evenly.
-9. Fewer timed words than lines: one cue; missing word times: one cue per sentence.
+9. Fewer timed words than lines, and no word times at all: divided at word ends, time shared by characters, every cue still one line of at most 42.
 10. Both packages carry the same subtitle file; the final timeline file names the cues; the whole-sentence file is gone.
-11. A language film's subtitles follow the same rule.
+11. A language film's long line (Hindi, Tamil) becomes cues of one line each, inside the line's own start and end.
 
 ## Decisions, with my defaults
 
 1. **Voice: the small fix first, proven by the editor's test import; the film-length voice file only if that fails.** Default: yes.
 2. **Titles: the form of the place is chosen by the same test import.** Default: yes.
-3. **The titles stay in their own timeline file** (`<code>-text.fcpxml`), now one title per overlay on few tracks. Putting them inside the film's own timeline is not built now. Default: yes.
+3. **The titles stay in their own timeline file** (`<code>-text.fcpxml`), now one title per overlay on few tracks. Putting them inside the film's own timeline is not built now. **So of my three readings of "a chunk", the third (a separate timeline dragged in whole) stays as it is**; say so if the editor means that one. Default: yes.
 4. **Subtitles: one line of 42, lines of equal length, one file for both packages.** Default: yes.
 
 ## Effort and release
 
-- Voice: half a day. Subtitles: half a day. Titles: about a day, after the editor's answer. The film-length voice file, only if needed: one more day, and it touches worker code.
+- Voice: half a day. Subtitles: half a day. Titles: about a day, after the editor's answer. The film-length voice file, only if needed: about one more day (my estimate), and it touches worker code.
 - Server and tool release (the check is in the tool). No worker code unless the film-length voice file is needed.
 - Built on a new branch cut from `origin/main` `3ebb70e`. I do not deploy.
 
@@ -130,5 +134,6 @@ Older way: the final package's file has one cue for a whole sentence; the earlie
 
 - Placing the subtitles on the timeline by script at `vw delivery open` (the parked note's Part 1). It still needs a trial of Resolve's script commands.
 - The 0.6 s hole before B04_S2: cause unknown, nothing built for it. The test import will show whether a fresh import has it.
+- The new check is tested on the stand-in for Resolve only. The editor's two test imports do not run it; its first real run is the first `vw delivery open` after release.
 - Whether the word times match the sound of the voice. Not checked.
 - The look of a title (card, icon, motion): stays in the clip only.

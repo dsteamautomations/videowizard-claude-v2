@@ -1,5 +1,7 @@
 # The tool's subtitles on the timeline in Resolve, and a check before the editor stage: requirement (10 Dec 2026)
 
+> **Replaced on 10 Dec** for the voice, the editable text and the subtitle rule by `resolve-import-three-changes-requirement-10-dec.md`. What stays parked here: placing the subtitles on the timeline by script (Part 1) and the subtitle file beside the proof film (Part 2).
+
 Status: **waits for SK's approval. No code, no tests yet.** The question-only note is `subtitles-before-editor-10-dec.md`.
 
 SK's words (10 Dec): "today, the subtitle is done manually by the team in Resolve since we have a paid version, so we need to build this as a new change." Before that: "whether it is possible for us to introduce the subtitles also before the editor stage ... so that they will be able to check the subtitle sync also ... generate the subtitles so that when the editor opens in Resolve, the subtitle also gets added."
