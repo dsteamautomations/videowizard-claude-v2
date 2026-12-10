@@ -107,13 +107,13 @@ def cut_list_csv(events, fps):
     return buf.getvalue()
 
 
-LINE_CHARS, LINES = 42, 2   # design/115 H3: a cue is at most two lines of 42 characters
+LINE_CHARS = 42   # SK, 10 Dec 2026: a cue is ONE line of at most 42 characters, the editor's own rule in Resolve (design/115 H3 had two lines)
 
 
-def _wrap(text):
+def _wrap(text, width=LINE_CHARS):
     words, lines, cur = text.split(), [], ''
     for w in words:
-        if cur and len(cur) + 1 + len(w) > LINE_CHARS:
+        if cur and len(cur) + 1 + len(w) > width:
             lines.append(cur)
             cur = w
         else:
@@ -123,27 +123,39 @@ def _wrap(text):
     return lines
 
 
+def _even(text):
+    """The lines of a text, of about equal length: the narrowest width that needs no more lines than 42 characters does. So no last word alone."""
+    lines = _wrap(text)
+    for width in range(LINE_CHARS - 1, 0, -1):
+        tighter = _wrap(text, width)
+        if len(tighter) > len(lines):
+            break
+        lines = tighter
+    return lines
+
+
 def cues(sentences, words, fps):
-    """One cue per sentence, broken at the recorded pauses when a sentence runs over two lines: the words of the sentence are grouped so that
-    each group fits, splitting at the largest gap between words. Returns [{'start_frame', 'end_frame', 'text'}]."""
+    """One cue for each line of each sentence. A line starts when its first word is spoken; where the words have no times of their own (a language
+    film, or fewer timed words than the text has), the sentence's time is shared by the number of characters. Returns [{'start_frame', 'end_frame', 'text'}]."""
     out = []
     for s in sentences or []:
         mine = [w for w in words or [] if s['start_frame'] <= w['start_frame'] < s['end_frame']]
-        if len(_wrap(s['text'].strip())) <= LINES or len(mine) < 2:
-            out.append({'start_frame': s['start_frame'], 'end_frame': s['end_frame'], 'text': '\n'.join(_wrap(s['text'].strip())[:LINES]) or s['text'].strip()})
+        text = s['text'].strip()
+        if len(mine) >= 2 and all(len(w['text'].split()) == 1 for w in mine):
+            text = ' '.join(w['text'] for w in mine)
+        else:
+            mine = []
+        lines = _even(text)
+        if len(lines) < 2:
+            out.append({'start_frame': s['start_frame'], 'end_frame': s['end_frame'], 'text': s['text'].strip()})
             continue
-        groups, cur = [], [mine[0]]
-        for w in mine[1:]:
-            text = ' '.join(x['text'] for x in cur + [w])
-            if len(_wrap(text)) > LINES:
-                groups.append(cur)
-                cur = [w]
-            else:
-                cur.append(w)
-        groups.append(cur)
-        for i, g in enumerate(groups):
-            end = groups[i + 1][0]['start_frame'] if i + 1 < len(groups) else s['end_frame']
-            out.append({'start_frame': g[0]['start_frame'], 'end_frame': end, 'text': '\n'.join(_wrap(' '.join(x['text'] for x in g))[:LINES])})
+        starts, n, span, total = [], 0, s['end_frame'] - s['start_frame'], sum(len(x) for x in lines)
+        for k, line in enumerate(lines):
+            starts.append(mine[n]['start_frame'] if mine else s['start_frame'] + round(span * sum(len(x) for x in lines[:k]) / total))
+            n += len(line.split())
+        starts[0] = s['start_frame'] if not mine else starts[0]
+        for k, line in enumerate(lines):
+            out.append({'start_frame': starts[k], 'end_frame': starts[k + 1] if k + 1 < len(lines) else s['end_frame'], 'text': line})
     return out
 
 

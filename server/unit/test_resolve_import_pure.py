@@ -1,0 +1,86 @@
+"""SK, 10 Dec 2026, after the editor's Resolve import of VW-31: the voice file is declared at its full length in the timeline file, and a subtitle
+cue is one line of at most 42 characters, its lines of about equal length. (design/_work/resolve-import-three-changes-requirement-10-dec.md)"""
+import xml.etree.ElementTree as ET
+from fractions import Fraction
+
+from app.stage3 import early as E
+from app.stage3 import timeline as TL
+
+TLINE = {'fps': 25, 'width': 1920, 'height': 1080}
+PIECES = [{'file': 'Media/Voiceover/narration.mp3', 'record_in_frame': 0, 'source_in_frame': 0, 'source_out_frame': 578},
+          {'file': 'Media/Voiceover/narration.mp3', 'record_in_frame': 587, 'source_in_frame': 578, 'source_out_frame': 6042},
+          {'file': 'Media/Voiceover/narration.mp3', 'record_in_frame': 6079, 'source_in_frame': 6042, 'source_out_frame': 7000}]   # VW-31's own
+LONG = 'India is home to thousands of heritage structures—temples, forts, palaces, stepwells, monasteries, and traditional homes.'
+
+
+def voice(pieces):
+    root = ET.fromstring(TL.fcpxml('VW-X', TLINE, [], pieces, [], [], 7037, reference=False))
+    return [a for a in root.iter('asset') if a.get('name') == 'narration.mp3'], [c for c in root.iter('asset-clip') if c.get('name') == 'Voiceover']
+
+
+def test_the_voice_file_is_declared_once_at_the_end_of_its_last_piece():
+    assets, clips = voice(PIECES)
+    assert len(assets) == 1 and assets[0].get('duration') == TL._t(Fraction(7000, 25))   # until 10 Dec 2026: the first piece's end, 578 frames
+    assert len(clips) == 3
+    for c in clips:   # no piece asks for sound past the declared end
+        assert Fraction(c.get('start').rstrip('s')) + Fraction(c.get('duration').rstrip('s')) <= Fraction(assets[0].get('duration').rstrip('s'))
+
+
+def test_one_voice_piece_is_declared_as_before():
+    assets, clips = voice(PIECES[:1])
+    assert assets[0].get('duration') == TL._t(Fraction(578, 25)) and len(clips) == 1
+
+
+def timed(text, start, end):
+    """A sentence and its words, the time shared evenly by word."""
+    ws = text.split()
+    step = (end - start) / len(ws)
+    return {'start_frame': start, 'end_frame': end, 'text': text}, [{'text': w, 'start_frame': round(start + i * step), 'end_frame': round(start + (i + 1) * step)} for i, w in enumerate(ws)]
+
+
+def test_a_long_sentence_is_cues_of_one_line_each_of_about_equal_length():
+    s, words = timed(LONG, 9, 233)
+    cues = E.cues([s], words, 25)
+    assert len(cues) == 4 and ' '.join(c['text'] for c in cues) == LONG   # 42 characters need four lines for it; the old rule's fourth was "homes." alone
+    assert all('\n' not in c['text'] and len(c['text']) <= 42 for c in cues)
+    assert min(len(c['text']) for c in cues) >= 20   # four lines of about 30 characters; the shortest is "and traditional homes."
+    assert cues[0]['start_frame'] == 9 and cues[-1]['end_frame'] == 233
+    assert all(a['end_frame'] == b['start_frame'] for a, b in zip(cues, cues[1:]))   # they touch, never overlap
+    for c in cues:   # each line is shown from the moment its first word is spoken
+        assert c['start_frame'] == next(w['start_frame'] for w in words if w['text'] == c['text'].split()[0])
+
+
+def test_a_short_sentence_is_one_cue_with_its_own_words():
+    s, words = timed('It kept the house cool.', 100, 150)
+    assert E.cues([s], words, 25) == [{'start_frame': 100, 'end_frame': 150, 'text': 'It kept the house cool.'}]
+
+
+def test_without_word_times_the_time_is_shared_by_characters():
+    s = {'start_frame': 0, 'end_frame': 300, 'text': LONG}
+    for words in ([], [{'text': 'India', 'start_frame': 0, 'end_frame': 10}]):   # none, and fewer than the lines need
+        cues = E.cues([s], words, 25)
+        assert len(cues) == 4 and all(len(c['text']) <= 42 and '\n' not in c['text'] for c in cues)
+        assert cues[0]['start_frame'] == 0 and cues[-1]['end_frame'] == 300
+        assert all(a['end_frame'] == b['start_frame'] and a['start_frame'] < a['end_frame'] for a, b in zip(cues, cues[1:]))
+        assert abs((cues[0]['end_frame'] - cues[0]['start_frame']) - 300 * len(cues[0]['text']) / sum(len(c['text']) for c in cues)) <= 2
+
+
+def test_a_tamil_line_without_word_times_is_divided_too():
+    text = 'இந்தியாவில் ஆயிரக்கணக்கான பாரம்பரிய கட்டிடங்கள் உள்ளன, கோயில்கள், கோட்டைகள், அரண்மனைகள் மற்றும் பாரம்பரிய வீடுகள்.'
+    cues = E.cues([{'start_frame': 50, 'end_frame': 250, 'text': text}], [], 25)
+    assert len(cues) >= 2 and all(len(c['text']) <= 42 for c in cues) and ' '.join(c['text'] for c in cues) == text
+
+
+def test_a_word_longer_than_a_line_stays_whole():
+    text = 'See ' + 'x' * 50 + ' for the whole of the long story told here.'
+    cues = E.cues([{'start_frame': 0, 'end_frame': 100, 'text': text}], [], 25)
+    assert 'x' * 50 in [c['text'] for c in cues] and ' '.join(c['text'] for c in cues) == text
+
+
+def test_two_sentences_keep_their_own_times_and_the_file_has_no_second_line():
+    a, wa = timed('One short line.', 0, 40)
+    b, wb = timed(LONG, 40, 260)
+    cues = E.cues([a, b], wa + wb, 25)
+    assert cues[0] == {'start_frame': 0, 'end_frame': 40, 'text': 'One short line.'} and cues[1]['start_frame'] == 40
+    blocks = E.srt(cues, 25).strip().split('\n\n')
+    assert len(blocks) == len(cues) and all(len(bk.split('\n')) == 3 for bk in blocks)   # number, times, one line of words

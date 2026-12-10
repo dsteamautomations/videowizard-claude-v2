@@ -59,11 +59,11 @@ def test_the_cut_list_and_the_timeline_carry_every_cut_and_the_timeline_has_no_r
     assert 'Approved-film.mp4' in TL.fcpxml('VW-9', PK['timeline'], events, [], [], [], 300)   # the late bundle keeps its reference track
 
 
-def test_the_captions_are_one_cue_per_sentence_broken_at_the_recorded_pauses_two_lines_of_42():
+def test_the_captions_are_one_line_of_42_each_broken_at_a_word_start():   # SK, 10 Dec 2026: one line; until then two lines of 42
     cues = E.cues(PK['narration']['sentences'], PK['narration']['words'], FPS)
     assert cues[0] == {'start_frame': 0, 'end_frame': 50, 'text': 'The wall stands.'}
-    assert len(cues) == 3 and all(len(l) <= 42 for c in cues for l in c['text'].split('\n')) and all(c['text'].count('\n') <= 1 for c in cues)
-    assert cues[1]['start_frame'] == 50 and cues[2]['end_frame'] == 250 and cues[1]['end_frame'] == cues[2]['start_frame']   # the split falls on a word start
+    assert len(cues) == 4 and all(len(c['text']) <= 42 and chr(10) not in c['text'] for c in cues)
+    assert cues[1]['start_frame'] == 50 and cues[3]['end_frame'] == 250 and all(a['end_frame'] == b['start_frame'] for a, b in zip(cues[1:], cues[2:]))   # each split falls on a word start
     text = E.srt(cues, FPS)
     assert text.startswith('1\n00:00:00,000 --> 00:00:02,000\nThe wall stands.\n\n2\n00:00:02,000 --> ')
     assert 'File > Import > Subtitle' in E.open_edit_text('VW-9') and 'vw delivery open --originals' in E.open_edit_text('VW-9')

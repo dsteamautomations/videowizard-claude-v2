@@ -121,7 +121,9 @@ def fcpxml(code, tl, events, narration_pieces, finishing, sfx_cues, film_frames,
             ET.SubElement(gap, 'asset-clip', ref=a_id, lane='-2', offset=_t(at), name=f"{e['marker']['name']} nat sound", start=_t(a_begin + Fraction(iv['in_frame']) / a_fps),
                           duration=_t(Fraction(iv['out_frame'] - iv['in_frame']) / a_fps), audioRole='effects.nat-sound', enabled='1')   # audioRole: the 1.9 DTD's name (review 27 Oct)
     for p in narration_pieces or []:
-        aid = asset(p.get('file') or 'Media/Voiceover/narration.mp3', 'audio', fps, p['source_out_frame'])[0]
+        # SK, 10 Dec 2026: the file is declared once, so at the end of its last piece. Until then it was declared at the end of the FIRST piece, and
+        # every later piece of a film with a pause asked for sound past the declared end (VW-31: 23 s declared of 280 s).
+        aid = asset(p.get('file') or 'Media/Voiceover/narration.mp3', 'audio', fps, max(q['source_out_frame'] for q in narration_pieces if q.get('file') == p.get('file')))[0]
         ET.SubElement(gap, 'asset-clip', ref=aid, lane='-1', offset=_t(Fraction(p['record_in_frame']) / fps), name='Voiceover', start=_t(Fraction(p['source_in_frame']) / fps),
                       duration=_t(Fraction(p['source_out_frame'] - p['source_in_frame']) / fps), audioRole='dialogue.voiceover', enabled='1')
     if reference:   # design/115: the early package has no approved film to reference
