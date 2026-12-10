@@ -176,7 +176,7 @@ def progress(session, outputs, overlays=('', '')):
     elif of_film and not of_build:
         do = f"the text overlays or the mascot changed after the proof film (version {entry['version']}) was rendered: `vw assembly render` makes it again with them, then the operator watches and listens"
     elif film['state'] != 'ready':
-        do = (f"version {entry['version']} is built from the settled fills: `vw assembly render`. Background music under the voice is the operator's choice, never asked for by the tool: "
+        do = (f"version {entry['version']} is built from the settled fills: `vw assembly render`. Background music under the voice is the operator's choice: "
               '`vw music status` says where it stands; music that is made before the render is heard in the proof film')   # SK, 10 Dec 2026
     elif seen and last['decision'] == 'accepted':
         do = '`vw assembly record --quote` with the operator\'s words (watched and listened)'
