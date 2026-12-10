@@ -165,6 +165,11 @@ def piece(conn, store, run, film_s):
     return {k: job['result'][k] for k in ('key', 'sha256', 'bytes', 'duration_s')} if ok else None
 
 
+def mark(piece):
+    """A short name for a piece with the levels it is mixed at: a proof film made with another piece, or at other levels, is another film."""
+    return hashlib.sha256(json.dumps([piece['sha256'], LOW_DB, HIGH_DB, PAUSE_S, RAMP_S]).encode()).hexdigest()[:8]
+
+
 def view(conn, store, run, film_s):
     """Where the film's music stands and what to do next, in plain words for the assistant to pass on."""
     m = load(store, run)
