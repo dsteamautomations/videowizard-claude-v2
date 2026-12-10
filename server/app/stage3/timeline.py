@@ -55,7 +55,7 @@ def timecode_note(clips, used_ids):
             "Relink by file name and length.\n") if bad else ''
 
 
-def fcpxml(code, tl, events, narration_pieces, finishing, sfx_cues, film_frames, reference=True, captions=None, overlays=None):
+def fcpxml(code, tl, events, narration_pieces, finishing, sfx_cues, film_frames, reference=True, captions=None, overlays=None, music=None):
     """design/107 §5. events: delivery.resolve_events rows (file, kind, source/record frames, source_fps, zoom, pan, tilt, rotation, colour group, marker, a2).
     One gap the length of the film is the primary story; every cut, the voiceover (lane -1), the nat sound (lane -2) and the switched-off reference track
     (lane 2) connect to it, so every offset is a film time."""
@@ -130,6 +130,9 @@ def fcpxml(code, tl, events, narration_pieces, finishing, sfx_cues, film_frames,
         aid = asset(p.get('file') or 'Media/Voiceover/narration.mp3', 'audio', fps, p['source_out_frame'])[0]
         ET.SubElement(gap, 'asset-clip', ref=aid, lane='-1', offset=_t(Fraction(p['record_in_frame']) / fps), name='Voiceover', start=_t(Fraction(p['source_in_frame']) / fps),
                       duration=_t(Fraction(p['source_out_frame'] - p['source_in_frame']) / fps), audioRole='dialogue.voiceover', enabled='1')
+    if music:   # background music (SK, 10 Dec 2026): {'file', 'frames'}: the piece with its levels in it, on its own audio track from the first frame for the film's
+        aid = asset(music['file'], 'audio', fps, max(int(music.get('frames') or 0), film_frames))[0]   # length; the file is declared whole, its spare past the film is the editor's
+        ET.SubElement(gap, 'asset-clip', ref=aid, lane='-3', offset='0s', name='Music', start='0s', duration=_t(Fraction(film_frames) / fps), audioRole='music.background', enabled='1')
     if reference:   # design/115: the early package has no approved film to reference
         ref = asset('Approved-film.mp4', 'reference', fps, film_frames)[0]
         ET.SubElement(gap, 'asset-clip', ref=ref, lane='2', offset='0s', name=REFERENCE, start='0s', duration=_t(Fraction(film_frames) / fps), format=main, enabled='0')

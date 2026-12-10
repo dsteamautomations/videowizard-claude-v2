@@ -176,7 +176,8 @@ def progress(session, outputs, overlays=('', '')):
     elif of_film and not of_build:
         do = f"the text overlays or the mascot changed after the proof film (version {entry['version']}) was rendered: `vw assembly render` makes it again with them, then the operator watches and listens"
     elif film['state'] != 'ready':
-        do = f"version {entry['version']} is built from the settled fills: `vw assembly render`"
+        do = (f"version {entry['version']} is built from the settled fills: `vw assembly render`. Background music under the voice is the operator's choice: "
+              '`vw music status` says where it stands; music that is made before the render is heard in the proof film')   # SK, 10 Dec 2026
     elif seen and last['decision'] == 'accepted':
         do = '`vw assembly record --quote` with the operator\'s words (watched and listened)'
     elif seen and last['decision'] == 'rejected':
@@ -454,12 +455,15 @@ def render(conn, store, user, run):
     from .. import mascot_stage, overlay_stage
     laid = mascot_stage.film_rows(mascot_stage.session_of(store, run)) + overlay_stage.film_rows(overlay_stage.session_of(store, run))   # text overlays, 28 Nov 2026: laid over the joined film; a changed overlay is a new film
     laid_digest = S2.digest(laid)[:8] if laid else ''
-    if done.get('status') == 'ready' and done.get('digest') == entry['digest'] and done.get('result') and (done.get('overlays') or '') == laid_digest:
+    s2 = S2.session_of(store, run)
+    pk = S2._package(store, s2)
+    from .. import music as MU   # background music, 10 Dec 2026: the piece the operator approved, when there is one that covers the film; a film without music is asked for exactly as before
+    piece = MU.piece(conn, store, run, assembly['duration_frames'] / pk['timeline']['fps'])
+    tune = MU.mark(piece) if piece else ''
+    if done.get('status') == 'ready' and done.get('digest') == entry['digest'] and done.get('result') and (done.get('overlays') or '') == laid_digest and (done.get('music') or '') == tune:
         save_session(store, run, session)
         return {'job_id': done['job_id'], 'version': entry['version'], 'frames': done.get('frames'), 'paid': False, 'ready': True,
                 'next': 'the film of this build is already rendered; nothing was queued: `vw assembly fetch`, then the operator watches and listens'}
-    s2 = S2.session_of(store, run)
-    pk = S2._package(store, s2)
     rows = {r['sub_clip_id']: r for r in pk['sub_clips']}
     items = []
     for ev in assembly['events']:
@@ -492,15 +496,18 @@ def render(conn, store, user, run):
                               'hold_last_frame': ev['end_policy'] == 'hold_last', 'a2': [], 'normalised_key': key(run, f"normalised/{ev['shot_id']}.mp4"),
                               'dissolve_into_next': ev.get('dissolve_into_next') or 0})   # design/71 P4
     open_job = session['renders'].get('assembly')
-    if open_job and open_job.get('status') in ('queued', 'running') and open_job.get('digest') == entry['digest'] and (open_job.get('overlays') or '') == laid_digest:
+    if open_job and open_job.get('status') in ('queued', 'running') and open_job.get('digest') == entry['digest'] and (open_job.get('overlays') or '') == laid_digest and (open_job.get('music') or '') == tune:
         raise Problem(409, 'JOB_OPEN', 'The assembly film is already rendering.', job_id=open_job['job_id'])
     plan = {'kind': 'assembly', 'items': items, 'timeline': pk['timeline'], 'narration_key': s2['package']['narration_key'], 'narration': s2['package'].get('narration'), 'version': entry['version'], 'digest': entry['digest'],
-            'out_key': key(run, f"assembly-v{entry['version']}-{entry['digest'][:8]}{'-o' + laid_digest if laid else ''}.mp4"), 'upload_normalised': True, 'overlays': laid}   # design/46 11.1: its own kind, the full size
+            'out_key': key(run, f"assembly-v{entry['version']}-{entry['digest'][:8]}{'-o' + laid_digest if laid else ''}{'-m' + tune if piece else ''}.mp4"), 'upload_normalised': True, 'overlays': laid}   # design/46 11.1: its own kind, the full size
     frames = sum(int(it.get('timeline_frames') or 0) for it in items)   # design/46 11.4
+    if piece:   # where the music rises is worked out here, from the word times, so the worker and a language film read it from the plan
+        plan['music'] = {**{k: piece[k] for k in ('key', 'sha256', 'bytes')}, 'track_key': plan['out_key'][:-4] + '-music.wav',
+                         'rises': [[round(a, 3), round(b, 3)] for a, b in MU.rises((pk.get('narration') or {}).get('words'), pk['timeline']['fps'], assembly['duration_frames'])]}
     rk = S2.save_json(store, key(run, f"render-assembly-v{entry['version']}.json"), plan)
     job = conn.execute("insert into vw2_jobs(run_id, stage, unit, provider, request, request_id) values (%s,'assembly','assembly','render',%s, gen_random_uuid()) returning id",
                        (run['id'], Jsonb({'kind': 'render', 'film': 'assembly', 'plan_key': rk['key'], 'out_key': plan['out_key']}))).fetchone()
-    session['renders']['assembly'] = {'job_id': str(job['id']), 'status': 'queued', 'digest': entry['digest'], 'version': entry['version'], 'out_key': plan['out_key'], 'frames': frames, 'overlays': laid_digest}
+    session['renders']['assembly'] = {'job_id': str(job['id']), 'status': 'queued', 'digest': entry['digest'], 'version': entry['version'], 'out_key': plan['out_key'], 'frames': frames, 'overlays': laid_digest, **({'music': tune} if piece else {})}
     save_session(store, run, session)
     return {'job_id': str(job['id']), 'version': entry['version'], 'frames': frames, 'paid': False, 'next': 'wait with `vw assembly status --wait 900`, then fetch; the operator watches and listens'}
 
@@ -589,11 +596,15 @@ def record(conn, store, user, run, quote):
     for f in files:
         jobs.record_file(conn, run['id'], 'assembly', f['key'], f['name'], f['sha256'], f['bytes'], 'application/json' if f['name'].endswith('.json') else 'video/mp4')
     rec = film['result'].get('record') or {}
+    mu = film['result'].get('music')   # background music, 10 Dec 2026: the piece as made and the piece with its levels in it, both for the editor's package
+    for name, f, mime in ([('music.mp3', mu, 'audio/mpeg'), ('music-levelled.wav', mu['track'], 'audio/wav')] if mu else []):
+        files.append({'name': name, **{k: f[k] for k in ('key', 'sha256', 'bytes')}, 'location': 'storage', 'receipt': True})
+        jobs.record_file(conn, run['id'], 'assembly', f['key'], name, f['sha256'], f['bytes'], mime)
     summary = {'version': entry['version'], 'assembly_digest': entry['digest'], 'master_digest': assembly['master_digest'], 'duration_frames': assembly['duration_frames'],
                'film': {'sha256': film['result']['sha256'], 'duration_s': film['result'].get('duration_s'), 'bytes': film['result']['bytes']},
                'loudness': {'a1': rec.get('a1_measured'), 'a1_gain_db': rec.get('a1_gain_db'), 'mix': rec.get('mix'), 'check': rec.get('loudness_check')}, 'a2_pieces': rec.get('a2_pieces'),
                'stabilized': [e['sub_clip_id'] for e in assembly['events'] if e.get('stabilize')], 'fills': len([e for e in assembly['events'] if e['kind'] == 'fill']),
-               'finishing': assembly['finishing'], 'sfx_cues': len(assembly['sfx_cues']), 'review': {k: last[k] for k in ('decision', 'notes', 'frame_notes', 'quote')}}
+               'finishing': assembly['finishing'], 'sfx_cues': len(assembly['sfx_cues']), 'review': {k: last[k] for k in ('decision', 'notes', 'frame_notes', 'quote')}, **({'music': rec.get('music') or {}} if mu else {})}
     out = core.output(conn, user, run, {'stage': 'assembly', 'files': files, 'accepted_quote': quote, 'summary': summary})
     session['recorded']['assembly'] = str(out['id'])
     save_session(store, run, session)

@@ -58,16 +58,20 @@ def checklist_of(assembly_summary, pk, master_summary, brief=None):
         items.append({'where': c.get('start_tc', ''), 'item': f"A3 SFX to source: {c.get('sfx_type')} — {c.get('description')}"})
     rows = {r['sub_clip_id']: r for r in pk['sub_clips']}
     groups = sorted({r['color_group'] for r in rows.values() if r.get('color_group')})
+    mu = assembly_summary.get('music')   # background music, 10 Dec 2026: a film made with music says where it lies; a film without it keeps the two lines of before
     check = ((assembly_summary.get('loudness') or {}).get('check') or {})   # design/47 12.3: what the film is, not the blueprint's figures for a film with music
     measured = (f"measured {check['integrated_lufs']} LUFS, peak {check['true_peak_dbfs']} dBTP" if check.get('integrated_lufs') is not None and check.get('true_peak_dbfs') is not None
                 else 'not measured')
     items += [*([{'where': 'Fairlight', 'item': 'A2 nat-sound pieces are placed at unity in the timeline; the film used 4-frame fades and −27 dBFS peaks (API cannot set fades); match if re-rendering'}]
                 if rows else []),   # SK, 23 Nov 2026: a cut with no clip has no camera sound to match
-              {'where': 'Fairlight bus', 'item': f"Master bus: the approved film is rendered to {check.get('integrated_target_lufs', -16)} LUFS integrated (the narration's target; v2 adds no music) "
+              {'where': 'Fairlight bus', 'item': f"Master bus: the approved film is rendered to {check.get('integrated_target_lufs', -16)} LUFS integrated (the narration's target; {'the background music is in the mix, low under the voice' if mu else 'v2 adds no music'}) "
                                                 f"with a {check.get('peak_ceiling_dbtp', -3)} dBTP ceiling; it {measured}. Keep that if re-rendering"},
               {'where': 'Deliver page', 'item': 'Subtitles: burn in or deliver the SRT alongside (SRT is in the package)'},
               {'where': 'Deliver page', 'item': format_line(((brief or {}).get('production') or {}).get('format'))},   # design/53 L7
               {'where': 'Color page', 'item': 'Colour groups from the logs: ' + (', '.join(groups) if groups else 'none')},
+              {'where': 'Music track', 'item': f"Background music is already on its own audio track, from the first frame: `Media/Music/music-levelled.wav`, with its levels in it "
+                                               f"({mu.get('low_db', -28):g} dB under the voice, up to {mu.get('high_db', -18):g} dB in a silence of the voice; every change is a ramp). Keep that track at 0 dB. "
+                                               'It runs on past the end of the film at the low level, for a closing. `Media/Music/music.mp3` is the same piece at full level, to set the levels by hand instead'} if mu else
               {'where': 'A4', 'item': 'Add background music on A4, ducked −28 to −32 dBFS under narration, swells to −18 dBFS in pauses (none in v2)'}]
     return items
 
@@ -203,6 +207,11 @@ def visuals_info(store, run, outputs):
     return out
 
 
+MUSIC_NOTE = ('\nBackground music: `Media/Music/music-levelled.wav` lies on its own audio track from the first frame, with its levels already in it: low under the voice, up in the silences '
+              'of the voice. Leave that track at 0 dB: lowering it again makes the music too quiet. The file runs on past the end of the film at the low level, for a closing. '
+              '`Media/Music/music.mp3` is the same piece at full level, for an editor who sets the levels by hand.\n')   # SK, 10 Dec 2026; until then the editor added music by hand
+
+
 def bundle(conn, store, user, run, outputs):
     target, lang = run, None   # `target`: the run the package is of and is written under; `run` and `outputs` below are the film the picture is read from
     from .. import language as LG
@@ -231,7 +240,15 @@ def bundle(conn, store, user, run, outputs):
     for f in ([lang['narration'], lang['timing']] if lang else voice_o['files']):
         if f['name'] in ('narration.mp3', 'timing.json', 'narration.wav', 'Timing.csv'):
             files.append({'role': 'narration', 'name': layout('narration', f['name']), **{k: f[k] for k in ('key', 'sha256', 'bytes')}})
+    tune = {f['name']: f for f in asm_o['files'] if f['name'] in ('music.mp3', 'music-levelled.wav')}   # background music, 10 Dec 2026: the piece as made, and the piece with its levels in it
+    if lang:   # a language film has its own levels on the source film's piece
+        tune['music-levelled.wav'] = lang.get('music')
+    tune = tune if tune.get('music.mp3') and tune.get('music-levelled.wav') else None   # a film made without music: neither file, the package as before
+    if tune:
+        files.append({'role': 'music', 'name': layout('music', 'music-levelled.wav'), **{k: tune['music-levelled.wav'][k] for k in ('key', 'sha256', 'bytes')}})
     own = len(files)   # a language run: every file after these is the source film's
+    if tune:
+        files.append({'role': 'music', 'name': layout('music', 'music.mp3'), **{k: tune['music.mp3'][k] for k in ('key', 'sha256', 'bytes')}})
     used_clips = {}
     for ev in assembly['events']:
         if ev['kind'] == 'event':
@@ -277,6 +294,7 @@ def bundle(conn, store, user, run, outputs):
     if lang:   # the source film's files are not copied: they stay with the source and are named from it, as a library clip is
         files[own:] = [f if f['role'] == 'brand' else {**f, 'source_film': f.get('source_film') or run['code']} for f in files[own:]]
     fps = pk['timeline']['fps']
+    music = {'file': layout('music', 'music-levelled.wav'), 'frames': round(float((asm_o['summary'].get('music') or {}).get('seconds') or 0) * fps)} if tune else None
     table = editors_table(assembly['events'], fps, vis, ((brief_summary.get('production') or {}).get('format')))
     shots = ai_shots(assembly['events'], fps, vis)
     md = '# Human finishing checklist\n\n' + '\n'.join(f"- [{i['where']}] {i['item']}" for i in checklist) + '\n' + editors_table_md(table)
@@ -291,6 +309,7 @@ def bundle(conn, store, user, run, outputs):
                     f"(`{layout('narration', 'narration.wav')}`, as long as the film, laid from the first frame) and the subtitles are {lang['link']['name']}. "
                     f"A file that {run['code']}'s package already holds is the same file.\n" if lang else '')
                  + TL.timecode_note(clips.values(), {e['clip_id'] for e in events if e.get('clip_id')})
+                 + (MUSIC_NOTE if tune else '')
                  + layers_note(overlay_rows) + titles_note
                  + ('The approved film already shows them: switch these tracks off when comparing the timeline with it.\n' if overlay_rows else '')).encode('utf-8')
     pieces = [{'file': layout('narration', 'narration.mp3'), 'source_in_frame': p['source_start_frame'], 'source_out_frame': p['source_end_frame'], 'record_in_frame': p['timeline_start_frame']}
@@ -299,7 +318,7 @@ def bundle(conn, store, user, run, outputs):
         pieces = [{'file': layout('narration', 'narration.wav'), 'source_in_frame': 0, 'source_out_frame': assembly['duration_frames'], 'record_in_frame': 0}]
     used = [e['clip_id'] for e in events if e.get('clip_id')]
     cuts_per_clip = {cid: used.count(cid) for cid in set(used)}
-    timeline_files = {f"{target['code']}.fcpxml": (TL.fcpxml(target['code'], pk['timeline'], events, pieces, asm_o['summary'].get('finishing') or [], assembly.get('sfx_cues') or [], assembly['duration_frames'], overlays=overlay_rows).encode('utf-8'), 'application/xml'),
+    timeline_files = {f"{target['code']}.fcpxml": (TL.fcpxml(target['code'], pk['timeline'], events, pieces, asm_o['summary'].get('finishing') or [], assembly.get('sfx_cues') or [], assembly['duration_frames'], overlays=overlay_rows, music=music).encode('utf-8'), 'application/xml'),
                       f"{target['code']}.edl": (TL.edl(target['code'], pk['timeline'], events).encode('utf-8'), 'text/plain'),
                       'Relink-list.csv': (TL.relink_csv(clips.values(), set(used), cuts_per_clip).encode('utf-8'), 'text/csv')}   # design/107 slice 1; defect 59: a library clip is a camera file to relink too
     generated = {**timeline_files, 'Subtitles.srt': (srt, 'text/plain'), 'Finishing-checklist.md': (md.encode('utf-8'), 'text/markdown'), 'Finishing-checklist.json': (json.dumps(checklist, ensure_ascii=False, indent=1).encode('utf-8'), 'application/json'),
@@ -315,7 +334,7 @@ def bundle(conn, store, user, run, outputs):
                 'assembly_digest': asm_o['summary']['assembly_digest'], 'timeline': pk['timeline'], 'files': files, 'resolve_events': events, 'narration_pieces': pieces,
                 'timeline_file': layout('generated', f"{target['code']}.fcpxml"), 'film_frames': assembly['duration_frames'], 'cuts': len(events),   # design/107: what Step D checks against
                 'camera_copies': media_o['summary'].get('copies'),   # design/107 §6: the delivery reminds the operator to relink
-                'overlays': [{k: o[k] for k in ('id', 'file', 'record_in_frame', 'record_out_frame', 'track')} for o in overlay_rows]}
+                'overlays': [{k: o[k] for k in ('id', 'file', 'record_in_frame', 'record_out_frame', 'track')} for o in overlay_rows], **({'music': music} if tune else {})}
     mk = S2.save_json(store, key(target, 'delivery/manifest.json'), manifest)
     for f in files + [{'name': 'manifest.json', **mk}]:
         if not f.get('source_film'):   # a file of another film keeps that film's record
@@ -525,6 +544,8 @@ def layout(role, name, fills=None):
         return ('Media/AI/' if name in (fills or set()) else 'Media/Camera/Stabilised/') + name
     if role == 'narration':
         return 'Media/Voiceover/' + name
+    if role == 'music':   # background music, 10 Dec 2026
+        return 'Media/Music/' + name
     if role == 'overlay':   # text overlays, 28 Nov 2026: the transparent clips
         return 'Media/Overlays/' + name
     if role == 'ai':   # design/115: the raw AI files of the early package
@@ -720,6 +741,7 @@ def conversion_keys(store, run, outputs):
     asm = next((o for o in outputs if o['stage'] == 'assembly' and o.get('unit') is None), None)
     if asm:
         keep.add(f"{rid}/stage3/render-assembly-v{(asm.get('summary') or {}).get('version')}.json")
+        keep.update(f['key'] for f in asm.get('files') or [] if f.get('name') == 'music.mp3')   # background music, 10 Dec 2026: a language film made later plays the same piece
     try:
         keep.add(S2.session_of(store, run)['package']['key'])
     except (Problem, KeyError, TypeError):

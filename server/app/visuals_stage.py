@@ -1313,7 +1313,8 @@ def budget(conn, store, run, outputs):
         r = routes(current_plan(store, session), _fps(session) or 25)
         planned = {'images': r['images_estimated'], 'video_seconds': r['seconds']['video'], 'inr': plan_estimate(run, r)}
     cap = cap_of(session)
-    return {**sp, 'cap_inr': cap, 'left_inr': round(cap - sp['spent_inr'], 2), 'planned': planned}
+    from . import music   # background music, 10 Dec 2026: shown beside the visuals spend as its own line, never counted against the visuals limit
+    return {**sp, 'cap_inr': cap, 'left_inr': round(cap - sp['spent_inr'], 2), 'planned': planned, 'music': music.spend(conn, run)}
 
 
 # ---------- design/65 B6: the treatment as a record ----------

@@ -441,7 +441,7 @@ def timeline_narration(r, narration, pieces, total_frames, out):
     return out
 
 
-def render_film(kind, plan, sources, narration, work, timeline, narration_plan=None, cache=None):
+def render_film(kind, plan, sources, narration, work, timeline, narration_plan=None, cache=None, music=None):
     """plan: {'items': [...]} where each item is {'kind': 'slate', 'lines': [...]} or
     {'kind': 'event', 'sub_clip_id', 'clip': {'id','name','sha256','fps','rotation_deg','hdr'}, 'source_in_frame', 'source_out_frame', 'timeline_frames', 'crop_rect', 'hold_last_frame',
      'a2': [{'in_frame','out_frame'}]} and, for the review film, {'kind': 'narration', 'start_s', 'end_s'} markers before each option; the master uses the whole narration.
@@ -552,7 +552,13 @@ def render_film(kind, plan, sources, narration, work, timeline, narration_plan=N
         lst = r.work / 'a1.txt'
         lst.write_text(''.join(f"file '{Path(p).as_posix()}'\n" for p in a1_parts), encoding='utf-8')
         run([ffmpeg(), '-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', str(lst), '-af', f'volume={gain:.2f}dB,apad', '-t', f'{length_s:.6f}', '-ar', '48000', '-ac', '2', str(a1)])
-    mixed = r.mix(a1, a2_pieces, length_s, r.work / f'{kind}-mix.wav', limit=kind in DELIVERED)
+    levelled, music_record = None, None
+    if music:   # background music (SK, 10 Dec 2026): {'path', 'rises': [[start s, end s]]}. The whole piece with its levels in it, low under the words and up in the
+        from .. import music as MU   # silences; the film takes its own length of it, the rest is the editor's spare. Until then a film had no music.
+        levelled = r.work / 'music-levelled.wav'
+        run([ffmpeg(), '-y', '-v', 'error', '-i', str(music['path']), '-af', MU.volume_filter([tuple(x) for x in music['rises']], length_s), '-ar', '48000', '-ac', '2', str(levelled)])
+        music_record = {'rises': len(music['rises']), 'low_db': MU.LOW_DB, 'high_db': MU.HIGH_DB, 'piece_lufs': (r.loudness(music['path']) or {}).get('integrated_lufs'), 'seconds': round(duration_of(levelled), 3)}   # the piece's own loudness, to tune the levels by
+    mixed = r.mix(a1, a2_pieces + ([levelled] if levelled else []), length_s, r.work / f'{kind}-mix.wav', limit=kind in DELIVERED)
     film = r.mux(picture, mixed, r.work / f'{kind}.mp4')
     codec = 'h264 high yuv420p bt709 / aac 48k stereo'
     if kind in WATCHED_SIZE:   # before design/43: a 1080p render then a 720p copy, 16 min on VW-3's third review round
@@ -567,4 +573,4 @@ def render_film(kind, plan, sources, narration, work, timeline, narration_plan=N
                   'a2_pieces': sum(1 for p in a2_pieces if p), 'mix': master_loudness, 'loudness_check': check, 'codec': codec,
                   'normalised_segments': [(it.get('normalised_key'), str(seg)) for it, seg in normalised if it.get('normalised_key')],
                   **({'look_alike': look_alike} if look_alike is not None else {}), **({'bars': r.padded} if r.padded else {}),   # design/91 N15
-                  **({'states_missing': shown} if shown else {})}   # design/91 N12
+                  **({'states_missing': shown} if shown else {}), **({'music': music_record} if music_record else {})}   # design/91 N12

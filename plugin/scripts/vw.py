@@ -2359,6 +2359,7 @@ def cmd_visuals(a):
         over = (out.get('spent_inr', 0) + p.get('inr', 0)) > out.get('cap_inr', 0)
         emit(out, 0, f"Visuals spend ₹{out.get('spent_inr', 0):,.0f} of cap ₹{out.get('cap_inr', 0):,.0f} (₹{out.get('left_inr', 0):,.0f} left); images: {out.get('images', 0) - out.get('fixes', 0)} requested + {out.get('fixes', 0)} fixes; the current plan still needs about ₹{p.get('inr', 0):,.0f}"
              + (f"; of the spend, the mascot: ₹{mc['inr']:,.0f} ({mc.get('pictures', 0)} end-pose picture(s), {mc.get('video_seconds', 0):g} s of video)" if mc.get('inr') else '')
+             + (f"; background music, not counted in the visuals limit: {out['music']['pieces']} piece(s), {out['music']['usd']:.2f} US dollars" if (out.get('music') or {}).get('pieces') else '')
              + (" — over the cap: narrow the plan and tell the operator the spend. Only the owner can set another figure for this film, from their own sign-in (`vw visuals cap`): tell the operator to ask the owner." if over else '.'))   # design/74 L26; design/207
     if a.what == 'cap':   # design/207: the owner sets another cost limit for this one film, with their words
         try:
@@ -3903,6 +3904,21 @@ def _named(rows, key, limit=12):
     return '; '.join('{} {}'.format(r['id'], r[key]) for r in rows[:limit]) + more
 
 
+def cmd_music(a):
+    """Background music under the voice (SK, 10 Dec 2026), the operator's choice, at the assembly step once the film is built. `vw music status` says
+    where it stands and the one next thing. `words --text "..."` sends the description (the assistant's proposal; with `--quote` it is the operator's
+    change); `approve --quote` records the operator's yes; `make` makes the piece (paid; `--again` asks for another piece); `none --quote` records that
+    the film gets no music. The next proof film (`vw assembly render`) plays the piece low under the voice and up in the silences."""
+    path = '/api/runs/{}/music'.format(active()['run_id'])
+    if a.what == 'status':
+        out = call('GET', path)
+    else:
+        if a.what in ('approve', 'none') and not (a.quote or '').strip():
+            emit({'action': 'refused', 'message': 'Ask the operator, then pass their own words with --quote.'}, 2)
+        out = write(path, {'what': a.what, 'words': a.text or '', 'quote': a.quote or '', 'again': bool(a.again)})
+    emit(out, 0, out.get('next'))
+
+
 def cmd_language(a):
     """The language stage of a language run (30 Nov 2026; a run of its own, made by `vw convert`, since 1 Dec 2026). The run has one language, so
     `--language` may be left out. `vw language status` says where it stands and brings the spoken sample to play and the language film to watch.
@@ -4431,6 +4447,8 @@ def build_parser():
     s = sub.add_parser('mascot', help='the mascot (1 Dec 2026): a client\'s character at chosen moments, after the text overlays'); s.add_argument('what', choices=['start', 'library', 'add', 'clip', 'list', 'show', 'new', 'approve', 'remove', 'change']); s.add_argument('item', nargs='?'); s.add_argument('--file')
     s.add_argument('--pose'); s.add_argument('--approve-pose', dest='approve_pose', action='store_true'); s.add_argument('--video')
     s.add_argument('--answer', choices=['yes', 'none']); s.add_argument('--name'); s.add_argument('--lock'); s.add_argument('--pictures'); s.add_argument('--best-for', dest='best_for'); s.add_argument('--quote'); s.set_defaults(fn=cmd_mascot)
+    s = sub.add_parser('music', help="background music under the voice, the operator's choice: the description, their yes, the paid make"); s.add_argument('what', choices=['status', 'words', 'approve', 'none', 'make'])
+    s.add_argument('--text'); s.add_argument('--quote'); s.add_argument('--again', action='store_true'); s.set_defaults(fn=cmd_music)
     s = sub.add_parser('language', help='the language stage of a language run (made by `vw convert`): start, the words, the narration, the language film'); s.add_argument('what', choices=['start', 'list', 'words', 'approve', 'status', 'make', 'accept'])
     s.add_argument('--language'); s.add_argument('--voice'); s.add_argument('--sample'); s.add_argument('--file'); s.add_argument('--quote'); s.add_argument('--text', help='the on-screen text: same (as in the base film) or language'); s.set_defaults(fn=cmd_language)
     for key, helptext in (('category', "the film's video category, read from the script and confirmed by the operator (design/137)"),

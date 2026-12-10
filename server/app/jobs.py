@@ -147,6 +147,8 @@ def job_entry(row, status, result, error, cost=None):
         n, reused = cost.get('pieces') or 1, cost['reused_pieces']
         facts.append('new recording' if not reused else 'reused recording, nothing charged' if reused >= n else f'{reused} of {n} pieces reused')
         facts.append(f"{cost.get('characters', 0)} characters charged")
+    if isinstance(cost, dict) and cost.get('usd') is not None:   # background music, 10 Dec 2026: priced by its length
+        facts.append(f"{float(cost['usd']):.2f} US dollars of music")
     text = f"{req.get('kind') or row['stage']} job {status}" + (f"; {'; '.join(facts)}" if facts else '') + (f"; error: {str(error)[:500]}" if error else '')
     return {'run_id': row['run_id'], 'stage': row['stage'], 'kind': 'result', 'about': f"{ref.get('kind') or req.get('kind') or ''} {name}".strip(), 'rule': '',
             'entry': text, 'by_kind': 'server', 'by_name': '', 'quote': '', 'request_id': None}

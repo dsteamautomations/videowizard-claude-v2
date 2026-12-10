@@ -309,7 +309,7 @@ def refresh(conn, store, run, session):
         if f.get('job_id') and f.get('status') in ('queued', 'running'):
             job = conn.execute('select status, result, error from vw2_jobs where id=%s and run_id=%s', (f['job_id'], run['id'])).fetchone() or {'status': 'failed', 'error': 'the film did not reach the worker', 'result': None}
             if job['status'] != f['status']:
-                f.update(status=job['status'], error=job['error'], result={k: (job['result'] or {}).get(k) for k in ('key', 'sha256', 'bytes', 'duration_s', 'track')} if job['status'] == 'ready' else None)
+                f.update(status=job['status'], error=job['error'], result={k: (job['result'] or {}).get(k) for k in ('key', 'sha256', 'bytes', 'duration_s', 'track', 'music') if k != 'music' or (job['result'] or {}).get(k)} if job['status'] == 'ready' else None)
                 changed = True
     return changed
 
@@ -731,6 +731,10 @@ def queue_film(conn, store, run, entry, base):
     there = lambda it: {'clip': {**it['clip'], 'key': f"{src}/media/{it['clip']['name']}"}} if src and it.get('clip') and not it['clip'].get('key') else {}
     made = {**plan, 'items': [{**it, 'normalised_key': None, **there(it)} for it in plan['items']], 'narration_key': n['audio_key'], 'narration': {'pieces': pieces, 'total_frames': total},
             'out_key': f'{folder}/film-{d[:12]}.mp4', 'track_key': f'{folder}/track-{d[:12]}.wav', 'language': entry['code'], 'digest': d}
+    if plan.get('music'):   # background music, 10 Dec 2026: the base film's own piece (nothing is paid again), with the rises of this language's voice
+        from . import music as MU
+        spoken = [{'start_frame': round(r['start_s'] * fps), 'end_frame': round(r['end_s'] * fps)} for r in n['fit']]
+        made['music'] = {**plan['music'], 'rises': [[round(a, 3), round(b, 3)] for a, b in MU.rises(spoken, fps, total)], 'track_key': f'{folder}/music-{d[:12]}.wav'}
     rk = S2.save_json(store, f'{folder}/render-{d[:12]}.json', made)
     job = conn.execute("insert into vw2_jobs(run_id, stage, unit, provider, request, request_id) values (%s,'language',%s,'render',%s, gen_random_uuid()) returning id",
                        (run['id'], entry['code'], Jsonb({'kind': 'render', 'film': 'language', 'plan_key': rk['key'], 'out_key': made['out_key']}))).fetchone()
@@ -799,7 +803,8 @@ def record(conn, store, user, run, entry, items_, source_outputs, base):
     w.writerow(['Line', 'Start s', 'End s', 'Played faster by %', 'Starts late by s', 'Source', name])
     for r in n['fit']:
         w.writerow([r['id'], r['start_s'], r['end_s'], round((r['speed'] - 1) * 100, 1), r['late_s'], eng.get(r['id'], ''), n['texts'][r['id']]])
-    files = [{'name': 'assembly.mp4', **{k: res[k] for k in ('key', 'sha256', 'bytes')}}, {'name': 'narration.wav', **{k: res['track'][k] for k in ('key', 'sha256', 'bytes')}}]
+    files = [{'name': 'assembly.mp4', **{k: res[k] for k in ('key', 'sha256', 'bytes')}}, {'name': 'narration.wav', **{k: res['track'][k] for k in ('key', 'sha256', 'bytes')}},
+             *([{'name': 'music-levelled.wav', **{k: res['music']['track'][k] for k in ('key', 'sha256', 'bytes')}}] if res.get('music') else [])]   # music, 10 Dec 2026: this film's own levels on the base film's piece
     for fname, data in (('Subtitles.srt', srt), ('Timing.csv', table.getvalue())):
         blob, k = data.encode('utf-8'), f"{run['id']}/languages/{entry['code']}/{fname}"
         store.put(k, blob, 'text/plain')
@@ -834,7 +839,7 @@ def for_package(conn, store, run, outputs, packaged=None):
         raise Problem(409, 'SOURCE_CHANGED', f"The package of this run was not built from the proof film {link['code']} has on record now, so it is out of date. "
                                              'Build it again: `vw delivery bundle`.')
     f = {x['name']: x for x in mine['files']}
-    return {'link': link, 'source': source, 'outputs': source_outputs, 'source_film_sha256': base['film']['sha256'], 'film': f['assembly.mp4'], 'narration': f['narration.wav'], 'timing': f['Timing.csv'],
+    return {'link': link, 'source': source, 'outputs': source_outputs, 'source_film_sha256': base['film']['sha256'], 'film': f['assembly.mp4'], 'narration': f['narration.wav'], 'timing': f['Timing.csv'], 'music': f.get('music-levelled.wav'),
             'srt': store.get(f['Subtitles.srt']['key'])}
 
 

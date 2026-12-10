@@ -48,11 +48,21 @@ def process(job):
                     sources[st['file']['sha256']] = _source(store, job['run_id'], {**st['file'], 'key': st['file']['key']}, work)
         narration = work / 'narration.mp3'
         narration.write_bytes(store.get(plan['narration_key']))
+        mu = plan.get('music')   # background music, 10 Dec 2026: the piece and where it rises; no such entry, no music, the film as before
+        if mu:
+            try:
+                blob = store.get(mu['key'])
+            except (Problem, KeyError):
+                blob = b''
+            if hashlib.sha256(blob).hexdigest() != mu['sha256']:
+                raise Problem(502, 'STORAGE', 'The music file of this film is lost or damaged on the server, so the film was not made. Make the music again: `vw music make --again` (a paid call), '
+                                              'or go on without music: `vw music none --quote "<the operator\'s words>"`. Then `vw assembly render`.')
+            (work / 'music.mp3').write_bytes(blob)
         items = [({'kind': 'slate', 'frames': it['timeline_frames'], 'lines': ['Made with AI later', str(it['beat_id']), f"Time: {it['timeline_frames'] / float(plan['timeline']['fps']):.1f} s", 'AI video or animation (visuals stage)']} if it.get('gap') else it)
                  for it in plan['items']]
         t0 = time.monotonic()
         cache = (CACHE / str(job['run_id']) / 'cache') if plan['kind'] in R.DELIVERED else None   # design/46 11.7: reused across versions, removed at close
-        film, record = R.render_film(plan['kind'], {'items': items}, sources, narration, work, plan['timeline'], plan.get('narration'), cache=cache)
+        film, record = R.render_film(plan['kind'], {'items': items}, sources, narration, work, plan['timeline'], plan.get('narration'), cache=cache, **({'music': {'path': work / 'music.mp3', 'rises': mu['rises']}} if mu else {}))
         if plan.get('overlays'):   # text overlays, 28 Nov 2026 (part H): the approved clips over the joined film, the sound untouched
             from .. import overlay_jobs
             laid = []
@@ -67,6 +77,11 @@ def process(job):
             blob = (work / 'narration-timeline.wav').read_bytes()
             store.put(plan['track_key'], blob, 'audio/wav')
             track = {'key': plan['track_key'], 'sha256': hashlib.sha256(blob).hexdigest(), 'bytes': len(blob)}
+        music = None
+        if mu:   # the music with its levels in it, kept for the editor's package
+            blob = (work / 'music-levelled.wav').read_bytes()
+            store.put(mu['track_key'], blob, 'audio/wav')
+            music = {**{k: mu[k] for k in ('key', 'sha256', 'bytes')}, 'track': {'key': mu['track_key'], 'sha256': hashlib.sha256(blob).hexdigest(), 'bytes': len(blob)}}
         record['elapsed_s'] = round(time.monotonic() - t0, 1)   # design/43 7.2: the measured speed feeds the tool's estimate
         record['frames_per_s'] = round(record['frames'] / record['elapsed_s'], 1) if record['elapsed_s'] > 0 else None
         data = film.read_bytes()
@@ -84,7 +99,7 @@ def process(job):
             uploaded.append({'key': nk, 'sha256': hashlib.sha256(blob).hexdigest(), 'bytes': len(blob)})
         record['normalised'] = uploaded
         shutil.rmtree(work, ignore_errors=True)   # design/43 7.7: the film is verified in storage; the pieces are never reused by a later version
-        return 'ready', {'key': req['out_key'], 'sha256': sha, 'bytes': len(data), 'duration_s': record['duration_s'], 'record': record, **({'track': track} if track else {})}, None
+        return 'ready', {'key': req['out_key'], 'sha256': sha, 'bytes': len(data), 'duration_s': record['duration_s'], 'record': record, **({'track': track} if track else {}), **({'music': music} if music else {})}, None
     except Problem as exc:
         return 'failed', {'phase': 'render'}, exc.message
     except (OSError, ValueError, KeyError) as exc:
@@ -101,6 +116,8 @@ def tick():
         jobs.finish(conn, job['id'], status, result=result, error=error)
         if status == 'ready':
             jobs.record_file(conn, job['run_id'], job['stage'], result['key'], Path(result['key']).name, result['sha256'], result['bytes'], 'video/mp4')
+            if result.get('music'):
+                jobs.record_file(conn, job['run_id'], job['stage'], result['music']['track']['key'], Path(result['music']['track']['key']).name, result['music']['track']['sha256'], result['music']['track']['bytes'], 'audio/wav')
             if result.get('track'):
                 jobs.record_file(conn, job['run_id'], job['stage'], result['track']['key'], Path(result['track']['key']).name, result['track']['sha256'], result['track']['bytes'], 'audio/wav')
     return True

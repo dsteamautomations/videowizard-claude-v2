@@ -270,9 +270,9 @@ def tick():
         with connect() as conn:
             finalize_voice(conn, job, status, result, error, cost, retry_in)
         busy = True
-    from . import analysis_jobs, visual_workers
+    from . import analysis_jobs, music, visual_workers
     from .stage2 import render_jobs
-    for family in (analysis_jobs.tick, visual_workers.tick, render_jobs.tick):
+    for family in (analysis_jobs.tick, visual_workers.tick, render_jobs.tick, music.tick):   # music, 10 Dec 2026: one paid call for a film's background music
         if STOP:
             break
         if family():
