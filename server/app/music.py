@@ -145,7 +145,8 @@ def make(conn, store, run, film_s, again=False):
     again = again and not (now and now['status'] in ('queued', 'running', 'storage_pending'))   # a second click while a piece is being made is not a second paid call
     m['take'] = (m.get('take') or 0) + 1 if again or not m.get('take') else m['take']
     request = request_of(m['words'], film_s, m['take'])
-    d = hashlib.sha256(json.dumps(request, sort_keys=True, ensure_ascii=False).encode('utf-8')).hexdigest()
+    # The words, the model and the take name a piece; the length does not: a film built again at another length never buys the same piece twice.
+    d = hashlib.sha256(json.dumps([request['prompt'], request['model_id'], request['take']], ensure_ascii=False).encode('utf-8')).hexdigest()
     row = conn.execute("select id, status from vw2_jobs where run_id=%s and stage='music' and request->>'digest'=%s and status = any(%s) order by created_at desc limit 1",
                        (run['id'], d, list(NOT_AGAIN))).fetchone()
     if not row:

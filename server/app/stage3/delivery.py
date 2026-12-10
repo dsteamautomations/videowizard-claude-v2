@@ -741,6 +741,7 @@ def conversion_keys(store, run, outputs):
     asm = next((o for o in outputs if o['stage'] == 'assembly' and o.get('unit') is None), None)
     if asm:
         keep.add(f"{rid}/stage3/render-assembly-v{(asm.get('summary') or {}).get('version')}.json")
+        keep.update(f['key'] for f in asm.get('files') or [] if f.get('name') == 'music.mp3')   # background music, 10 Dec 2026: a language film made later plays the same piece
     try:
         keep.add(S2.session_of(store, run)['package']['key'])
     except (Problem, KeyError, TypeError):

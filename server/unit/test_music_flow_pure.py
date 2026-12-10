@@ -272,3 +272,18 @@ def test_a_refused_make_says_to_tell_sk_when_the_plan_has_no_music():
     M.make(conn, store, RUN, FILM_S)
     conn.rows[0].update(status='failed', error='ElevenLabs did not complete the request (HTTP 403).')
     assert 'tell SK' in M.view(conn, store, RUN, FILM_S)['next']
+
+
+# ---------- found in the second review ----------
+
+def test_a_film_built_again_at_another_length_never_buys_the_same_piece_twice():
+    store, conn = approved(), Conn()
+    M.make(conn, store, RUN, FILM_S)
+    conn.rows[0].update(status='ready', result={'key': 'k', 'sha256': 'a' * 64, 'bytes': 9, 'duration_s': 230.0})
+    M.make(conn, store, RUN, 204.0)   # the film grew by a pause; the same words, the same take
+    assert len(conn.rows) == 1
+    conn.rows[0]['status'] = 'submission_unknown'   # it may have been paid: a new length is no reason to send it again
+    M.make(conn, store, RUN, 190.0)
+    assert len(conn.rows) == 1
+    M.make(conn, store, RUN, 190.0, again=True)   # only the operator's "another piece" is a new call, asked at the film's length of now
+    assert len(conn.rows) == 2 and conn.rows[1]['request']['length_ms'] == 220000

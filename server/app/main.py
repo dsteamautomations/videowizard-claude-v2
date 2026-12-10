@@ -1130,6 +1130,8 @@ def recover_job(run_id: UUID, job_id: UUID, body: Write, user=User, conn=DB):
     """Reconcile a submission_unknown voice job from provider history; never synthesizes."""
     run = core.load_run(conn, user, run_id, lock=True)
     row = conn.execute('select * from vw2_jobs where id=%s and run_id=%s', (job_id, run['id'])).fetchone()
+    if row and row['provider'] == 'elevenlabs-music':   # background music, 10 Dec 2026: there is no history to read a piece back from
+        raise Problem(409, 'NOT_ALLOWED', 'A music job is not recovered here. `vw music status` says what to do.')
     journaled = row and row['status'] == 'failed' and worker.journaled_any(row)   # the paid response is retained (per piece since design/40)
     if journaled:
         # The paid response is retained on this server: re-process it (e.g. after a validation rule change). No synthesis.

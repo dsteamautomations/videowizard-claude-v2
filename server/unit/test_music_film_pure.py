@@ -150,3 +150,21 @@ def test_the_film_plays_the_music_low_under_the_voice_and_up_in_the_pause_and_th
     assert abs(peak(film_, 2.0) - (-6 + M.HIGH_DB)) < 1.5   # in the pause the film's sound is the music alone, at the high level
     assert record['music']['rises'] == 1 and record['music']['low_db'] == M.LOW_DB and record['music']['high_db'] == M.HIGH_DB and record['music']['piece_lufs'] is not None
     assert record['loudness_check']['peak_inside'] is True
+
+
+# ---------- from the finished job to the film's record, with nothing patched between ----------
+
+def test_the_finished_render_brings_the_music_into_the_films_record(film, music, monkeypatch):
+    store, conn = film
+    built(store, conn)
+    music['piece'] = PIECE
+    A.render(conn, store, USER, RUN)
+    track = {'key': 'r1/stage3/x-music.wav', 'sha256': 'e' * 64, 'bytes': 8}
+    conn.jobs['job-1'].update(status='ready', error=None, result={'key': 'k/film', 'sha256': 'f' * 64, 'bytes': 9, 'duration_s': 4.0,
+                                                                   'record': {'music': {'rises': 1, 'low_db': -28.0, 'high_db': -18.0, 'piece_lufs': -14.0, 'seconds': 34.0}},
+                                                                   'music': {**{k: PIECE[k] for k in ('key', 'sha256', 'bytes')}, 'track': track}})
+    made = []
+    monkeypatch.setattr(A.core, 'output', lambda c, user, run, body: made.append(body) or {'id': 'o-1'})
+    A.record(conn, store, USER, RUN, 'I watched and listened; yes')
+    by = {f['name']: f for f in made[0]['files']}
+    assert by['music.mp3']['key'] == PIECE['key'] and by['music-levelled.wav']['key'] == track['key'] and made[0]['summary']['music']['seconds'] == 34.0

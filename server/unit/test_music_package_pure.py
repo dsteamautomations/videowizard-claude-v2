@@ -135,3 +135,23 @@ def test_the_package_of_a_language_run_has_its_own_levelled_music_and_the_source
     assert by['Media/Music/music-levelled.wav']['key'] == 'run-2/languages/ta/music-1.wav' and not by['Media/Music/music-levelled.wav'].get('source_film')   # its own levels
     assert by['Media/Music/music.mp3']['key'] == MUSIC['key'] and by['Media/Music/music.mp3']['source_film'] == w['run']['code']   # the piece stays with the source film
     assert 'lane="-3"' in timeline and 'Background music' in note
+
+
+def test_the_language_film_reads_its_music_from_the_finished_job_and_a_film_without_music_has_no_such_entry():
+    result = {'key': 'run-1/languages/ta/film.mp4', 'sha256': 'c' * 64, 'bytes': 5, 'duration_s': 6.0, 'track': {'key': 't', 'sha256': 'b' * 64, 'bytes': 7}, 'record': {}}
+    for extra, there in (({'music': MUSIC}, True), ({}, False)):
+        entry, store, conn = approved(), Store(), Jobs()
+        store.put(BASE['plan_key'], json.dumps(PLAN).encode())
+        spoken_and_fitted(entry, rate=0.02, conn=conn)
+        L.queue_film(conn, store, LRUN, entry, BASE)
+        conn.rows[-1].update(status='ready', result={**result, **extra})
+        assert L.refresh(conn, store, LRUN, {'languages': {'ta': entry}}) is True
+        assert ('music' in entry['film']['result']) is there and entry['film']['result']['track']['key'] == 't'
+
+
+def test_a_closed_film_keeps_its_music_piece_for_a_language_version_made_later():
+    w_run = {'id': 'run-1'}
+    outputs = [{'stage': 'assembly', 'unit': None, 'summary': {'version': 2}, 'files': [{'key': 'run-1/stage3/a.mp4', 'name': 'assembly.mp4'}, {'key': 'run-1/music/job-9.mp3', 'name': 'music.mp3'},
+                                                                                     {'key': 'run-1/stage3/a-music.wav', 'name': 'music-levelled.wav'}]}]
+    keep = D.conversion_keys(Store(), w_run, outputs)
+    assert 'run-1/music/job-9.mp3' in keep and 'run-1/stage3/a-music.wav' not in keep   # the piece is what a language film is made from; its levelled copy is made anew
