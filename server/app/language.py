@@ -786,12 +786,14 @@ def record(conn, store, user, run, entry, items_, source_outputs, base):
     """The language stage recorded (SK, 1 Dec 2026): the approved language film is the film of this run, named as a film's own (`assembly.mp4`), so the
     editor's flow reads it as it reads any film. With it: the narration laid on the film's time, the subtitles and the timing of every sentence."""
     from . import core, jobs
-    from .stage3.delivery import srt_time
+    from .stage3.delivery import srt_of
     n, res, name, link = entry['narration'], entry['film']['result'], entry['name'], source_of(run)
     if not res.get('track'):
         raise Problem(409, 'NOT_ALLOWED', f'The {name} film was made without its narration track. Make it again: `vw language make`.')
     eng = {i['id']: i['english'] for i in items_}
-    srt = ''.join(f"{k}\n{srt_time(r['start_s'])} --> {srt_time(r['end_s'])}\n{n['texts'][r['id']]}\n\n" for k, r in enumerate(n['fit'], 1))
+    # SK, 10 Dec 2026: the film's own rule, a cue is one line of at most 42 characters; the line's time is shared by characters (a language film has no
+    # word times). Until then: one cue for a whole line. The times here are in thousandths of a second.
+    srt = srt_of([], [{'start_frame': round(r['start_s'] * 1000), 'end_frame': round(r['end_s'] * 1000), 'text': n['texts'][r['id']]} for r in n['fit']], 1000)
     table = io.StringIO()
     w = csv.writer(table, lineterminator='\n')
     w.writerow(['Line', 'Start s', 'End s', 'Played faster by %', 'Starts late by s', 'Source', name])

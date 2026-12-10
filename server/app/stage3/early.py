@@ -5,7 +5,7 @@ import csv
 import io
 from fractions import Fraction
 
-from .delivery import layout, resolve_events
+from .delivery import VOICE_PIECES, layout, resolve_events
 
 
 def gaps_missing(plan, outputs):
@@ -198,23 +198,24 @@ def layers_note(rows):
 FREE_PARTS = "\nThe bottom 21 % of the frame and the two top corners (the top third, its left and right quarter) are kept free of the tool's own text: the subtitles and the logos go there.\n"   # 2 Dec 2026 (reserved.py)
 
 
-def open_edit_text(code, camera=True, overlays=(), kept=True):   # kept: a documentary or explainer (reserved.applies)
-    text = _open_edit_text(code) + (FREE_PARTS if kept else '') + layers_note(overlays)
+def open_edit_text(code, camera=True, overlays=(), kept=True, pieces=1):   # kept: a documentary or explainer (reserved.applies)
+    text = _open_edit_text(code, pieces) + (FREE_PARTS if kept else '') + layers_note(overlays)
     for a, b in () if camera else NO_CAMERA:
         assert a in text, a[:60]
         text = text.replace(a, b)
     return text
 
 
-def _open_edit_text(code):
+def _open_edit_text(code, pieces=1):
     return (f"# {code}: the editor's package (made once every shot was placed, before the server's assembly)\n\n"
-            "What is here: `Timeline/` (the FCPXML timeline, an EDL, `Cut-list.csv`, the captions `.srt`), `Media/AI/` (every AI take, picture and drawing, the only copies),\n"
+            "What is here: `Timeline/` (the FCPXML timeline, an EDL, `Cut-list.csv`), `Subtitles.srt` (the subtitles), `Media/AI/` (every AI take, picture and drawing, the only copies),\n"
             "`Media/Voiceover/` (the final narration), `Relink-list.csv` (every camera file the film uses, with its length, frame rate, timecode and fingerprint), `manifest.json`.\n"
             "The camera files themselves are not in this folder: you hold the originals. The timeline names them by their file names, and every cut carries its source in and out.\n\n"
             "## Open it in DaVinci Resolve Studio\n\n"
             "1. `vw delivery open --originals \"<the folder with the camera originals>\"` imports the timeline into a project named after the run and links the camera cuts to the originals in one step; "
             "or, by hand: File > Import > Timeline, pick `Timeline/" + code + ".fcpxml`; then in the Media Pool select the camera clips, right-click, Relink, and pick the originals' folder.\n"
-            "2. Captions: File > Import > Subtitle, pick `Timeline/" + code + ".srt`; it lands on a subtitle track, one cue per sentence.\n"
+            "2. Subtitles: File > Import > Subtitle, pick `Subtitles.srt`, and place it at the first frame; every subtitle is one line of at most 42 characters, in time with the voice."
+            + (VOICE_PIECES.format(n=pieces) if pieces > 1 else '') + "\n"
             "3. `Cut-list.csv` is the same timeline as a table: one row per cut, source and film in and out in seconds and timecode, and a note per AI picture with its planned move (push in or pan), which the server would have applied; apply it or not as you judge. "
             "Each camera cut's marker, and its note in the cut list, says its scene and shot, the words spoken under it, whether it is B-roll, the crop and what the crop is for, any warning (a soft picture, a glance at the camera) "
             "and what the operator decided at review (a trim, another clip). The cut list also carries the position and the rotation, in case the import drops them. A cut marked \"hold the last frame\" is frozen on its last frame to fill its length.\n"

@@ -3,6 +3,7 @@ cue is one line of at most 42 characters, its lines of about equal length. (desi
 import xml.etree.ElementTree as ET
 from fractions import Fraction
 
+from app.stage3 import delivery as D
 from app.stage3 import early as E
 from app.stage3 import timeline as TL
 
@@ -97,3 +98,37 @@ def test_a_file_used_twice_is_declared_at_its_longest_use():
                                   'source_fps': 25, 'marker': {'name': name}}
     root = ET.fromstring(TL.fcpxml('VW-X', TLINE, [cut('S1', 50, 0), cut('S2', 120, 50)], [], [], [], 170, reference=False))
     assert [a.get('duration') for a in root.iter('asset')] == [TL._t(Fraction(120, 25))]
+
+
+NL = chr(10)
+
+
+def one_line(srt):
+    blocks = srt.strip().split(NL + NL)
+    assert all(len(b.split(NL)) == 3 and len(b.split(NL)[2]) <= 42 for b in blocks), srt[:300]
+    return blocks
+
+
+def test_the_final_packages_subtitles_follow_the_same_rule():
+    s, words = timed(LONG, 9, 233)
+    assert D.srt_of([], [s], 25, words) == E.srt(E.cues([s], words, 25), 25)   # one rule, one file for both packages
+    assert len(one_line(D.srt_of([], [s], 25))) == 4   # no word times: still one line each (until 10 Dec 2026: the whole sentence as one cue)
+    beats = [{'narration_first_word_s': 0.4, 'narration_last_word_s': 9.32, 'text': LONG}]   # times on whole frames at 25 a second
+    blocks = one_line(D.srt_of(beats))   # a film with no sentence times falls back to its beats, divided the same way
+    assert len(blocks) == 4 and blocks[0].split(NL)[1].startswith('00:00:00,400') and blocks[-1].split(NL)[1].endswith('00:00:09,320')
+
+
+def test_a_language_films_long_line_is_cues_of_one_line_inside_its_own_time():
+    text = 'இந்தியாவில் ஆயிரக்கணக்கான பாரம்பரிய கட்டிடங்கள் உள்ளன, கோயில்கள், கோட்டைகள், அரண்மனைகள் மற்றும் பாரம்பரிய வீடுகள்.'
+    blocks = one_line(D.srt_of([], [{'start_frame': 1500, 'end_frame': 9250, 'text': text}], 1000))   # the language film's times are in thousandths of a second
+    assert len(blocks) >= 2 and blocks[0].split(NL)[1].startswith('00:00:01,500') and blocks[-1].split(NL)[1].endswith('00:00:09,250')
+
+
+def test_both_instruction_texts_name_the_one_subtitle_file_and_the_voice_pieces_only_when_there_is_a_pause():
+    final, early = D.open_edit_text({'code': 'VW-9', 'client': 'C'}), E.open_edit_text('VW-9')
+    for text in (final, early):
+        assert 'File > Import > Subtitle' in text and '`Subtitles.srt`' in text and 'one line' in text and 'VW-9.srt' not in text
+        assert 'never drag' not in text and 'one cue per' not in text
+    for text in (D.open_edit_text({'code': 'VW-9', 'client': 'C'}, pieces=3), E.open_edit_text('VW-9', pieces=3)):
+        assert 'in 3 pieces' in text and 'never drag `narration.mp3` in whole' in text
+    assert 'voiceover on A1' not in final   # Resolve puts the clips' own sound on the first track when clips have sound; the text names no track number
