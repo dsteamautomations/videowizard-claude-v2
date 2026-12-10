@@ -103,9 +103,17 @@ def current_user(authorization: str | None = Header(default=None), vw2_session: 
     with connect() as conn:
         row = conn.execute('select user_id, user_name, role, kind, token_hash from vw2_sessions where token_hash=%s and not revoked and expires_at > now()',
                            (_hash(token),)).fetchone()
+        if row:   # top five, item 5 (SK, 10 Dec 2026): a sign-in in use does not run out in the middle of a film (until then: a fixed SESSION_HOURS from the sign-in, used or not)
+            conn.execute(EXTEND, (settings().SESSION_HOURS, row['token_hash'], EXTEND_DAYS, TICKET_MINUTES))
     if not row:
         raise Problem(401, 'SESSION_EXPIRED', 'Your session expired. Sign in again.')
     return {'id': row['user_id'], 'name': row['user_name'], 'role': row['role'], 'kind': row['kind'], '_session': row['token_hash']}
+
+
+EXTEND_DAYS = 3   # a sign-in used within its last three days gets the full length again; one not used for the whole length ends as before
+# ponytail: a page ticket is a session that ends within TICKET_MINUTES, so the rule leaves those minutes out; a real sign-in used only in its very last ten minutes ends too
+EXTEND = ('update vw2_sessions set expires_at = now() + make_interval(hours => %s) where token_hash=%s and not revoked '
+          'and expires_at < now() + make_interval(days => %s) and expires_at > now() + make_interval(mins => %s)')
 
 
 TICKET_MINUTES = 10
