@@ -214,7 +214,7 @@ def view(conn, store, run, film_s):
 
 def spend(conn, run):
     """What this film's music has cost: every piece that was made. A call whose outcome is unknown is not counted (it may have been paid)."""
-    rows = conn.execute("select cost from vw2_jobs where run_id=%s and stage='music' and cost is not null", (run['id'],)).fetchall()
+    rows = [r for r in conn.execute("select cost from vw2_jobs where run_id=%s and stage='music' and cost is not null", (run['id'],)).fetchall() if r.get('cost')]
     return {'pieces': len(rows), 'seconds': round(sum(float(r['cost'].get('seconds') or 0) for r in rows), 1), 'usd': round(sum(float(r['cost'].get('usd') or 0) for r in rows), 2)}
 
 
