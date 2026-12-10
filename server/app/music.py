@@ -19,7 +19,9 @@ RAMP_S = 0.5      # every change of level takes this long
 SPARE_S = 30.0    # music past the film's end, for the editor's opening or closing
 LONGEST_S = 300   # one piece: ElevenLabs' documents say 5 minutes on two pages and 10 on a third; the lower one, until tried
 
-# What ElevenLabs' documents say (read 10 Dec 2026; not yet proven by a call), all in this one place.
+# What ElevenLabs' documents say (read 10 Dec 2026), all in this one place. Proven by one paid call on 10 Dec 2026 (a 300 s piece for VW-31): the address, the
+# field names, this model name, no-singing accepted, a piece of 300 s, an MP3 reply (44.1 kHz stereo) after 21 s, the song id in the reply's headers; the reply
+# carries no request id (an x-trace-id instead) and no price. Not proven: the price charged, a refusal's shape, a piece longer than 300 s.
 MODEL = 'music_v2_5'      # named in every call: the model used when none is named is retired on 31 January 2027
 USD_PER_MINUTE = 0.15     # their price page
 PROVIDER = 'elevenlabs-music'   # the job's own provider name: the worker reads a plain 'elevenlabs' job as text to speak
@@ -267,14 +269,14 @@ def process(job, provider, store):
                 W.durable(W.SPOOL / f'{jid}.music.reply', response.content)
                 raise Problem(502, 'PROVIDER_UNKNOWN', 'The reply was not a usable MP3. The call may have been paid; the reply is kept on the server. Tell the builder.')
             W.durable(audio, response.content)
-            W.durable(W.SPOOL / f'{jid}.music.json', json.dumps({k: response.headers.get(k) for k in ('request-id', 'song-id')}).encode('utf-8'))
+            W.durable(W.SPOOL / f'{jid}.music.json', json.dumps({k: response.headers.get(k) for k in ('request-id', 'x-trace-id', 'song-id')}).encode('utf-8'))
         head = W.SPOOL / f'{jid}.music.json'
         data, head = audio.read_bytes(), json.loads(head.read_text(encoding='utf-8')) if head.is_file() else {}
         sha, seconds = hashlib.sha256(data).hexdigest(), W.inspect_audio(audio)['duration_s']
         store.put(key, data, 'audio/mpeg')
         if hashlib.sha256(store.get(key)).hexdigest() != sha:
             raise Problem(502, 'STORAGE', 'The music file read back differently.')
-        return ('ready', {'key': key, 'sha256': sha, 'bytes': len(data), 'duration_s': seconds, 'provider_request_id': head.get('request-id'), 'song_id': head.get('song-id')}, None,
+        return ('ready', {'key': key, 'sha256': sha, 'bytes': len(data), 'duration_s': seconds, 'provider_request_id': head.get('request-id') or head.get('x-trace-id'), 'song_id': head.get('song-id')}, None,
                 {'seconds': seconds, 'usd': round(seconds / 60 * USD_PER_MINUTE, 3), 'model': snap['model_id']}, None)
     except (Problem, OSError, ValueError) as exc:
         status = 'storage_pending' if audio.is_file() else 'failed' if isinstance(exc, Problem) and exc.code == 'PROVIDER_REJECTED' else 'submission_unknown'

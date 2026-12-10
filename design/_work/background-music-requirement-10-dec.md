@@ -1,6 +1,6 @@
 # Background music under the voice — requirement, 10 Dec 2026
 
-Status: **approved by SK on 10 Dec 2026 ("Approved", with the defaults). Built and tested on this PC on branch `music-10-dec`; see "As built" at the end. Not deployed, not pushed. No call to ElevenLabs has been made: the one paid test call waits for SK's word.**
+Status: **approved by SK on 10 Dec 2026 ("Approved", with the defaults). Built and tested on this PC on branch `music-10-dec`; see "As built" at the end. Not deployed, not pushed. One paid test call was made on SK's word (10 Dec): it worked; see "The one paid test call".**
 
 ## SK's words (10 Dec)
 
@@ -110,11 +110,29 @@ About three to four days: the call and its paid-call guard, the level line and t
 
 With the approved 1.5 seconds, **VW-31 gets no rise at all**: its longest silence is 1.48 seconds, and the first word starts at 0.36 seconds. Its music would lie at -28 dB from start to end, as in the editor's hand work. At 1.2 seconds it would rise once (4:01.8 to 4:03.3). At 1.0 second, twice (0:22.8 to 0:23.8 and the same place at 4:01.8). The value is `PAUSE_S` in `server/app/music.py`. It is left at the approved 1.5 seconds.
 
+### The one paid test call (10 Dec 2026, on SK's word "Yes, make it"; made by Claude from the builder PC through the new code)
+
+One call, one piece, for VW-31. Evidence: `vw2-archive/2026-12-10/music-test/` (the script, the reply's headers, the piece, the samples).
+
+| What the documents said | What the call showed |
+|---|---|
+| `POST /v1/music` with `prompt`, `music_length_ms`, `model_id`, `force_instrumental` | Accepted as sent: HTTP 200 |
+| Model `music_v2_5` | Accepted |
+| A piece of up to 5 minutes | Asked 300,000 ms, got 300.04 seconds |
+| The reply is the sound file | An MP3, 44.1 kHz stereo, 4.8 MB, after 21 seconds |
+| The song id comes in the reply's headers | Yes (`song-id`). There is no `request-id`; an `x-trace-id` is kept instead |
+| 0.15 US dollars a minute | **Not shown by the reply** (no price in it). 0.75 dollars by the documents; the account's usage page tells the real charge |
+
+With VW-31's voice, mixed by the new code: the film's loudness is -16.1 LUFS (target -16), peak -2.8 dBTP (ceiling -3). The piece itself measures -15.9 LUFS, so at -28 dB it lies about 28 LU under the voice.
+
+Made from the piece: two listening samples for SK (`VW-31-voice-and-music-pause-1.5s.mp3`, as approved, no rise; `...-pause-1.0s.mp3`, two rises) and a Resolve test for the editor (`VW-31-music-test.zip`, 44.6 MB: the film's timeline with the music clip added, the levelled file, the piece, and a sheet of questions).
+
 ### Not proven
 
-- **Every ElevenLabs fact** (the address, the field names, the model name `music_v2_5`, the reply, the refusal with its suggestion, the longest piece, the price) is read from their documents, not tried. No call has been made. The names are in one place (`music.py` and `elevenlabs.py` `music`).
-- **The music track in Resolve.** The timeline's music clip was never imported into Resolve. It can go to the editor as one more test file.
-- How the levels sound. Only a real piece tells.
+- **Whether the piece has no singing, and how it sounds under the voice:** nobody has listened yet. The samples are for that.
+- **The price charged, a refusal with its suggestion, a piece longer than 300 seconds:** not tried.
+- **The music track in Resolve:** the test file is made; the editor has not tried it.
+- The key on the builder PC was used; that the server's own key has the same access is not checked.
 
 ## Not covered
 

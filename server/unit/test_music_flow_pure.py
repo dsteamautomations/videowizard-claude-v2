@@ -99,7 +99,7 @@ class Provider:
         self.calls.append(snapshot)
         if self.fail:
             raise self.fail
-        return types.SimpleNamespace(content=MP3, headers={'request-id': 'req-1', 'song-id': 'song-1'})
+        return types.SimpleNamespace(content=MP3, headers={'x-trace-id': 'trace-1', 'song-id': 'song-1'})   # the headers of the real reply of 10 Dec 2026: no request-id
 
 
 @pytest.fixture
@@ -116,7 +116,7 @@ def test_the_worker_keeps_the_paid_reply_before_anything_else_and_never_asks_twi
     assert status == 'ready' and error is None and (spool / 'job-7.music.mp3').read_bytes() == MP3
     assert result['key'] == 'run-1/music/job-7.mp3' and store.get(result['key']) == MP3 and result['duration_s'] == 230.0 and result['bytes'] == len(MP3)
     assert cost == {'seconds': 230.0, 'usd': round(230.0 / 60 * M.USD_PER_MINUTE, 3), 'model': M.MODEL}
-    assert provider.calls[0]['prompt'] == WORDS
+    assert provider.calls[0]['prompt'] == WORDS and result['provider_request_id'] == 'trace-1' and result['song_id'] == 'song-1'
 
     class Down(Store):
         def put(self, k, data, mime=None):
