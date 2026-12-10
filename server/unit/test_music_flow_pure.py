@@ -23,6 +23,8 @@ class Conn(Jobs):
 
     def execute(self, sql, params=()):
         self.sql.append(' '.join(sql.split()))
+        if 'cost is not null' in sql:
+            return types.SimpleNamespace(fetchall=lambda: [{'cost': r['cost']} for r in self.rows if r.get('cost')])
         return super().execute(sql, params)
 
 
@@ -190,3 +192,50 @@ def test_a_refused_description_carries_elevenlabs_suggestion_to_the_operator(mon
     with pytest.raises(Problem) as e:
         EL.ElevenLabs().music(M.request_of(WORDS, FILM_S, 1))
     assert e.value.code == 'PROVIDER_REJECTED' and 'bad_prompt' in e.value.message and 'calm strings in an old Indian style' in e.value.message
+
+
+# ---------- one function for the chat tool and a page; the cost line ----------
+
+def test_every_music_step_is_one_server_function_and_answers_where_the_music_stands(monkeypatch):
+    store, conn = Store(), Conn()
+    monkeypatch.setattr(M, 'film_seconds', lambda st, run: FILM_S)
+    out = M.step(conn, store, RUN, USER, 'status')
+    assert "operator's choice" in out['next'] and out['film_seconds'] == 200.0
+    out = M.step(conn, store, RUN, USER, 'words', words=WORDS)
+    assert WORDS in out['next'] and 'about 0.57 US dollars' in out['next'] and conn.rows == []   # the cost is said before the call: 230 s at 0.15 dollars a minute
+    out = M.step(conn, store, RUN, USER, 'approve', quote='yes, that music')
+    assert '`vw music make`' in out['next'] and conn.rows == []
+    out = M.step(conn, store, RUN, USER, 'make')
+    assert len(conn.rows) == 1 and 'being made' in out['next'] and out['job']['status'] == 'queued'
+    with pytest.raises(Problem):
+        M.step(conn, store, RUN, USER, 'sing')
+
+
+def test_the_cost_line_carries_the_music(monkeypatch):
+    from app import jobs
+    store, conn = approved(), Conn()
+    monkeypatch.setattr(M, 'film_seconds', lambda st, run: FILM_S)
+    M.step(conn, store, RUN, USER, 'make')
+    assert M.spend(conn, RUN) == {'pieces': 0, 'seconds': 0.0, 'usd': 0.0}
+    conn.rows[0].update(status='ready', result={'key': 'k', 'sha256': 'a' * 64, 'bytes': 9, 'duration_s': 230.0}, cost={'seconds': 230.0, 'usd': 0.575, 'model': M.MODEL})
+    assert M.spend(conn, RUN) == {'pieces': 1, 'seconds': 230.0, 'usd': 0.57} or M.spend(conn, RUN) == {'pieces': 1, 'seconds': 230.0, 'usd': 0.58}
+    out = M.step(conn, store, RUN, USER, 'status')
+    assert out['spent']['pieces'] == 1 and '1 piece' in out['next'] and 'US dollars' in out['next']
+    row = {'run_id': 'run-1', 'stage': 'music', 'unit': 'music', 'request': {'kind': 'music'}}
+    assert '0.57 US dollars' in jobs.job_entry(row, 'ready', {'duration_s': 230.0}, None, {'seconds': 230.0, 'usd': 0.575})['entry'] or '0.58 US dollars' in jobs.job_entry(row, 'ready', {'duration_s': 230.0}, None, {'seconds': 230.0, 'usd': 0.575})['entry']
+
+
+def test_music_waits_for_the_built_film_and_a_language_version_uses_its_sources():
+    with pytest.raises(Problem) as e:
+        M.film_seconds(Store(), RUN)
+    assert '`vw assembly build`' in e.value.message and "film's length" in e.value.message
+    with pytest.raises(Problem) as e:
+        M.film_seconds(Store(), {**RUN, 'film': {'language_of': {'code': 'VW-9', 'name': 'Tamil'}}})
+    assert 'VW-9' in e.value.message and 'language version' in e.value.message
+
+
+def test_the_written_procedure_offers_music_before_the_render_and_never_as_a_gate():
+    import json
+    from pathlib import Path
+    text = json.dumps(next(s for s in json.loads((Path(M.__file__).resolve().parents[1] / 'procedures' / 'v3.json').read_text(encoding='utf-8'))['stages'] if s['name'] == 'assembly')['steps'])
+    assert '`vw music status`' in text and "operator's choice" in text and ', no music)' not in text

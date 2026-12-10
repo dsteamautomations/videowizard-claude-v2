@@ -596,11 +596,15 @@ def record(conn, store, user, run, quote):
     for f in files:
         jobs.record_file(conn, run['id'], 'assembly', f['key'], f['name'], f['sha256'], f['bytes'], 'application/json' if f['name'].endswith('.json') else 'video/mp4')
     rec = film['result'].get('record') or {}
+    mu = film['result'].get('music')   # background music, 10 Dec 2026: the piece as made and the piece with its levels in it, both for the editor's package
+    for name, f, mime in ([('music.mp3', mu, 'audio/mpeg'), ('music-levelled.wav', mu['track'], 'audio/wav')] if mu else []):
+        files.append({'name': name, **{k: f[k] for k in ('key', 'sha256', 'bytes')}, 'location': 'storage', 'receipt': True})
+        jobs.record_file(conn, run['id'], 'assembly', f['key'], name, f['sha256'], f['bytes'], mime)
     summary = {'version': entry['version'], 'assembly_digest': entry['digest'], 'master_digest': assembly['master_digest'], 'duration_frames': assembly['duration_frames'],
                'film': {'sha256': film['result']['sha256'], 'duration_s': film['result'].get('duration_s'), 'bytes': film['result']['bytes']},
                'loudness': {'a1': rec.get('a1_measured'), 'a1_gain_db': rec.get('a1_gain_db'), 'mix': rec.get('mix'), 'check': rec.get('loudness_check')}, 'a2_pieces': rec.get('a2_pieces'),
                'stabilized': [e['sub_clip_id'] for e in assembly['events'] if e.get('stabilize')], 'fills': len([e for e in assembly['events'] if e['kind'] == 'fill']),
-               'finishing': assembly['finishing'], 'sfx_cues': len(assembly['sfx_cues']), 'review': {k: last[k] for k in ('decision', 'notes', 'frame_notes', 'quote')}}
+               'finishing': assembly['finishing'], 'sfx_cues': len(assembly['sfx_cues']), 'review': {k: last[k] for k in ('decision', 'notes', 'frame_notes', 'quote')}, **({'music': rec.get('music') or {}} if mu else {})}
     out = core.output(conn, user, run, {'stage': 'assembly', 'files': files, 'accepted_quote': quote, 'summary': summary})
     session['recorded']['assembly'] = str(out['id'])
     save_session(store, run, session)

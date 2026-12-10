@@ -201,8 +201,48 @@ def view(conn, store, run, film_s):
     else:
         said = ('The music is made. The next proof film (`vw assembly render`) plays it under the voice: low while words are spoken, up in a silence of the voice of '
                 f'{PAUSE_S:g} seconds or more. For another piece: `vw music make --again` (a paid call, {cost}). For no music: `vw music none --quote "<their words>"`.')
+    spent = spend(conn, run)
+    if spent['pieces']:
+        said += f" Music made for this film so far: {spent['pieces']} piece{'s' if spent['pieces'] > 1 else ''}, {spent['usd']:.2f} US dollars."
     return {'music': {k: m.get(k) for k in ('words', 'by', 'approval', 'take', 'off')}, 'job': job and {'id': str(job['id']), 'status': job['status'], 'error': job.get('error')},
-            'film_seconds': round(film_s, 2), 'next': said}
+            'film_seconds': round(film_s, 2), 'spent': spent, 'next': said}
+
+
+def spend(conn, run):
+    """What this film's music has cost: every piece that was made. A call whose outcome is unknown is not counted (it may have been paid)."""
+    rows = conn.execute("select cost from vw2_jobs where run_id=%s and stage='music' and cost is not null", (run['id'],)).fetchall()
+    return {'pieces': len(rows), 'seconds': round(sum(float(r['cost'].get('seconds') or 0) for r in rows), 1), 'usd': round(sum(float(r['cost'].get('usd') or 0) for r in rows), 2)}
+
+
+def film_seconds(store, run):
+    """The film's length, known once the film is built: the music is made to it."""
+    from .stage2 import stage as S2
+    from .stage3 import assembly as A
+    of = ((run.get('film') or {}).get('language_of') or {})
+    if of:
+        raise Problem(409, 'NOT_ALLOWED', f"This is a language version of {of.get('code')}: it plays that film's music, with the levels of its own voice. Nothing is made or chosen here.")
+    try:
+        assembly, _ = A.current(store, A.session_of(store, run))
+    except Problem:
+        raise Problem(409, 'NOT_ALLOWED', "The music is made to the film's length, which is known once the film is built: `vw assembly build` first, then `vw music status`.") from None
+    return assembly['duration_frames'] / S2._package(store, S2.session_of(store, run))['timeline']['fps']
+
+
+def step(conn, store, run, user, what, words='', quote='', again=False):
+    """Every music step, for the chat tool and for a page alike: 'status', 'words' (the description; with a quote it is the operator's change), 'approve',
+    'none' (no music on this film) and 'make' (the paid call; again=True asks for another piece). Answers where the music stands and what is next."""
+    film_s = film_seconds(store, run)
+    if what == 'words':
+        put_words(store, run, words, user, quote)
+    elif what == 'approve':
+        approve(store, run, quote, user)
+    elif what == 'none':
+        none(store, run, quote, user)
+    elif what == 'make':
+        make(conn, store, run, film_s, again)
+    elif what != 'status':
+        raise Problem(422, 'INVALID', 'A music step is one of: status, words, approve, none, make.')
+    return view(conn, store, run, film_s)
 
 
 # ---------- the worker ----------

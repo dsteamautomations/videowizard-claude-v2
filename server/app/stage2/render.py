@@ -557,7 +557,7 @@ def render_film(kind, plan, sources, narration, work, timeline, narration_plan=N
         from .. import music as MU   # silences; the film takes its own length of it, the rest is the editor's spare. Until then a film had no music.
         levelled = r.work / 'music-levelled.wav'
         run([ffmpeg(), '-y', '-v', 'error', '-i', str(music['path']), '-af', MU.volume_filter([tuple(x) for x in music['rises']], length_s), '-ar', '48000', '-ac', '2', str(levelled)])
-        music_record = {'rises': len(music['rises']), 'low_db': MU.LOW_DB, 'high_db': MU.HIGH_DB, 'piece_lufs': (r.loudness(music['path']) or {}).get('integrated_lufs')}   # the piece's own loudness, to tune the levels by
+        music_record = {'rises': len(music['rises']), 'low_db': MU.LOW_DB, 'high_db': MU.HIGH_DB, 'piece_lufs': (r.loudness(music['path']) or {}).get('integrated_lufs'), 'seconds': round(duration_of(levelled), 3)}   # the piece's own loudness, to tune the levels by
     mixed = r.mix(a1, a2_pieces + ([levelled] if levelled else []), length_s, r.work / f'{kind}-mix.wav', limit=kind in DELIVERED)
     film = r.mux(picture, mixed, r.work / f'{kind}.mp4')
     codec = 'h264 high yuv420p bt709 / aac 48k stereo'

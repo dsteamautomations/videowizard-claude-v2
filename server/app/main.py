@@ -2471,6 +2471,27 @@ def assembly_build(run_id: UUID, body: Write, user=User, conn=DB):
     return _s2(conn, user, run_id, 'assembly', body, lambda run, outputs: stage3.build(conn, storage(), user, run, outputs))
 
 
+class MusicStep(Write):
+    what: Literal['words', 'approve', 'none', 'make']
+    words: str = Field(default='', max_length=2000)
+    quote: str = Field(default='', max_length=2000)
+    again: bool = False
+
+
+@app.get('/api/runs/{run_id}/music')
+def music_status(run_id: UUID, user=User, conn=DB):
+    """Background music under the voice (SK, 10 Dec 2026): where it stands and what is next. The chat tool and a page read the same answer."""
+    from . import music
+    run, _ = _stage_run(conn, user, run_id, 'assembly')
+    return Response(music.step(conn, storage(), run, user, 'status'))
+
+
+@app.post('/api/runs/{run_id}/music')
+def music_step(run_id: UUID, body: MusicStep, user=User, conn=DB):
+    from . import music
+    return _s2(conn, user, run_id, 'assembly', body, lambda run, outputs: music.step(conn, storage(), run, user, body.what, body.words, body.quote, body.again))
+
+
 @app.post('/api/runs/{run_id}/assembly/render', status_code=201)
 def assembly_render(run_id: UUID, body: Write, user=User, conn=DB):
     return _s2(conn, user, run_id, 'assembly', body, lambda run, outputs: stage3.render(conn, storage(), user, run), 201)
