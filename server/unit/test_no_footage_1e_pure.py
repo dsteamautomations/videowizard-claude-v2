@@ -35,7 +35,7 @@ def test_the_full_package_has_no_relink_section_when_the_cut_has_no_camera_file(
     with_, without = D.open_edit_text(RUN, ai=True), D.open_edit_text(RUN, ai=True, camera=False)
     assert D.open_edit_text(RUN, ai=True, camera=True) == with_ and '## Relink to the full-quality originals' in with_
     assert clean(without) == [] and 'AI-shots.md' in without and 'On Resolve Studio the plugin can do the import itself' in without
-    assert 'the voiceover on A1' in without and 'A2' not in without.split('A3')[0]   # no camera sound track is promised
+    assert 'with the voiceover on an audio track of its own.' in without   # no camera sound track is promised (SK, 10 Dec 2026: the text names no track number)
 
 
 def test_the_finishing_checklist_names_no_camera_sound_when_the_cut_has_no_clip():

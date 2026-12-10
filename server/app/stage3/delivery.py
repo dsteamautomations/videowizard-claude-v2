@@ -461,7 +461,7 @@ def open_edit_text(run, card=None, differences=None, ai=False, camera=True, kept
     if ai:   # design/105 E-c
         text += "6. AI-shots.md lists every AI shot with its timecode: tick the platform's AI-generated or altered-content option when uploading.\n"
     if not camera:
-        text = text.replace(' and the nat sound on A2; A3 and A4 are yours.', '; the other sound tracks are yours.')
+        text = text.replace('with the voiceover and the nat sound each on an audio track of its own.', 'with the voiceover on an audio track of its own.')
     text += ("\nEvery file of this film is in this folder (Media/AI/ and Media/Voiceover/): nothing has to be linked to another file.\n"
              "\nOn Resolve Studio the plugin can do the import itself and export the project (.drp) and the timeline (.drt) into Timeline/.\n") if not camera else (
              "\n## Relink to the full-quality originals\n\n"
