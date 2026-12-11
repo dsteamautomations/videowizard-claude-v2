@@ -1908,7 +1908,7 @@ def _copies_state(session, plan, take_rows, now=None):
             continue
         name = T.name_of(g, sh, n, of)
         if last['status'] in T.OPEN:
-            at = P._marks([[dict(last)]])
+            at = list(P._marks([[dict(last)]]))
             if at and (now - max(at)).total_seconds() > COPY_WAIT_MINUTES * 60:
                 failed.append((name, WORDS_COPIES['late']))
             else:
