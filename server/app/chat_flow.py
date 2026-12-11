@@ -1885,6 +1885,91 @@ def _spares_once(ctx, items):
     return rest + [group] + [i for i in spares if i['_spare'] in seen]
 
 
+# ---------- SK, 11 Dec 2026 (item 5 of the overlap-and-excess review): the full-size copies of the accepted first videos, on one card ----------
+
+COPY_WAIT_MINUTES = 60   # a copy not back after this long no longer holds the card: it is listed as not made yet (a take is back in a few minutes)
+WORDS_COPIES = {
+    'ask_one': 'The final version of 1 video is ready. Does anything look wrong? Accept it, or say what is wrong.',
+    'ask': 'The final versions of {n} final videos are ready: ' + T.SHARPER + '. Does anything look wrong? Accept them all, or name the one that is wrong.',
+    'accept_one': 'Accept', 'accept': 'Accept all {n}', 'wrong': '{name} is wrong', 'tell': 'Ask the operator what is wrong with it.',
+    'row': '- {name}: the first video you accepted, then its final version.', 'failed': 'Not made: {name} ({why}). It has its own card, where it can be sent again.',
+    'some': 'Something is wrong', 'which': 'Their words do not say which video on a button. Find the video they mean from their words and answer this card with that video\'s own choice and their words; if you cannot tell which, ask them which video, and nothing else.',
+    'late': 'not back yet', 'refused': 'Not accepted: {rows}. Each has its own card.'}
+
+
+def _copies_state(session, plan, take_rows, now=None):
+    """(the copies being made, the copies that could not be made): `making` holds the card back; `failed` = [(name, why)] is listed on it and
+    blocks nothing. A copy is the full-size video of an accepted first video (`route` copy); a version made for a correction is not one."""
+    making, failed, now = [], [], now or datetime.now(timezone.utc)
+    for g, sh, n, of in T.video_shots(plan, session):
+        js = T.jobs_of(take_rows, sh['id'])
+        last = js[-1] if js else None
+        if not last or (last.get('request') or {}).get('route') != 'copy' or sh['id'] in (session.get('selections') or {}):
+            continue
+        name = T.name_of(g, sh, n, of)
+        if last['status'] in T.OPEN:
+            at = P._marks([[dict(last)]])
+            if at and (now - max(at)).total_seconds() > COPY_WAIT_MINUTES * 60:
+                failed.append((name, WORDS_COPIES['late']))
+            else:
+                making.append(name)
+        elif last['status'] in T.GONE:
+            failed.append((name, str(last.get('error') or '').strip() or T.W['failed']))
+    return making, failed
+
+
+def _copies_card(items, making=(), failed=()):
+    """The cards of the full-size copies as one card, at the place of the first: accept them all, or name the wrong one with the operator's
+    words (a correction, as on its own card; the card then comes again for the others). No card while a copy is being made. Only the chat's
+    queue asks them as one (`_candidates`): the page keeps a line for each, and each stays answerable by its own id. (Before: one card for
+    each copy; design/223.) Each accept is the copy's own (`takes.answer`): its own line in the log, and one refused does not stop the others."""
+    copies = [i for i in items if (i.get('_line') or {}).get('step') == 'final videos']
+    if not copies:
+        return items
+    rest = [i for i in items if i not in copies]
+    if making:
+        return rest
+    name = lambda i: i['_line']['name']
+
+    def run_(choice, quote, words):
+        if choice == 'accept_all':
+            done, bad = [], {}
+            for i in copies:
+                try:
+                    i['_run']('select', quote, '')
+                    done.append(name(i))
+                except (V.Problem, ValueError) as exc:   # refused by name (answered meanwhile, made for an earlier plan): the others go on
+                    bad[name(i)] = getattr(exc, 'message', None) or str(exc)
+            return {'accepted': done, **({'refused': bad, 'tell': WORDS_COPIES['refused'].format(rows='; '.join(f'{k}: {v}' for k, v in bad.items()))} if bad else {})}
+        if choice == 'which':   # typed words with several copies on the card: nothing is recorded on a guess of which one they mean
+            V.need(' '.join(str(words or '').split()), T.C.W['need_words'])
+            return {'for_the_assistant': words, 'next': WORDS_COPIES['which']}
+        one = next((i for i in copies if choice == 'wrong:' + i['id']), None)
+        V.need(one, f'Not an answer to this card: {choice!r}.')
+        return one['_run']('again', quote, words)
+
+    def small(i):   # the first video the copy was made from, shown before it
+        ln = i['_line']
+        t = next((t for t in ln.get('takes') or [] if t.get('n') == (ln.get('compare') or {}).get('from')), None)
+        key = ((t or {}).get('video') or {}).get('_key')
+        return [{'key': key, 'name': f"{i['id'].split(':')[-1]}-first.mp4"}] if key else []
+    n = len(copies)
+    buttons = [_button(WORDS_COPIES['accept_one'] if n == 1 else WORDS_COPIES['accept'].format(n=n), 'accept_all')] + ([_button(WORDS_COPIES['some'], 'which', words=True, tell=WORDS_COPIES['tell'])] if n > 1 else []) + [
+        _button(WORDS_COPIES['wrong'].format(name=name(i)), 'wrong:' + i['id'], words=True, tell=WORDS_COPIES['tell']) for i in copies]
+    text = '\n'.join([WORDS_COPIES['row'].format(name=name(i)) for i in copies] + [WORDS_COPIES['failed'].format(name=k, why=v) for k, v in failed])
+    card = _item('copies:' + V.digest([i['id'] for i in copies])[:10], 'take', copies[0].get('position') or '', WORDS_COPIES['ask_one'] if n == 1 else WORDS_COPIES['ask'].format(n=n), run_,
+                 buttons[:4], more=buttons[4:], text=text, show=[x for i in copies for x in small(i) + list(i.get('show') or [])])
+    card['_step'] = 'final videos'
+    at = items.index(copies[0])
+    return rest[:at] + [card] + rest[at:]
+
+
+def _copies_once(ctx, items):
+    if not any((i.get('_line') or {}).get('step') == 'final videos' for i in items):
+        return items
+    return _copies_card(items, *_copies_state(ctx['session'], ctx['plan'], V.take_jobs(ctx['conn'], ctx['run'])))
+
+
 def _waiting_items(ctx):
     first = [c for c in ((_font_card(ctx), _icon_card(ctx)) if ctx['plan'] else ()) if c]
     return first + _waiting_cards(ctx)
@@ -2467,7 +2552,9 @@ def _candidates(ctx):
     for step in (_drawing_items, _round_items, _waiting_items, _layout_items, _guide_items, _footage_items, _record_items):
         items = step(ctx)
         if items:
-            items = _spares_once(ctx, items) if step is _waiting_items else items
+            items = _copies_once(ctx, _spares_once(ctx, items)) if step is _waiting_items else items
+            if not items:   # only copies wait, and one of them is still being made: the next step's cards
+                continue
             return items, str(items[0].get('_summary') or '') if items[0].get('_v2') else '', note   # design/211 review: a v2 round's first question says once what holds for the whole step
     return [], '', note
 

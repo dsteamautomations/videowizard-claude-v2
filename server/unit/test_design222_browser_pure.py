@@ -500,3 +500,31 @@ def test_a_long_caption_keeps_the_word_being_spoken_in_view_in_two_lines(browser
     fits = pg.evaluate("(() => { const m = document.querySelector('#smain'); return m.scrollHeight <= m.clientHeight + 1; })()")
     assert fits and not pg.errors
     pg.close()
+
+
+# ---------- SK, 11 Dec 2026 (item 5): every final version not yet answered, accepted with one click ----------
+
+def finals(lines, d):
+    d['layout']['words']['takes']['accept_finals'] = 'Accept all {n} final videos'
+    for k in ('l01', 'l02'):
+        lines[k]['copy'] = True
+
+
+def test_one_button_accepts_every_final_video_and_each_can_still_be_undone(browser):
+    pg = page(browser, doc(finals))
+    assert pg.locator('#kall').text_content() == 'Accept all 2 final videos'
+    pg.locator('#kall').click()
+    assert saved(pg, 'l01', 'select')['key'] == TWO['key'] and saved(pg, 'l02', 'select')['key'] == ONE['key']
+    pg.wait_for_function("() => !document.getElementById('kall')")                         # nothing left for it to accept
+    go(pg, ONE)
+    pg.locator('#sundo').click()                                                          # one of them answered alone after all
+    pg.wait_for_function('() => !window.__answers.l02')
+    assert pg.locator('#kall').count() == 0 and saved(pg, 'l01', 'select')                 # one left: its own Accept, no button for all
+    clean(pg)
+    pg.close()
+
+
+def test_no_button_for_all_on_a_page_of_first_videos(browser):
+    pg = page(browser)
+    assert pg.locator('#kall').count() == 0
+    pg.close()

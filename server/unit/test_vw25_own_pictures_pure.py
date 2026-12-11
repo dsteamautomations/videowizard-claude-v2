@@ -11,6 +11,8 @@ import json
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures('three_first')   # a round begun before 11 Dec 2026: three sets first, the others wait (conftest)
+
 from app import page_flow as P, ref_sets as RS, visuals_stage as VS
 from app.main import OwnPicture, PageAnswer, PageAnswers
 import d211_fixture as F

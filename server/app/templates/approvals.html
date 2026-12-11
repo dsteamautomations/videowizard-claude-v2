@@ -1575,7 +1575,9 @@ function kRail(it){   // the name and a dot for its state, the state in words as
   const row=(l,i)=>{ const d=kDone(l), say=!d?w.state_open:d.against?w.against:(w.done||{})[d.act]||'';
     return mk('li',{},mk('button',{class:'srow'+(d?(d.against?' against':d.act==='select'?' done':' rej'):''),type:'button','aria-current':S.cur===l.line?'true':null,'data-line':l.line,title:say,'aria-label':l.name+': '+say,on:{click:()=>sGo(l.line)}},
       mk('i',{class:'sdot'},!d?String(i+1):d.against?'!':d.act==='again'?'↻':d.act==='select'?'✓':'×'),mk('span',{class:'snm'},l.name))); };
-  return [mk('ul',{},it.map(row))].concat(rec.length?[mk('h2',{},w.answered_head),mk('ul',{},rec.map(row))]:[]); }
+  const fin=it.filter(l=>l.copy&&!sAns(l)&&(l.buttons||[]).some(b=>b.choice==='select'));   // SK, 11 Dec 2026 (item 5): every final version not yet answered, accepted with one click; each can still be opened and answered alone
+  const all=fin.length>1&&w.accept_finals?mk('p',{class:'kboth'},mk('button',{class:'sbtn',id:'kall',type:'button',on:{click:()=>fin.forEach(l=>write(l,'select',''))}},String(w.accept_finals).replace('{n}',fin.length))):null;
+  return [all,mk('ul',{},it.map(row))].filter(Boolean).concat(rec.length?[mk('h2',{},w.answered_head),mk('ul',{},rec.map(row))]:[]); }
 function kSeek(k,f){ const v=()=>PV[(k.video||{}).code];   // "Go to N s": the sheet closes, the player moves there and stops
   return typeof f.at_s==='number'?mk('button',{class:'slink',type:'button','data-seek':String(f.at_s),on:{click:()=>{ kSheet(null); const p=v(); if(p){ p.currentTime=f.at_s; p.pause(); } }}},String(SW().seek||'').replace('{s}',f.at_s)):null; }
 function kCheck(k){ return k.check?cBox(k.check,S.cur+'|'+k.n,k):null; }   // design/223: a take has no check (a round of an older server may still carry one)   // release 1, B3: the same closed box as a picture's; each warning with its "Go to N s"

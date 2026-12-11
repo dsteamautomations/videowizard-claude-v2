@@ -106,6 +106,7 @@ W = {
     'answered': 'Version {n} accepted. It is in the film at {at}.',
 }
 PAGE = {   # layout.words.takes: the page's chrome (the page holds no words of its own)
+    'accept_finals': 'Accept all {n} final videos',   # SK, 11 Dec 2026 (item 5): one button for every final version not yet answered
     'todo': 'Needs your answer', 'answered_head': 'Answered earlier', 'coming': 'Could not be made', 'waiting': 'Not being made now', 'nothing': W['nothing'], 'state_open': 'needs your answer',
     'done': {'select': 'Accepted', 'again': 'Correction ordered'}, 'more': 'See all {n}', 'words_label': 'Voiceover',
     'film': 'See it in the film', 'film_head': 'In the film', 'before': 'Where the shot before ends', 'after': 'Where the shot after begins', 'this_take': 'This video',
@@ -541,7 +542,7 @@ def line(store, session, plan, gap, sh, n, of, take_rows, now=None):
     which = '' if not is_final else '_final' if copy else '_fixed'
     ids = [x[1]['id'] for x in video_shots(plan, session)]
     count = W['count_of'].format(n=ids.index(sh['id']) + 1, m=len(ids)) if len(ids) > 1 and sh['id'] in ids else ''   # one AI video in the film: no count
-    return {'kind': 'take', 'name': name_of(gap, sh, n, of), 'kind_words': ' · '.join(x for x in (count, W['kind' + which]) if x), 'ask': W['ask' + which], 'final': is_final, 'step': 'final videos' if which == '_final' else None if which else 'first videos', 'count': count, 'where': where, 'film_at': at, 'words': str(sh.get('narration') or ''),
+    return {'kind': 'take', 'name': name_of(gap, sh, n, of), 'kind_words': ' · '.join(x for x in (count, W['kind' + which]) if x), 'ask': W['ask' + which], 'final': is_final, **({'copy': True} if which == '_final' else {}), 'step': 'final videos' if which == '_final' else None if which else 'first videos', 'count': count, 'where': where, 'film_at': at, 'words': str(sh.get('narration') or ''),
             'caption': caption(session, gap, sh), 'takes': takes, 'pics': [p for p in pics if p.get('_key')], 'buttons': buttons, 'details': [],
             **({'compare': {'from': was, 'new': cur['n'], 'play': W['play_both']}} if was and was != cur['n'] else {}),
             **({'failed': W['failed_new'].format(why=str(every[-1].get('error') or '')).strip()} if failed else {})}

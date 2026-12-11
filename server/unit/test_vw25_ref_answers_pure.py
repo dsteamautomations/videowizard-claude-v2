@@ -10,6 +10,8 @@ import json
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures('three_first')   # a round begun before 11 Dec 2026: three sets first, the others wait (conftest)
+
 from app import chat_flow as CF, main, page_flow as P, ref_sets as RS, visuals_stage as VS
 import d211_fixture as F
 from test_design211_together_pure import PLAN_KEY, SESSION, USER, ans, approve, at_step_1, outside, png   # noqa: F401 (outside: what is outside the five modules, on every test)

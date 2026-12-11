@@ -1,0 +1,115 @@
+"""SK's decision of 11 Dec 2026 (item 5 of the overlap-and-excess review): the full-size copies of the accepted first videos are asked on one
+card, when no copy is still being made: accept them all, or name the wrong one with the operator's words. Before: one card for each copy
+(58 of 58 were accepted). The page keeps a line for each copy and gains one button that accepts them all; each copy stays answerable by its
+own id (`chat_flow._every_step`). A version made for a correction keeps its own card."""
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from app import chat_flow as CF, takes as T, visuals_stage as V
+from app.errors import Problem
+from test_design223_take_process_pure import job, plan, session, shot
+
+NOW = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
+AT = lambda minutes: (NOW - timedelta(minutes=minutes)).isoformat()
+
+
+def item(n, step='final videos', fail=None, calls=None):
+    def run_(choice, quote, words):
+        if fail:
+            raise fail
+        calls.append((n, choice, quote, words))
+        return {'shot_id': f'S{n}'}
+    it = CF._item(f'take:j{n}', 'take', '', f'Shot {n}: does anything look wrong?', run_, [CF._button('Accept', 'select')], show=[{'key': f'k/j{n}.mp4', 'name': f'S{n}-take.mp4'}])
+    it['_line'] = {'kind': 'take', 'name': f'Shot {n}', 'step': step, 'takes': [{'n': 1, 'video': {'_key': f'k/small{n}.mp4'}}, {'n': 2, 'video': {'_key': f'k/j{n}.mp4'}}], 'compare': {'from': 1, 'new': 2}}
+    return it
+
+
+def test_no_copy_leaves_the_cards_as_they_are():
+    items = [item(1, 'first videos', calls=[]), item(2, None, calls=[])]
+    assert CF._copies_card(items) == items
+
+
+def test_the_copies_are_one_card_at_the_place_of_the_first_and_the_others_keep_theirs():
+    calls = []
+    items = [item(1, 'first videos', calls=calls), item(2, calls=calls), item(3, None, calls=calls), item(4, calls=calls)]
+    out = CF._copies_card(items)
+    assert [i['id'] for i in out] == ['take:j1', out[1]['id'], 'take:j3'] and out[1]['id'].startswith('copies:')
+    card = out[1]
+    assert card['buttons'][0] == {'label': 'Accept all 2', 'choice': 'accept_all'}
+    assert card['buttons'][1]['choice'] == 'which' and CF._typed(card) == 'which'   # typed words name no video: nothing is recorded on a guess
+    said = card['_run']('which', 'the hand in the second', 'the hand in the second')
+    assert said == {'for_the_assistant': 'the hand in the second', 'next': CF.WORDS_COPIES['which']} and calls == []
+    wrong = card['buttons'][2:] + card.get('other_choices', [])
+    assert [(b['label'], b['choice'], b['needs_words']) for b in wrong] == [('Shot 2 is wrong', 'wrong:take:j2', True), ('Shot 4 is wrong', 'wrong:take:j4', True)]
+    assert 'Shot 2' in card['text'] and 'Shot 4' in card['text'] and '2 final videos' in card['question']
+    assert [s['key'] for s in card['show']] == ['k/small2.mp4', 'k/j2.mp4', 'k/small4.mp4', 'k/j4.mp4']   # the small video, then its full-size copy
+    assert card['_step'] == 'final videos' and '_line' not in card
+
+
+def test_one_copy_is_the_same_card_with_one_row():
+    card = CF._copies_card([item(2, calls=[])])[0]
+    assert card['id'].startswith('copies:') and card['buttons'][0]['label'] == 'Accept' and card['buttons'][1]['choice'] == 'wrong:take:j2' == CF._typed(card)
+
+
+def test_no_card_while_a_copy_is_being_made_and_the_other_cards_stay():
+    items = [item(1, 'first videos', calls=[]), item(2, calls=[])]
+    assert [i['id'] for i in CF._copies_card(items, making=['Shot 5'])] == ['take:j1']
+
+
+def test_accept_all_accepts_each_and_one_refused_does_not_stop_the_others():
+    calls = []
+    card = CF._copies_card([item(2, calls=calls), item(3, fail=Problem(409, 'X', 'S3 has no take to answer now.')), item(4, calls=calls)])[0]
+    out = card['_run']('accept_all', 'yes all', '')
+    assert calls == [(2, 'select', 'yes all', ''), (4, 'select', 'yes all', '')]
+    assert out['accepted'] == ['Shot 2', 'Shot 4'] and out['refused'] == {'Shot 3': 'S3 has no take to answer now.'} and 'Shot 3' in out['tell']
+
+
+def test_a_server_fault_in_the_middle_keeps_the_ones_accepted_before_it():
+    calls = []
+    card = CF._copies_card([item(2, calls=calls), item(3, fail=RuntimeError('db')), item(4, calls=calls)])[0]
+    with pytest.raises(RuntimeError):
+        card['_run']('accept_all', 'yes', '')
+    assert calls == [(2, 'select', 'yes', '')]          # each accept is recorded as it is made; the card comes again for the rest
+
+
+def test_a_wrong_copy_is_a_correction_with_the_operators_words_and_the_others_are_asked_again():
+    calls = []
+    items = [item(2, calls=calls), item(4, calls=calls)]
+    card = CF._copies_card(items)[0]
+    card['_run']('wrong:take:j4', 'the hand is wrong', 'the hand is wrong')
+    assert calls == [(4, 'again', 'the hand is wrong', 'the hand is wrong')]
+    again = CF._copies_card(items[:1])[0]
+    assert again['id'].startswith('copies:') and again['id'] != card['id']     # a new card for what is left
+    with pytest.raises(ValueError):
+        card['_run']('wrong:take:j9', 'x', 'x')
+
+
+def test_a_copy_that_arrives_later_makes_a_new_card():
+    two, three = CF._copies_card([item(2, calls=[]), item(3, calls=[])])[0], CF._copies_card([item(2, calls=[]), item(3, calls=[]), item(4, calls=[])])[0]
+    assert two['id'] != three['id'] and three['buttons'][0]['label'] == 'Accept all 3'
+
+
+def test_a_copy_that_could_not_be_made_is_listed_with_its_reason_and_blocks_nothing():
+    card = CF._copies_card([item(2, calls=[])], failed=[('Shot 7', 'the provider refused it')])[0]
+    assert 'Not made: Shot 7 (the provider refused it)' in card['text'] and card['buttons'][0]['label'] == 'Accept'
+
+
+def test_which_copies_are_being_made_and_which_failed(monkeypatch):
+    monkeypatch.setattr(V, 'gap_digest', lambda plan, gap: 'd')   # the test's short plan: its one gap is accepted as it stands
+    p = plan(shot('S1'), shot('S2', start=125, end=250), shot('S3', start=250, end=375), shot('S4', start=375, end=500), shot('S5', start=500, end=625))
+    rows = [job('a1', 'S1'), job('a2', 'S1', status='running', size='720p', at=AT(5), route='copy', from_job='a1'),       # a copy being made
+            job('b1', 'S2'), job('b2', 'S2', status='failed', size='720p', at=AT(5), error='refused', route='copy', from_job='b1'),   # a copy that failed
+            job('c1', 'S3'), job('c2', 'S3', status='running', size='720p', at=AT(5), version='edit', from_job='c1'),   # a correction: it holds no card of copies
+            job('d1', 'S4'), job('d2', 'S4', status='running', size='720p', at=AT(CF.COPY_WAIT_MINUTES + 1), route='copy', from_job='d1'),   # not back for too long: it no longer holds the card
+            job('e1', 'S5'), job('e2', 'S5', status='failed', size='720p', at=AT(5), error='refused', route='copy', from_job='e1')]
+    s = session(selections={'S5': {'job_id': 'e1'}}, accepted={'G1': {'digest': 'd'}})   # S5: answered since, so it is on no card
+    making, failed = CF._copies_state(s, p, rows, NOW)
+    assert len(making) == 1 and len(failed) == 2 and len({making[0], failed[0][0], failed[1][0]}) == 3
+    assert [why for _, why in failed] == ['refused', CF.WORDS_COPIES['late']]
+
+
+def test_the_page_has_one_button_that_accepts_every_final_video():
+    assert T.PAGE['accept_finals'] == 'Accept all {n} final videos'
+    html = (CF.Path(__file__).resolve().parents[1] / 'app' / 'templates' / 'approvals.html').read_text(encoding='utf-8') if hasattr(CF, 'Path') else open(__import__('os').path.join(__import__('os').path.dirname(__file__), '..', 'app', 'templates', 'approvals.html'), encoding='utf-8').read()
+    assert "id:'kall'" in html and 'accept_finals' in html
