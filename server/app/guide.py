@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 
 from psycopg.types.json import Jsonb
 
-from . import draw3d, generations, guide_drawing, guide_spec as G, video_generators
+from . import draw3d, film, generations, guide_drawing, guide_spec as G, video_generators
 from . import visuals_stage as VS
 from .config import settings
 from .errors import Problem
@@ -326,6 +326,9 @@ def set_scene(conn, store, user, run, outputs, shot_id, spec, overrides=None):
     wrong = G.problems(spec)
     need(not wrong, 'The scene description cannot be built: ' + ' '.join(wrong[:6]) + (f' (and {len(wrong) - 6} more)' if len(wrong) > 6 else '')
          + f' Correct the scene file and send it again (`vw guide scene --shot {shot_id} --file work/guide/{shot_id}/scene.json`).')   # release 1, D4: a refusal ends with the next step
+    spec = {k: v for k, v in spec.items() if k != 'frame'}   # vertical AI video (SK, 11 Dec 2026): the frame is the film's, never the helper's word
+    if film.frame(run, video=True) == '9:16':
+        spec['frame'] = '9:16'
     slot = _slot_seconds(session, shot)
     need(spec['seconds'] >= slot - 1e-6, f"The guide runs {spec['seconds']} s and the shot's slot is {slot:.1f} s: a take is made as long as its guide, a little longer than its slot, and trimmed.")
     rows = G.checks(spec, subjects=_people_of(plan, shot), flat=settings().GUIDE_VIDEO_LOOK == 'flat')   # layout B: the flat video gives every person stripes
@@ -479,7 +482,7 @@ def request_still(conn, store, user, run, outputs, shot_id, prompt, parents, rep
          'The still needs its words: the view, the place, each box and who or what it is, the moment, the light.')
     need(not any(s.get('status') == 'generating' for s in g.get('stills') or []), 'A still of this shot is being made; wait for it (`vw guide status`).')
     spec = VS.load_json(store, g['key'])
-    still = video_generators.STILL
+    still = video_generators.still_for(film.frame(run, video=True))
     sheets = []
     d = _ensure_drawing(store, run, session, g, spec)   # design/200, Area B
     # A1: the scene's check passed, or the operator took a held layout as it is; a masked repair too (a still kept from an earlier scene is not
@@ -807,7 +810,7 @@ def shoot(conn, store, user, run, outputs, shot_id, quote, again=False, same=Fal
         need(len(before) < 2, 'This request was already sent twice; change the guide, the still or the words.')
     seconds = int(g['seconds'])
     VS.check_cap(conn, run, session, seconds * take_price(), f'a {seconds} s take')
-    gen = video_generators.GUIDE
+    gen = video_generators.guide_for(film.frame(run, video=True))
     fps = float(session['source']['fps'])
     record = {'contract': 'videowizard-guide-take-v1', 'kind': 'guide', 'run_id': str(run['id']), 'shot_id': shot_id, 'plan_digest': digest(plan), 'shot_print': VS.shot_print(plan, shot_id), 'attempt': len(g.get('takes') or []) + 1,
               'guide': {'key': render['guide_key'], 'sha256': render['sha256'], 'seconds': seconds, 'scene_sha256': g['sha256']},

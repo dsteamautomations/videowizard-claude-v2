@@ -611,8 +611,9 @@ def carried_warnings(session, run, plan, outputs):
     return answer_warnings(plan, out + cue_warnings(session, plan))   # phase 3 parts E and F
 
 
-VERTICAL_VIDEO = ('{shots}: AI video is not built for a vertical film yet: the video AI makes its takes in the horizontal shape only. '
-                  'Make {these} a still, a drawn graphic or footage in the plan, then check the plan again.')
+MIXED_VIDEO = ("{shots}: this film is {film} and its AI video shape is recorded as {video}. AI video is made only in the film's own shape. "
+               'Record the AI video shape as {film} (`vw shape`), then check the plan again. If the shape can no longer change, make {these} a still, '
+               'a drawn graphic or footage in the plan.')   # until 11 Dec 2026 (VERTICAL_VIDEO, design/35 row 279): every AI video shot on a vertical film was refused
 
 
 NO_CLIP_SHOT = ('{shot}: this film has no clip (no camera footage of its own and no library clip in its first cut), so a footage shot can be filled by nothing. '
@@ -685,13 +686,16 @@ def over_limit(estimate_inr, allowance_inr, cap_inr):
 
 
 def vertical_video(run, plan):
-    """Release 1, C5 (SK, 20 Nov 2026): vertical AI video is not built. The AI video shots of a film whose shape, or whose AI video shape, is
-    vertical, refused in one plain sentence (a refusal of the plan, not a warning); [] for a film with no AI video shot, a horizontal film,
-    a film from before the shape was recorded, or a shape not recorded yet."""
-    if film.older(run) or '9:16' not in (film.frame(run), film.frame(run, video=True)):
+    """Vertical AI video (SK, 11 Dec 2026): AI video is made in the film's own shape, horizontal or vertical. The AI video shots of a film whose
+    shape and AI video shape differ, refused in one plain sentence (a refusal of the plan, not a warning); [] for a film with no AI video shot,
+    a film whose two shapes are the same, a film from before the shape was recorded, or a shape not recorded yet.
+    (Until then, release 1, C5: every AI video shot of a film with a vertical shape was refused.)"""
+    shapes = (film.frame(run), film.frame(run, video=True))
+    if film.older(run) or None in shapes or shapes[0] == shapes[1]:
         return []
+    names = {v: k for k, v in film.SHAPES.items()}
     ids = [sh['id'] for gap in plan['gaps'] for sc in all_scenes(gap) for sh in sc['shots'] if route_of(sh) == 'video']
-    return [VERTICAL_VIDEO.format(shots=', '.join(ids), these='this shot' if len(ids) == 1 else 'each of these shots')] if ids else []
+    return [MIXED_VIDEO.format(shots=', '.join(ids), film=names[shapes[0]], video=names[shapes[1]], these='this shot' if len(ids) == 1 else 'each of these shots')] if ids else []
 
 
 def supplied_plan(run, plan, pictures):

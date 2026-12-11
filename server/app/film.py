@@ -413,9 +413,13 @@ def record(conn, user, run, key, value, quote, video=None, fps=None, scripts=Non
         raise Problem(409, 'FILM_LOCKED', 'The shape cannot change now: the first cut is recorded in the shape recorded. Ask the builder if the film must change shape.')
     if key == 'routes' and accepted:   # SK, 2 Dec 2026 (answer 7): free to change until the plan is accepted; after it pictures and takes are paid for
         raise Problem(409, 'FILM_LOCKED', 'The ways that fill the gaps cannot change now: the plan is accepted and its pictures and takes are being made for the ways recorded. Ask the builder if the film must change.')
-    vertical_video = (key == 'routes' and doc['value'] == 'video' and frame(run, video=True) == '9:16') or (key == 'shape' and 'video' in [r for r in routes(run)] and len(routes(run)) == 1 and SHAPES.get(doc.get('video')) == '9:16')
-    if vertical_video:   # release 1, C5: AI video is not made in the vertical shape; a film of AI video alone could fill none of its gaps (SK, 2 Dec 2026: not opened for vertical)
-        raise Problem(409, 'FILM_CHOICE', 'AI video alone cannot make a vertical film: the video AI makes its takes in the horizontal shape only. Tick another way as well (for example Motion graphics), or make the film horizontal.')
+    shape = doc if key == 'shape' else _value(run, 'shape')
+    ticked = (doc['value'] if key == 'routes' else str(_value(run, 'routes').get('value') or '')).split()
+    if key in ('routes', 'shape') and 'video' in ticked and shape.get('value') and shape.get('video') and shape['value'] != shape['video']:
+        # vertical AI video (SK, 11 Dec 2026): AI video is made in the film's own shape, so a vertical film with vertical AI video is taken; a mixed pair would put bars
+        # or a hard crop on every take. (Until then, release 1, C5: AI video alone on a vertical film was refused; design/35 row 279.)
+        raise Problem(409, 'FILM_CHOICE', f"AI video is made only in the film's own shape: a {shape['value']} film takes {shape['value']} AI video. "
+                                          'Record the film\'s shape and the AI video shape the same (`vw shape`), or untick AI video.')
     if key == 'footage' and conn.execute("select 1 from vw2_stage_outputs where run_id=%s and stage='media' and not stale limit 1", (run['id'],)).fetchone():
         raise Problem(409, 'FILM_LOCKED', 'The footage answer cannot change now: the media step is recorded with it. Ask the builder if the film must change.')
     doc = {**doc, **({'scripts': sorted(scripts)} if key == 'font' and scripts else {}), 'quote': quote, 'by': user.get('name') or user.get('id'), 'at': datetime.now(timezone.utc).isoformat()}

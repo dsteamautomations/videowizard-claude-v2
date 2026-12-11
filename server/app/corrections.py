@@ -18,7 +18,7 @@ import uuid
 from io import BytesIO
 from pathlib import Path
 
-from . import generations, guide, video_generators, visuals_stage as VS
+from . import film, generations, guide, video_generators, visuals_stage as VS
 from .config import settings
 from .errors import Problem
 from .visual_contract import need
@@ -260,7 +260,7 @@ def ask(session, shot_id, job, words, user):
 
 def _queue(conn, store, run, session, shot_id, c, spec):
     """One version: its request saved, its job queued, its line in the record of generations."""
-    src, gen = c['source'], video_generators.GUIDE
+    src, gen = c['source'], video_generators.guide_for(film.frame(run, video=True))   # a version keeps the film's AI video shape (11 Dec 2026)
     plan = VS.current_plan(store, session)
     placement = (VS.load_json(store, src['request_key']) or {}).get('placement') if src.get('request_key') else None
     record = {'contract': 'videowizard-version-v1', 'kind': spec['kind'], 'route': c['route'], 'run_id': str(run['id']), 'shot_id': shot_id, 'plan_digest': VS.digest(plan), 'shot_print': VS.shot_print(plan, shot_id),

@@ -128,6 +128,7 @@ A piece of the set, or a prop that nobody holds, may travel as a person does: gi
 - The right hand does the job, in view of the camera, and what it uses is on the person's own right. The camera is on the person's right side.
 - Nobody passes through anything, a moving thing included: a person never stands in the way of a thing on a path.
 - Every person and every prop is in the first frame, or the person walks in from the edge of the picture.
+- On a vertical film the frame is tall (9:16). The lens fits the width as on a horizontal film, and the frame shows more above and below (a 35 mm lens sees about 85 degrees from top to bottom): aim the camera at the middle of what the shot shows, and move closer or use a longer lens for a close shot. People side by side fill the width fast: stand them close, or one behind the other. Do not write `frame` into the scene; the server writes it.
 - Every person the plan puts in the shot has a box.
 
 The rules about a person (the right hand, reach, posture, the exact count) apply only when a person is in the shot.

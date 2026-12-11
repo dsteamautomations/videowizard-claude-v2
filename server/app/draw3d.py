@@ -354,7 +354,7 @@ class Eye:
 
 
 def eye(d, view):
-    return Eye(toward=view.get('toward'), camera=view.get('camera'))
+    return Eye(toward=view.get('toward'), camera=view.get('camera'), **({'aspect': view['aspect']} if view.get('aspect') else {}))   # `aspect`: the tall frame of a vertical film (11 Dec 2026)
 
 
 def _overlap(a, b, eps):
@@ -433,6 +433,11 @@ DRAW_W, DRAW_H, LEFT, TOP_Y, LABEL_X, SHEET_W = 720.0, 560.0, 30.0, 96.0, 790.0,
 FRAME_W = 800.0
 
 
+def frame_on_sheet(aspect):
+    """The camera's frame on the operator's sheet: a wide frame as wide as the drawing space, a tall one as tall as that width."""
+    return (DRAW_W, DRAW_W / aspect) if aspect >= 1 else (DRAW_W * aspect, DRAW_W)
+
+
 def _layout(d, view):
     """The visible faces and the function from a model point to the operator's sheet, with the drawing's size on that sheet."""
     e = eye(d, view)
@@ -443,7 +448,7 @@ def _layout(d, view):
         s = min(DRAW_W / w, DRAW_H / h)
         to = lambda q: (LEFT + (q[0] - x0) * s, TOP_Y + (q[1] - y0) * s)
         return e, faces, to, s, w * s, h * s
-    fw, fh = DRAW_W, DRAW_W / e.aspect
+    fw, fh = frame_on_sheet(e.aspect)
     return e, faces, (lambda q: (LEFT + q[0] * fw, TOP_Y + q[1] * fh)), None, fw, fh
 
 

@@ -40,7 +40,7 @@ def main():
     outdir = argv[1]
     os.makedirs(outdir, exist_ok=True)
     n = int(round(spec['seconds'] * G.FPS))
-    width, height = (int(x) for x in opt.get('size', '%dx%d' % G.SIZE).split('x'))
+    width, height = (int(x) for x in opt.get('size', '%dx%d' % G.size(spec)).split('x'))
     frames = list(range(1, n + 1)) if opt.get('frames', 'all') == 'all' else [int(x) for x in opt['frames'].split(',')]
     if not frames or min(frames) < 1 or max(frames) > n:
         fail('frames run from 1 to %d' % n)
@@ -153,6 +153,7 @@ def main():
     cam = bpy.context.object
     sc.camera = cam
     cam.data.sensor_width = G.SENSOR
+    cam.data.sensor_fit = 'HORIZONTAL'   # the lens fits the width, also in a tall frame (guide_spec.project); a wide frame was fitted so before
     cam.data.lens = float(spec['camera']['lens'])
     cam.rotation_mode = 'QUATERNION'
     cpos, caim = Vector(spec['camera']['position']), Vector(spec['camera']['aim'])

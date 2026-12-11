@@ -105,13 +105,9 @@ def test_the_routes_change_until_the_plan_is_accepted_then_lock():
         F.record(Conn(), {'id': 'u'}, run, 'routes', 'drawn video', 'add AI video', accepted=True)
 
 
-def test_ai_video_alone_is_refused_on_a_vertical_film_in_either_order():
+def test_ai_video_alone_is_taken_on_a_vertical_film_with_vertical_ai_video():   # until 11 Dec 2026: refused in either order (test_vertical_video_pure.py)
     vertical = {'id': 'r1', 'status': 'open', 'film': {'shape': {'value': 'vertical', 'video': 'vertical', 'fps': 25}}}
-    with pytest.raises(Problem, match='vertical'):
-        F.record(Conn(), {'id': 'u'}, vertical, 'routes', 'video', 'only AI video')
-    only_video = run_with(routes='video')
-    with pytest.raises(Problem, match='vertical'):
-        F.record(Conn(), {'id': 'u'}, only_video, 'shape', 'vertical', 'vertical', video='vertical', fps=25)
+    F.record(Conn([{'film': {}}]), {'id': 'u'}, vertical, 'routes', 'video', 'only AI video')
     F.record(Conn([{'film': {}}]), {'id': 'u'}, vertical, 'routes', 'drawn', 'motion graphics')   # motion graphics on a vertical film: allowed (SK)
 
 

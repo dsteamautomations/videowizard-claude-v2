@@ -1,5 +1,5 @@
-"""Release 1, C5 (SK, 20 Nov 2026, answer 11: "Not now; say so plainly"): vertical AI video is not built. An AI video shot on a film whose
-shape, or whose AI video shape, is vertical is refused when the plan is checked and when it is proposed, with one plain sentence that
+"""Vertical AI video (SK, 11 Dec 2026): AI video is made in the film's own shape; the rest is in test_vertical_video_pure.py. Kept here: an AI
+video shot on a film whose shape and AI video shape differ is refused (until then, release 1, C5: on every film with a vertical shape) when the plan is checked and when it is proposed, with one plain sentence that
 says what the operator can do; a vertical film with no AI video shot is refused nothing. Step 7 itself (the first step of a shot: its
 scene description) refuses with the same sentence, before anything is rendered or paid, should such a plan have slipped through.
 Without a database."""
@@ -23,11 +23,9 @@ def plan(*kinds, choices=False):
 
 def test_an_ai_video_shot_on_a_vertical_film_is_named_with_what_the_operator_can_do():
     out = V.vertical_video(VERTICAL, plan('image', 'video', 'drawn', 'video'))
-    assert out == ['S2, S4: AI video is not built for a vertical film yet: the video AI makes its takes in the horizontal shape only. '
-                   'Make each of these shots a still, a drawn graphic or footage in the plan, then check the plan again.']
+    assert out[0].startswith('S2, S4: this film is vertical and its AI video shape is recorded as horizontal.') and 'make each of these shots a still' in out[0]
     one = V.vertical_video(VIDEO_VERTICAL, plan('video'))                                    # the AI video shape recorded as vertical: the same
-    assert one == ['S1: AI video is not built for a vertical film yet: the video AI makes its takes in the horizontal shape only. '
-                   'Make this shot a still, a drawn graphic or footage in the plan, then check the plan again.']
+    assert one[0].startswith('S1: this film is horizontal and its AI video shape is recorded as vertical.') and 'make this shot a still' in one[0]
     assert V.vertical_video(VERTICAL, plan('image', 'video', choices=True))[0].startswith('S2: ')   # a shot inside one of a gap's two ways
 
 
@@ -54,12 +52,12 @@ def checked(monkeypatch):
 def test_the_plan_check_refuses_it_as_an_error_not_a_warning(checked):
     checked(plan('image', 'video'))
     out = V.check(None, VERTICAL, [], {})
-    assert out['status'] == 'rejected' and out['errors'] == V.vertical_video(VERTICAL, plan('image', 'video')) and out['error'].startswith('S2: AI video is not built for a vertical film yet')
+    assert out['status'] == 'rejected' and out['errors'] == V.vertical_video(VERTICAL, plan('image', 'video')) and out['error'].startswith('S2: this film is vertical and its AI video shape is recorded as horizontal')
 
 
 def test_the_proposal_refuses_it_too(checked):
     checked(plan('video'))
-    with pytest.raises(Exception, match='S1: AI video is not built for a vertical film yet'):
+    with pytest.raises(Exception, match='S1: this film is vertical and its AI video shape is recorded as horizontal'):
         V.propose(None, None, USER, VERTICAL, [], {})
 
 

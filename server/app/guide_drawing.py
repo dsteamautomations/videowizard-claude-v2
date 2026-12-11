@@ -103,6 +103,7 @@ def description(spec, things=None):
         labels.append(([pos[0], pos[1], pos[2] + p['height']], p['name']))
     cam = spec['camera']
     views = [{'id': 'camera', 'kind': 'through the camera', 'name': "The shot through the film's camera", 'camera': {'position': list(cam['position']), 'aim': list(cam['aim']), 'lens': cam['lens']},
+              **({'aspect': G.size(spec)[0] / G.size(spec)[1]} if G.size(spec) != G.SIZE else {}),   # a vertical film's tall frame (11 Dec 2026)
               'shows': 'every person and thing of the shot where it stands; each person with front, back and working arm marked',
               'for': 'which way each person faces, which arm works and what each thing is; exact positions come from Image 1'},
              {'id': 'above', 'kind': 'from above', 'name': 'The place from above', 'toward': [0, 0, 1],

@@ -21,6 +21,16 @@ GUIDE = {'provider': 'google', 'model': 'gemini-omni-1.2-flash', 'label': 'Gemin
          'resolution': '360p'}   # design/223 (SK, 22 Nov 2026): the first take is made once, small; every version is `corrections.VERSION_SIZE` (until then: 720p; design/35 row 316)
 STILL = {'model': 'gpt-image-2.6-sunburst', 'size': '1536x864', 'quality': 'high', 'max_inputs': 16,
          'max_prompt': 32000}   # hotfix 21 Nov 2026: OpenAI's limit on the prompt, in characters (VW-24's BEAT_11-B1-S3 was refused at 52,545)
+def guide_for(frame):
+    """Vertical AI video (SK, 11 Dec 2026): the take's request for a film's AI video shape. A vertical film: the same model and sizes, sent 9:16."""
+    return {**GUIDE, 'aspect_ratio': '9:16'} if frame == '9:16' else GUIDE
+
+
+def still_for(frame):
+    """The start picture's request for a film's AI video shape: a vertical film's is the horizontal size turned (the same number of pixels, so the same price)."""
+    return {**STILL, 'size': '864x1536'} if frame == '9:16' else STILL
+
+
 OMNI_ONLY = 'Gemini Omni only: every take is Gemini Omni, 3–10 s; split the shot. No other video generator is offered.'
 KLING_SEEDANCE_RETIRED = 'Kling and Seedance are retired; every video take is Gemini Omni'   # design/35 Old ways 7
 

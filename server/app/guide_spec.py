@@ -13,6 +13,7 @@ import math
 FPS = 30                                    # the guide's frame rate (the consultant's film and all our runs); Gemini returns 24
 SIZE = (1280, 720)                          # the guide; frame 1 is rendered again at full quality for the still
 SENSOR = 36.0                               # mm, horizontal fit
+FRAMES = {'9:16': (720, 1280)}              # vertical AI video (SK, 11 Dec 2026): the guide of a vertical film; the server writes `frame` into the scene
 # release 1, D4b (20 Nov 2026): the first real run of step 7 had 17 scene files refused for this field's form (objects, or lines too long): the refusal gives the form in one line
 CHANGED_FORM = ('a list of at most ten strings, each one plain sentence of at most 300 characters saying what the plan had, what the scene has and why, never an object: '
                 '["The plan had the person at the right of the table; the scene has them at its left, facing right, so the working hand is toward the camera."]; '
@@ -228,6 +229,11 @@ def prop_box(spec, prop, t):
 
 # ---------- the camera ----------
 
+def size(spec):
+    """The guide's width and height: tall for a scene of a vertical film (`frame`), else SIZE. The lens fits the width in both."""
+    return FRAMES.get(spec.get('frame'), SIZE) if isinstance(spec, dict) else SIZE
+
+
 def project(spec, point):
     """A point as (per cent from the left, per cent from the top, metres in front of the camera); the third is negative behind it."""
     cam = spec['camera']
@@ -240,7 +246,8 @@ def project(spec, point):
         return (None, None, z)
     k = cam['lens'] / SENSOR
     x = 0.5 + _dot(d, r) / z * k
-    y = 0.5 + _dot(d, u) / z * k * SIZE[0] / SIZE[1]
+    w, h = size(spec)
+    y = 0.5 + _dot(d, u) / z * k * w / h
     return (x * 100, (1 - y) * 100, z)
 
 
@@ -297,6 +304,8 @@ def problems(spec):
         return ['The scene description is one JSON object.']
     if spec.get('recipe') not in RECIPES:
         out.append('recipe: one of ' + ', '.join(RECIPES) + '. Use `other` for a shot that is none of the first three.')
+    if spec.get('frame') not in (None, '16:9', '9:16'):
+        out.append('frame: leave it out; the server writes it from the film\'s shape ("9:16" on a vertical film).')
     note = spec.get('process_note')
     if not isinstance(note, str) or len(note.split()) < 12:
         out.append('process_note: two to four lines on how the real thing works: what moves, how far, how fast, in what order.')
