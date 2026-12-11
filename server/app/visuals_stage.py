@@ -3887,8 +3887,10 @@ def waiting(session, plan, code, take_rows, budget=None, gate=True):
         from . import takes   # design/222: step 7 is shown at the end, on the page: a ready AI video take is not asked one by one (gate False: an answer given on the page that opened)
         video = lambda i: i['kind'] == 'take to select' and route_of(shots.get(i['group']) or {'visual_type': ''}) == 'video'
         by_id = {str(j['id']): j for j in take_rows}
-        if not takes.complete(takes.expected(session, plan, take_rows, now)) or not pictures.settled(pictures.expected(session, plan, take_rows, now)):   # the critic's S1: nor while step 6 is still being made
-            items = [(a, i) for a, i in items if not video(i)]
+        seven = takes.expected(session, plan, take_rows, now)
+        if not takes.complete(seven) or not pictures.settled(pictures.expected(session, plan, take_rows, now)):
+            due = pictures.waited(seven)   # top five, item 4 (SK, 10 Dec 2026): the videos made 30 minutes or more before the last half hour are given now, in one group (until then: none; the critic's S1)
+            items = [(a, i) for a, i in items if not video(i) or (i['group'] in due and takes.answerable(session, plan, take_rows, i['group'], by_id[i['item']], now))]
         else:   # the second critic's points 1, 9: the page is open: each take only with its check (a remake too), and none of a shot with an open question
             items = [(a, i) for a, i in items if not video(i) or takes.answerable(session, plan, take_rows, i['group'], by_id[i['item']], now)]   # design/223: the newest video of a shot that waits for an answer (a video the operator spoke of earlier stays on its line)
     return [i for _, i in sorted(items, key=lambda x: x[0])]

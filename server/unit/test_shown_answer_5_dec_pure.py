@@ -462,7 +462,7 @@ def test_with_the_real_step_7_list_a_take_the_chat_holds_back_for_the_page_is_fo
     s['guides'].update(S1=guide(), S2=guide())
     s['take_checks'].update(j1=rec(look=look()))
     held(s, p)
-    rows = [job('j1'), job('j2', 'S2', status='running')]
+    rows = [job('j1', at=__import__('datetime').datetime.now(__import__('datetime').timezone.utc).isoformat()), job('j2', 'S2', status='running')]   # made this minute: not yet due at a half hour (top five, item 4, 10 Dec 2026; test_top5_takes_half_hour_pure.py)
     monkeypatch.setattr(V, 'item_link', lambda *a: '')
     monkeypatch.setattr(V, 'take_jobs', lambda conn, run, sid=None: [j for j in rows if sid in (None, j['unit'])])
     monkeypatch.setattr(V, '_set_budget', lambda run, session, spend: (0.0, 5000.0, 60.0))

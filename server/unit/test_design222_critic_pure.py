@@ -16,8 +16,9 @@ def test_s1_the_takes_wait_for_step_6_too(held, monkeypatch):
     held(s, p)
     monkeypatch.setattr(V, 'item_link', lambda *a: '')
     assert T.complete(T.expected(s, p, [job('j1')], NOW)) and not P.complete(P.expected(s, p, [job('j1')]))      # every take is made and checked; a still of step 6 is not started
-    assert [w['kind'] for w in V.waiting(s, p, 'VW-99', [job('j1')])] == []
-    assert [w['kind'] for w in V.waiting(s, p, 'VW-99', [job('j1')], gate=False)] == ['take to select']
+    fresh = job('j1', at=__import__('datetime').datetime.now(__import__('datetime').timezone.utc).isoformat())   # made this minute: not yet due at a half hour (top five, item 4, 10 Dec 2026; test_top5_takes_half_hour_pure.py)
+    assert [w['kind'] for w in V.waiting(s, p, 'VW-99', [fresh])] == []
+    assert [w['kind'] for w in V.waiting(s, p, 'VW-99', [fresh], gate=False)] == ['take to select']
 
 
 # S2: "Use take n after all": the earlier take is selected first; a refusal leaves the newer take as it was

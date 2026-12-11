@@ -987,8 +987,12 @@ def _plan_step(ctx, built=True):
         if lines == [] and not P.complete(six):
             lines = None   # nothing of what waited has a line (an early card of the chat): the page stays closed, with the line of counts
         seven = T.expected(ctx['session'], ctx['plan'], rows)   # design/222: step 7, AI video, once step 6 has nothing left to answer; a film with no AI video has none
-        if seven and (lines == [] or (lines is None and P.settled(six))):   # phase 4 part D: nor when what is left of step 6 is stuck, with nothing to answer
-            return 'takes', ((_takes_lines(ctx) if built and T.complete(seven) else None), seven)
+        due = bool(P.waited(seven))   # top five, item 4 (SK, 10 Dec 2026): on the half hour, the videos made 30 minutes or more earlier, also while step 6 is being made with nothing of its own to show
+        if seven and (lines == [] or (lines is None and (P.settled(six) or due))):   # phase 4 part D: nor when what is left of step 6 is stuck, with nothing to answer
+            mine = _takes_lines(ctx) if built and (T.complete(seven) or due) else None
+            if mine is not None and not T.complete(seven) and not any(l.get('state') == 'open' for l in mine):
+                mine = None   # nothing of what is due has an open line: the page stays closed, with the line of counts
+            return 'takes', (mine, seven)
         return 'pictures', (lines, six)
     return ('refs', []) if at == 1 else ('sets', []) if at in (2, 'making', 'looking', 'rewrite') else ('spec', specs) if specs else ('plan', [])
 

@@ -91,7 +91,7 @@ def test_waiting_holds_a_ready_ai_video_take_until_all_are_made_and_checked(held
     s['take_checks'].update(j1=rec(look=look()))
     held(s, p)
     monkeypatch.setattr(V, 'item_link', lambda *a: '')
-    rows = [job('j1'), job('j2', 'S2', status='running')]
+    rows = [job('j1', at=__import__('datetime').datetime.now(__import__('datetime').timezone.utc).isoformat()), job('j2', 'S2', status='running')]   # made this minute: not yet due at a half hour (top five, item 4, 10 Dec 2026; test_top5_takes_half_hour_pure.py)
     kinds = lambda rows_, **k: [w['kind'] for w in V.waiting(s, p, 'VW-99', rows_, **k)]
     assert kinds(rows) == [] and kinds(rows, gate=False) == ['take to select']          # one by one in the chat is retired; an answer on the page that opened is taken
     s['take_checks'].update(j2=rec(look=look()))

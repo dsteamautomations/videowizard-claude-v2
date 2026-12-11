@@ -60,7 +60,7 @@ W = {
     'say_failed': '{n} could not be made: they are listed apart.', 'say_failed_one': '1 could not be made: it is listed apart.',
     'summary': '{n} to answer.', 'note': 'Answer each video, then press Send my answers.', 'nothing': 'Nothing waits for you now.',
     'failed': 'It could not be made. Claude tells you in the chat what happens to it.',
-    'page_later': 'The page opens when every video is made.',
+    'page_later': 'The page opens when every video is made; before that, on each half hour, with the videos made 30 minutes or more earlier.',   # top five, item 4: the 30 is pictures.STUCK_MINUTES
     'count': '{n} of {m} AI video shots are on this page.',   # fix set (f), SK 20 Nov 2026
     'page_only': ('{n} videos are ready and wait for the operator. They are answered together on the page, in one visit, not one by one here: run `vw visuals page`, give the '
                   'operator the link, and ask them to answer every video there and then say done. Only on a machine that cannot show the page: `vw visuals next --one` asks them one at a time.'),
@@ -334,8 +334,11 @@ def expected(session, plan, take_rows, now=None):
         state, job, aside = _state(session, plan, sh, take_rows, now)
         js = jobs_of(take_rows, sh['id'])
         stuck = None if STATE[state] in COMPLETE or aside else P.stuck_of(session, sh['id'], STUCK[state], [], js, _busy((session.get('guides') or {}).get(sh['id']) or {}, js), now)
+        # top five, item 4 (SK, 10 Dec 2026): a video made STUCK_MINUTES or more before the clock's last half hour is given while the others are being
+        # made, as a picture of step 6 is (`pictures.waited`, fix set 19.2). (Until then: every take at the end; design/222, the critic's S1.)
+        late = state in ('done', 'stale') and bool(P.stuck_of(session, sh['id'], '', [], js, False, P._half_hour(now or P._now())))
         out.append({'kind': 'take', 'id': sh['id'], 'name': name_of(g, sh, n, of), 'state': STATE[state], **({'job': job} if job else {}), **({'aside': True} if aside else {}),
-                    **({'stuck': stuck} if stuck else {})})
+                    **({'stuck': stuck} if stuck else {}), **({'waited': True} if late else {})})
     return out
 
 
