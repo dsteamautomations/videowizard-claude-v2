@@ -285,6 +285,35 @@ def _who(req):
     return f"Google's image model {req.get('model')}" if (req or {}).get('provider') == 'gemini' else 'OpenAI'
 
 
+WAIT_EVERY, WAIT_HOURS = 10, 6   # item 1: minutes between the tries of a waiting picture, and the hours after which it ends (the longest stop measured: 3 h 10 min, 8 Dec 2026)
+
+
+def _why(r):
+    """The provider's own message with a 429, for the operator: the first 300 characters, with no account detail (an organisation, project or key id)."""
+    import re
+    try:
+        body = getattr(r, '_body', None) or r.json() or {}
+        text = (body.get('error') or {}).get('message') if isinstance(body.get('error'), dict) else body.get('error')
+    except (ValueError, AttributeError):
+        text = None
+    text = re.sub(r'\b(?:org|proj|project|sk|key|user|req)[-_][A-Za-z0-9_-]{6,}|AIza[A-Za-z0-9_-]{10,}|projects/[A-Za-z0-9_-]+', '<hidden>', ' '.join(str(text or '').split()))
+    return text[:300] or 'no message'
+
+
+def _awaited(job, store):
+    """Whether the picture of this job is still waited for: its record (a reference, a look board, a start picture of an AI video) says "being
+    made". A picture the operator withdrew or whose words changed does not wait; nor one whose film's record cannot be read."""
+    try:
+        session = json.loads(store.get(f"{job['run_id']}/visuals/session.json").decode('utf-8'))
+    except Exception:
+        return False
+    req = job['request']
+    rid = (req.get('reference') or {}).get('id')
+    stills = ((session.get('guides') or {}).get(req.get('shot_id')) or {}).get('stills') or []
+    rec = (session.get('references') or {}).get(rid) or (session.get('boards') or {}).get(rid) or next((s for s in stills if s.get('id') == rid), None)
+    return bool(rec) and rec.get('status') == 'generating'
+
+
 def process_image(job):
     """Returns (status, result, error, cost, retry_in)."""
     req, jid = job['request'], str(job['id'])
@@ -309,8 +338,22 @@ def process_image(job):
                 return 'rejected', {'failure': 'MODEL_UNAVAILABLE', 'http_status': r.status_code}, f"{'Google' if req.get('provider') == 'gemini' else 'OpenAI'} reports the model {req['model']} is unavailable on this account.", None, None
             if r.status_code >= 500 or r.status_code == 429:   # design/82 U3: back to the queue 1, 2 then 4 minutes later; the fourth attempt is rejected
                 attempt = job.get('attempt') or 1
+                # top five, item 1 (SK, 10 Dec 2026): a 429 keeps the time of the first refusal and the provider's message; from the fourth try the
+                # picture waits, tried every WAIT_EVERY minutes for WAIT_HOURS, while its record still waits for it. (Until then: four tries in
+                # 7 minutes, then failed, and the assistant ordered it again; VW-33.) A 5xx stays at four tries; one met during a wait does not end it.
+                was = {k: v for k, v in (job.get('result') or {}).items() if k in ('waits_since', 'waits_why', 'waits_who')}
+                if r.status_code == 429:
+                    was = {'waits_since': was.get('waits_since') or datetime.now(timezone.utc).isoformat(), 'waits_why': _why(r), 'waits_who': _who(req)}
+                result = {'failure': 'provider', 'http_status': r.status_code, **was}
                 if attempt < 4:
-                    return 'queued', {'failure': 'provider', 'http_status': r.status_code}, f'{_who(req)} returned HTTP {r.status_code}; attempt {attempt + 1} of 4 in {2 ** (attempt - 1)} min.', None, 2 ** (attempt - 1)
+                    return 'queued', result, f'{_who(req)} returned HTTP {r.status_code}; attempt {attempt + 1} of 4 in {2 ** (attempt - 1)} min.', None, 2 ** (attempt - 1)
+                if was and _awaited(job, store):
+                    waited = datetime.now(timezone.utc) - datetime.fromisoformat(was['waits_since'])
+                    if waited.total_seconds() < WAIT_HOURS * 3600:
+                        return ('queued', result, f'{_who(req)} refuses new pictures for now (HTTP 429): "{was["waits_why"]}". The picture waits and is tried again by itself '
+                                                  f'every {WAIT_EVERY} minutes, for up to {WAIT_HOURS} hours. Order nothing again.', None, WAIT_EVERY)
+                    return ('rejected', {'failure': 'provider', 'http_status': 429, **was},
+                            f'{_who(req)} returned HTTP 429 for {WAIT_HOURS} hours ("{was["waits_why"]}"); no further retry. It can be ordered again on the operator\'s word.', None, None)
                 return 'rejected', {'failure': 'provider', 'http_status': r.status_code}, f'{_who(req)} returned HTTP {r.status_code} on {attempt} attempts; no further retry.', None, None
             if r.status_code >= 400:
                 result, error = refusal(r, req)

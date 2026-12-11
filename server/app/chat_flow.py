@@ -2885,7 +2885,7 @@ def next_item(conn, store, user, run, outputs, one=False, many=False):
         if more:
             out['then'] = more + (' ' + out['then'] if out.get('then') else '')
         six = P.expected(session, plan, rows)
-        due = ' '.join(x for x in (P.drawn_due(six), P.starts(six), P.stills_due(six, P.ask_shots(session, plan)), P.stills_again(session, plan, six), P.stills_wait(six), P.supplied_due(six), P.stuck_due(six), V.footage_due(store, run, session, plan, outputs)) if x)   # design/221 row 19: the stills are ordered at the start of step 6; a failed or stale render is said; fix set A1.4: what can start now
+        due = ' '.join(x for x in (P.drawn_due(six), P.starts(six), P.stills_due(six, P.ask_shots(session, plan)), P.stills_again(session, plan, six), P.stills_wait(six), P.supplied_due(six), P.stuck_due(six), P.provider_waits(conn, run), V.footage_due(store, run, session, plan, outputs)) if x)   # design/221 row 19: the stills are ordered at the start of step 6; a failed or stale render is said; fix set A1.4: what can start now
         if due:
             out['then'] = (out['then'] + ' ' if out.get('then') else '') + due
         from . import core

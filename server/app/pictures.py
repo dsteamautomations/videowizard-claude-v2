@@ -1519,6 +1519,23 @@ def waited(items):
     return {i['id'] for i in items if i.get('waited')}
 
 
+def provider_waits(conn, run, now=None):
+    """Top five, item 1 (SK, 10 Dec 2026): the pictures of this film that wait because the provider refuses new pictures (429), in one sentence,
+    the same on the page, in the status line and in the assistant's answer. '' when none. They are queued, so never stuck."""
+    if conn is None:
+        return ''
+    rows = [r['result'] for r in conn.execute("select result from vw2_jobs where run_id=%s and stage='visuals' and status='queued' and result->>'waits_since' is not null order by created_at",
+                                              (run['id'],)).fetchall()]
+    if not rows:
+        return ''
+    from .visual_workers import WAIT_EVERY, WAIT_HOURS
+    since = min(datetime.fromisoformat(r['waits_since']) for r in rows)
+    clock = lambda at: at.strftime('%H:%M UTC') if at.date() == (now or _now()).date() else f"{at.day} {at.strftime('%b, %H:%M UTC')}"
+    return (f'{rows[0].get("waits_who") or "The picture provider"} refuses new pictures for now and said: "{rows[0].get("waits_why") or "no message"}". '
+            f'{len(rows)} picture{" waits" if len(rows) == 1 else "s wait"} since {clock(since)}. Nothing is lost and nothing is charged: the server tries again by itself every '
+            f'{WAIT_EVERY} minutes, until {clock(since + timedelta(hours=WAIT_HOURS))} at the latest. Order nothing again for them.')
+
+
 def stuck_due(items):
     """Part D, rule 4: the sentence of each stuck thing, the same in the status line, the next-step line and on the page. '' when none."""
     same = {}

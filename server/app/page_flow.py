@@ -1059,7 +1059,7 @@ def _takes_page(ctx, base, lines, seven):
     """design/222: the round of step 7. While a take is being made or checked (lines None) nothing is put on the page: the answer is the line of
     counts. A round over the document's size loses the details and the passed lines of its last lines first; a line is never cut."""
     if lines is None:
-        count = ' '.join(x for x in (T.status_line(seven), P.stuck_due(seven)) if x)   # phase 4 part D: each stuck shot is said, also while the page is closed
+        count = ' '.join(x for x in (T.status_line(seven), P.stuck_due(seven), P.provider_waits(ctx.get('conn'), ctx['run'])) if x)   # phase 4 part D: each stuck shot is said, also while the page is closed
         start = T.starts(ctx['session'], ctx['plan'], V.take_jobs(ctx['conn'], ctx['run'])) if ctx.get('plan') else ''   # release 1, D1: what can start now, together in one message
         return {**base, 'step': T.W['step'], 'open': False, 'closed': True, 'lines': [], 'say': count, 'summary': '', 'note': T.W['page_later'],
                 'then': ' '.join(x for x in (count, start, T.W['page_later']) if x), 'how': TAKES_CLOSED}
@@ -1081,7 +1081,7 @@ def _pictures_page(ctx, base, lines, six):
     last lines first; a line is never cut. design/221 row 18: while something of step 6 is being made (lines None) nothing is put on the page:
     the answer is the line of counts."""
     if lines is None:
-        count = ' '.join(x for x in (P.status_line(six), P.stuck_due(six)) if x)   # phase 4 part D
+        count = ' '.join(x for x in (P.status_line(six), P.stuck_due(six), P.provider_waits(ctx.get('conn'), ctx['run'])) if x)   # phase 4 part D
         return {**base, 'step': P.W['step'], 'open': False, 'closed': True, 'lines': [], 'say': count, 'summary': '', 'note': P.W['page_later'],
                 'then': ' '.join(x for x in (count, P.drawn_due(six), P.starts(six), P.W['page_later']) if x), 'how': PICTURES_CLOSED}   # design/221: a failed or stale render is said; fix set A1.4
     rows = P.coming(six)
