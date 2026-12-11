@@ -11,7 +11,7 @@ from .stage2 import stage as S2
 
 ANSWERS = (('yes', 'Yes, with the mascot'), ('none', 'No mascot in this film'))
 WAYS = ('pictures', 'edit')   # decision 6.7: start picture and end-pose picture; or an edit of a library clip when only a thing changes
-PLACE, HEIGHT, GAP_S = 'bottom left', 0.25, 2.0
+PLACE, HEIGHT, GAP_S = 'bottom right', 0.25, 2.0   # SK, 11 Dec 2026 (the team: the text mostly stands on the left, the mascot on the right); before: bottom left
 LOGO_PLACES = ('top left', 'top right')   # 2 Dec 2026 (reserved.py): the top corners are kept for the client's logos; the mascot may stand in the subtitles' band
 LOGO_REFUSED = ': the place {place!r} is a top corner of the frame, kept for a logo. Write "top" (the middle), "left", "centre", "right" or a "bottom" place'
 ROW_KEYS = ('word', 'start_s', 'seconds', 'clip', 'new', 'place', 'height', 'why')

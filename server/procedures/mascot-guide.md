@@ -36,7 +36,7 @@ The application names the opening shot, a drawn graphic, a title and a text over
 - Look in the mascot's clips first. Take the one whose action matches the words of that moment, not only the general subject.
 - Use each clip at most once in a film.
 - When no unused clip fits, propose a new clip, or leave the moment out. A new clip costs money and the operator's time: propose one only for a strong moment.
-- A gesture that points or welcomes opens toward the inside of the frame: to the right when the mascot sits on the left.
+- A gesture that points or welcomes opens toward the inside of the frame: to the left, because the mascot sits on the right.
 
 ## A new clip
 
@@ -49,14 +49,14 @@ Keep the words short. What the model sees (the pictures, the clip) outweighs wha
 
 ## Place and size
 
-By default the mascot sits bottom left, a quarter of the frame high. Give another `place` (the same nine places as the text overlays; in a documentary or explainer not top left or top right, which are kept for the logos) or `height` only when the moment needs it, for example when a text overlay sits bottom left at that time.
+By default the mascot sits bottom right, a quarter of the frame high: the text mostly stands on the left, so the mascot keeps to the right. Give `place` "right" where the bottom is taken. Give a place on another side (the same nine places as the text overlays; in a documentary or explainer not top left or top right, which are kept for the logos) only when the operator asks for it in their own words. Give another `height` only when the moment needs it.
 
 ## The list
 
 ```json
 {"moments": [
   {"word": 12, "clip": "<a clip of the mascot>", "why": "<the words it answers, and why this clip>"},
-  {"start_s": 48.5, "seconds": 4, "clip": "<a clip>", "place": "bottom right", "why": "…"},
+  {"start_s": 48.5, "seconds": 4, "clip": "<a clip>", "place": "right", "why": "…"},
   {"word": 96, "new": {"action": "<the end pose and the movement into it>", "way": "pictures"}, "why": "…"},
   {"word": 130, "new": {"action": "<what changes>", "way": "edit", "from": "<a clip>"}, "why": "…"}
 ]}

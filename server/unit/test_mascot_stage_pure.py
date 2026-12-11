@@ -41,9 +41,11 @@ def started(store=None):
     return store, session
 
 
-def test_a_moment_is_bottom_left_a_quarter_high_six_seconds_from_its_word_by_default():
+def test_a_moment_is_bottom_right_a_quarter_high_six_seconds_from_its_word_by_default():
+    # SK, 11 Dec 2026 (the team: "mascot to just one side - Right only"; the text mostly stands on the left); before: bottom left
     row = one()
-    assert (row['start_frame'], row['end_frame']) == (12 * FPS, 18 * FPS) and row['place'] == 'bottom left' and row['height'] == 0.25
+    assert (row['start_frame'], row['end_frame']) == (12 * FPS, 18 * FPS) and row['place'] == 'bottom right' and row['height'] == 0.25
+    assert one(place='bottom left')['place'] == 'bottom left'   # a place the operator asked for is kept
     assert row['clip'] == 'namaste' and row['new'] is None and row['facts'] == []
 
 
@@ -85,9 +87,9 @@ def test_the_facts_are_stated_and_not_refused():
     assert one(word=14)['facts'] == ['runs over the cut into S03']
     title = [{'id': 'O01', 'kind': 'title', 'place': 'top left', 'start_frame': 13 * FPS, 'end_frame': 15 * FPS}]
     assert one(title)['facts'] == ['a title (O01) shows at this time']
-    callout = [{'id': 'O02', 'kind': 'callout', 'place': 'bottom left', 'start_frame': 17 * FPS, 'end_frame': 20 * FPS}]
-    assert one(callout)['facts'] == ['the text overlay O02 sits at the same place (bottom left) at this time']
-    assert one([{**callout[0], 'place': 'top right'}])['facts'] == []
+    callout = [{'id': 'O02', 'kind': 'callout', 'place': 'bottom right', 'start_frame': 17 * FPS, 'end_frame': 20 * FPS}]
+    assert one(callout)['facts'] == ['the text overlay O02 sits at the same place (bottom right) at this time']
+    assert one([{**callout[0], 'place': 'bottom left'}])['facts'] == []   # the usual case: the text on the left, the mascot on the right
 
 
 def test_two_moments_too_close_overlapping_or_using_one_library_clip_twice_are_stated():
@@ -183,7 +185,7 @@ def test_the_listing_is_one_line_of_facts_per_moment():
     store, session = started()
     MS.propose(store, RUN, session, {'moments': [{'word': 1, 'clip': 'namaste', 'why': 'greeting'}, {'word': 21, 'clip': None, 'new': {'action': 'waves', 'way': 'pictures'}}]}, FILM, LIB)
     a, b = MS.listing(session, FILM)
-    assert a == {'id': 'M01', 'state': 'proposed', 'shot': 'S01', 'start_s': 0.0, 'end_s': 6.0, 'clip': 'namaste', 'new': None, 'place': 'bottom left', 'height': 0.25,
+    assert a == {'id': 'M01', 'state': 'proposed', 'shot': 'S01', 'start_s': 0.0, 'end_s': 6.0, 'clip': 'namaste', 'new': None, 'place': 'bottom right', 'height': 0.25,
                  'facts': ['on the opening shot'], 'why': 'greeting', 'still': None, 'made': False, 'waits': None, 'pose': None}
     assert b['clip'] is None and b['new'] == {'action': 'waves', 'way': 'pictures'} and b['shot'] == 'S04'
 
@@ -213,3 +215,6 @@ def test_the_guide_is_for_every_kind_of_film_and_names_no_client():
     assert '{"moments": [' in guide and '"way": "pictures"' in guide and '"way": "edit"' in guide and 'reference_to_video' not in guide
     for word in ('Kendra', 'bird', 'kurta', 'mason', 'slab'):
         assert word not in guide, word
+    # SK, 11 Dec 2026: the mascot stands on the right; another side only on the operator's own word
+    assert 'the mascot sits bottom right' in guide and "only when the operator asks for it in their own words" in guide and 'sits bottom left' not in guide
+    assert 'to the left, because the mascot sits on the right' in guide and '"place": "bottom right"' not in guide
