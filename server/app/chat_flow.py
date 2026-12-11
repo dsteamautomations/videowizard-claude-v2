@@ -2263,10 +2263,17 @@ def _gap_mark(session, shots):
 
 def gap_waits(session):
     """Release 1 of 27 Nov 2026, part H: the next-step sentence for each gap the operator did not record yet, with their comment."""
-    rows = [(gid, w.get('words') if isinstance(w, dict) else w) for gid, w in (session.get('chat_record_wait') or {}).items() if gid not in (session.get('recorded_gaps') or {})]
-    return ' '.join(f'Gap {gid} is not recorded: the operator said "{words}". Change what they ask; the gap is then asked again. ' + GAP_WAY_OUT.format(gap=gid) for gid, words in rows)
+    waits, done = session.get('chat_record_wait') or {}, session.get('recorded_gaps') or {}
+    rows = [(gid, w.get('words') if isinstance(w, dict) else w) for gid, w in waits.items() if gid != FILM_WAIT and gid not in done]
+    out = [f'Gap {gid} is not recorded: the operator said "{words}". Change what they ask; the gap is then asked again. ' + GAP_WAY_OUT.format(gap=gid) for gid, words in rows]
+    film = waits.get(FILM_WAIT)
+    left = [g for g in (film or {}).get('gaps') or [] if g not in done]
+    if left:   # SK, 11 Dec 2026: the one card of the film
+        out.append(f'The film is not recorded: the operator said "{film["words"]}". Change what they ask; it is then asked again. ' + GAP_WAY_OUT.format(gap=' '.join(left)))
+    return ' '.join(out)
 
 
+FILM_WAIT = '*'   # the key of the film's own "Not yet" in `chat_record_wait` (no gap is named so)
 GAP_WAY_OUT = 'If they want nothing changed, record it with their words: `vw visuals record --gaps {gap} --quote "<their words>"`.'   # fix set of 7 Dec 2026, F2. Older way: no way out was named; a gap whose comment asked no change was never asked again (VW-29, defect 95)
 
 
@@ -2299,41 +2306,52 @@ def _footage_items(ctx):
 
 
 def _record_items(ctx):
-    """The gap card. Release 1 of 27 Nov 2026, part H (SK, question 8): it shows every shot of the gap in order, each with its name, its
-    voiceover and its picture; "Not yet" needs a comment, and a comment given with "Record it" is treated as "Not yet": a comment always means
-    something should change. The gap is asked again once a shot of it has another video or still. Retired: the card with text only."""
+    """The card that records the film. SK, 11 Dec 2026 (item 6 of the overlap-and-excess review): one card for the whole film, when every shot
+    of every accepted gap is chosen, in place of one card for each gap (design/35 rows 390 and 540; 51 of 51 answers were "Record it").
+    Release 1 of 27 Nov 2026, part H (SK, question 8) stays: it shows every shot in order, each with its name, its voiceover and its picture;
+    "Not yet" needs a comment, and a comment given with "Record it" is treated as "Not yet": a comment always means something should change.
+    The film is asked again once a shot has another video or still. A comment given on one gap before this change holds that gap as before."""
     session, plan = ctx['session'], ctx['plan']
     if not plan:
         return []
-    asked, items = session.get('chat_record_wait') or {}, []
+    asked, ready = session.get('chat_record_wait') or {}, []
     for gap in plan['gaps']:
         gid = gap['gap_id']
         if gid not in session['accepted'] or gid in session['recorded_gaps']:
             continue
         shots = V.shots_of(plan, session, gid)
-        if not (shots and all(s['id'] in session['selections'] or s['id'] in session['assets'] for s in shots)):
+        if not shots:
             continue
+        if not all(s['id'] in session['selections'] or s['id'] in session['assets'] for s in shots):
+            return []   # a gap finished before the others waits for them
         mark, waits = _gap_mark(session, shots), asked.get(gid)
         if waits is not None and (not isinstance(waits, dict) or waits.get('mark') == mark):
-            continue   # their comment stands until the gap is made of something else
+            continue   # their comment on this gap alone stands until the gap is made of something else
+        ready.append((gap, shots, mark))
+    if not ready:
+        return []
+    gids, mark, waits = [g['gap_id'] for g, _, _ in ready], V.digest([[g['gap_id'], m] for g, _, m in ready]), asked.get(FILM_WAIT)
+    if isinstance(waits, dict) and waits.get('mark') == mark:
+        return []   # their comment stands until a shot is made of something else
 
-        def run_(choice, quote, words, gid=gid, mark=mark):
-            words = ' '.join(str(words or '').split())
-            if choice == 'record' and not words:
-                return V.record_gaps(ctx['conn'], ctx['store'], ctx['user'], ctx['run'], ctx['outputs'], [gid], quote)
-            V.need(words, 'Say what should change in this gap before it is recorded, in your own words.')
-            s = V.session_of(ctx['store'], ctx['run'], ctx['outputs'])
-            s.setdefault('chat_record_wait', {})[gid] = {'words': words, 'mark': mark}
-            V.save_session(ctx['store'], ctx['run'], s)
-            return {'for_the_assistant': words, 'next': GAP_WAY_OUT.format(gap=gid)}
-        ids = [s['id'] for s in shots]
-        names = V.shot_names(plan, session)
-        head = (f'{V.coded(names, ids[0])}\n' if len(ids) == 1 else '') + P.heading_text(session, plan, ids)
-        items.append(_item(f'record:{gid}:{mark[:10]}' if waits is not None else f'record:{gid}', 'record', 'Recording',
-                           f"Gap {gid}{' · ' + gap['title'] if gap.get('title') else ''}: every shot of it is chosen. Record it into the film?", run_,
-                           [_button('Record it', 'record'), _button('Not yet', 'wait', words=True, tell='Ask the operator what should change first.')],
-                           text=P.W['gap_comment'], show=[x for x in (P.shot_picture(session, sid) for sid in ids) if x], head=head))
-    return items
+    def run_(choice, quote, words):
+        words = ' '.join(str(words or '').split())
+        if choice == 'record' and not words:
+            return V.record_gaps(ctx['conn'], ctx['store'], ctx['user'], ctx['run'], ctx['outputs'], gids, quote)
+        V.need(words, 'Say what should change before the film is recorded, in your own words.')
+        s = V.session_of(ctx['store'], ctx['run'], ctx['outputs'])
+        s.setdefault('chat_record_wait', {})[FILM_WAIT] = {'words': words, 'mark': mark, 'gaps': gids}
+        V.save_session(ctx['store'], ctx['run'], s)
+        return {'for_the_assistant': words, 'next': GAP_WAY_OUT.format(gap=' '.join(gids))}
+    ids = [s['id'] for _, shots, _ in ready for s in shots]
+    names = V.shot_names(plan, session)
+    head = (f'{V.coded(names, ids[0])}\n' if len(ids) == 1 else '') + P.heading_text(session, plan, ids)
+    gap = ready[0][0]
+    question = (f"Gap {gids[0]}{' · ' + gap['title'] if gap.get('title') else ''}: every shot of it is chosen. Record it into the film?" if len(gids) == 1 else
+                f"Every shot of the film's {len(gids)} gaps ({', '.join(gids)}) is chosen. Record them into the film?")
+    return [_item(f'record:film:{mark[:10]}' if waits is not None else 'record:film', 'record', 'Recording', question, run_,
+                  [_button('Record it', 'record'), _button('Not yet', 'wait', words=True, tell='Ask the operator what should change first.')],
+                  text=P.W['gap_comment'], show=[x for x in (P.shot_picture(session, sid) for sid in ids) if x], head=head)]
 
 
 def flush_sets(conn, store, user, run, outputs, quote=''):

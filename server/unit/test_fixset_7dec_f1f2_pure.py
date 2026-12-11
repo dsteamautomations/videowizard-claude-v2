@@ -68,13 +68,13 @@ def test_the_sentence_for_an_answer_already_held_names_the_keep_word_way_out():
 
 def test_a_gap_held_by_typed_words_names_its_way_out_in_the_next_step_line_and_in_the_answer():
     store, ctx = gap_ready(D2='Words.')
-    run_ = {i['id']: i for i in CF._record_items(ctx)}['record:G2']['_run']
+    run_ = {i['id']: i for i in CF._record_items(ctx)}['record:film']['_run']   # SK, 11 Dec 2026: one card for the film
     out = run_('record', 'Record it', 'Record both')
-    way = 'If they want nothing changed, record it with their words: `vw visuals record --gaps G2 --quote "<their words>"`.'
-    assert out['for_the_assistant'] == 'Record both' and out['next'] == CF.GAP_WAY_OUT.format(gap='G2') == way
+    way = 'If they want nothing changed, record it with their words: `vw visuals record --gaps G1 G2 --quote "<their words>"`.'
+    assert out['for_the_assistant'] == 'Record both' and out['next'] == CF.GAP_WAY_OUT.format(gap='G1 G2') == way
     s = V.session_of(store, RUN, [])
-    assert CF.gap_waits(s) == 'Gap G2 is not recorded: the operator said "Record both". Change what they ask; the gap is then asked again. ' + way
-    assert 'G2' not in s['recorded_gaps'] and s['chat_record_wait']['G2']['words'] == 'Record both'   # the rule of 27 Nov stays: words mean "not yet"
+    assert CF.gap_waits(s) == 'The film is not recorded: the operator said "Record both". Change what they ask; it is then asked again. ' + way
+    assert not s['recorded_gaps'] and s['chat_record_wait'][CF.FILM_WAIT]['words'] == 'Record both'   # the rule of 27 Nov stays: words mean "not yet"
 
 
 def test_two_held_gaps_are_each_named_with_their_own_words_and_a_recorded_one_is_left_out():

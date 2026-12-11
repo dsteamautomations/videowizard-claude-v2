@@ -127,12 +127,13 @@ def gap_ready(**words):
 def test_the_gap_card_lists_every_shot_in_order_with_its_voiceover_and_picture():
     store, ctx = gap_ready(D1='Words of the first shot.', P1='Words of the second shot.', D2='Words of the closing shot.')
     items = {i['id']: i for i in CF._record_items(ctx)}
-    one = items['record:G1']
+    assert list(items) == ['record:film']   # SK, 11 Dec 2026: one card for the film, not one for each gap
+    one = items['record:film']
     msg = CF._message(one, '')
-    assert msg.index('(D1)') < msg.index('(P1)') and 'Voiceover: Words of the first shot.' in msg and 'Voiceover: Words of the second shot.' in msg
-    assert [x['key'] for x in one['show']] == ['run-1/visuals/references/K1.png', 'run-1/visuals/references/K3.png']   # each shot's picture, in film order
-    assert 'Voiceover: Words of the closing shot.' in CF._message(items['record:G2'], '') and len(items['record:G2']['show']) == 1   # a gap with one shot
-    assert one['question'].endswith('Record it into the film?') and [b['label'] for b in one['buttons']] == ['Record it', 'Not yet']
+    assert msg.index('(D1)') < msg.index('(P1)') < msg.index('(D2)') and 'Voiceover: Words of the first shot.' in msg and 'Voiceover: Words of the second shot.' in msg
+    assert [x['key'] for x in one['show']] == ['run-1/visuals/references/K1.png', 'run-1/visuals/references/K3.png', 'run-1/visuals/references/K2.png']   # each shot's picture, in film order
+    assert 'Voiceover: Words of the closing shot.' in msg
+    assert one['question'].endswith('Record them into the film?') and 'G1' in one['question'] and 'G2' in one['question'] and [b['label'] for b in one['buttons']] == ['Record it', 'Not yet']
     assert P.W['gap_comment'] in msg                                               # the card says what a comment does
 
 
@@ -140,15 +141,15 @@ def test_not_yet_needs_a_comment_and_a_comment_with_record_it_keeps_the_gap_open
     store, ctx = gap_ready(D2='Words.')
     recorded = []
     monkeypatch.setattr(V, 'record_gaps', lambda *a, **k: recorded.append(a[5]) or {'recorded': a[5]})
-    run_ = {i['id']: i for i in CF._record_items(ctx)}['record:G2']['_run']
+    run_ = {i['id']: i for i in CF._record_items(ctx)}['record:film']['_run']
     with pytest.raises(ValueError, match='what should change'):
         run_('wait', 'Not yet', '')
     out = run_('record', 'Record it', 'The second picture is too dark.')            # a comment always means something should change
     assert recorded == [] and out['for_the_assistant'] == 'The second picture is too dark.'
     s = V.session_of(store, RUN, [])
-    assert s['chat_record_wait']['G2']['words'] == 'The second picture is too dark.' and 'G2' not in s['recorded_gaps']
+    assert s['chat_record_wait'][CF.FILM_WAIT]['words'] == 'The second picture is too dark.' and not s['recorded_gaps']
     line = CF.gap_waits(s)
-    assert 'G2' in line and 'The second picture is too dark.' in line              # the next-step line says the gap waits for it
+    assert 'G1 G2' in line and 'The second picture is too dark.' in line           # the next-step line says the film waits for it
     store, ctx = gap_ready(D2='Words.')
-    run_ = {i['id']: i for i in CF._record_items(ctx)}['record:G2']['_run']
-    assert run_('record', 'Record it', '') == {'recorded': ['G2']} and recorded == [['G2']]
+    run_ = {i['id']: i for i in CF._record_items(ctx)}['record:film']['_run']
+    assert run_('record', 'Record it', '') == {'recorded': ['G1', 'G2']} and recorded == [['G1', 'G2']]
