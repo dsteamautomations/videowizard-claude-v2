@@ -32,9 +32,16 @@ def film(take_film):
     return store, conn
 
 
-def said(store):
+def said(store, words=True):
+    """The hand-over line. `words=False` (top five, item 3, 10 Dec 2026): without the group of the take's words, which is named from the layout's check
+    on and has its own tests (test_top5_take_words_pure.py); for the tests of the first frame and of the still's order."""
     s = saved(store)
-    return T.starts(s, V.current_plan(store, s), [])
+    line = T.starts(s, V.current_plan(store, s), [])
+    if not words:
+        import re
+        line = re.sub(r"(; |^Start now, together in one message: )the writers of the take's words of [^;]*?\(`vw guide prompt --shot S --file take.txt`\)", lambda m: '' if m.group(1) == '; ' else m.group(1), line)
+        line = '' if line == 'Start now, together in one message: .' else line.replace('message: ; ', 'message: ')
+    return line
 
 
 def state(store):

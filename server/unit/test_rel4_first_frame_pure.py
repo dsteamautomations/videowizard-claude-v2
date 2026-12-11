@@ -99,11 +99,11 @@ def test_a_pass_queues_the_first_frame_and_then_the_video(take_film):
 def test_the_still_is_ordered_as_soon_as_the_first_frame_is_ready_and_shoot_waits_for_the_video(take_film):
     store, conn = start(take_film)
     assert 'The first frame of the layout is not rendered yet' in refused(lambda: still_made(store, conn))
-    assert R1.said(store) == '' and R1.state(store) == ['being made']
+    assert R1.said(store, words=False) == '' and R1.state(store) == ['being made']
     assert back(store, 'guide-frame1') == {'kind': 'first frame made', 'ok': True, 'frame1_key': base(store) + '/frame1.png'}
     g = saved(store)['guides']['VS1']
     assert g['render'] == {'frame1_job_id': 'job-2', 'job_id': 'job-3', 'status': 'queued', 'frame1_key': base(store) + '/frame1.png', 'frame1_sha256': 'sha-f1'}
-    assert R1.said(store) == R1.START + R1.STILLS.format(ids='VS1', n=1) + '.'                      # named for its still while its video renders
+    assert R1.said(store, words=False) == R1.START + R1.STILLS.format(ids='VS1', n=1) + '.'                      # named for its still while its video renders
     assert R1.state(store) == [STILL_DUE] and g['drawing']['status'] == 'proposed'                  # the first frame alone opens the still: nobody approved the layout drawing (A1)
     s = saved(store)
     assert T.status_line(T.expected(s, VS.current_plan(store, s), [])) == 'AI video: 1 first frame ready: the still can be ordered.'
@@ -140,7 +140,7 @@ def test_a_failed_first_frame_is_named_and_comes_with_the_video_or_at_once_on_th
     assert g['render']['status'] == 'queued' and g['render']['frame1_error'] == 'RuntimeError: Blender gave no answer'   # the video's job is left: it makes the frame too
     line = ('The first frame of VS1 failed (RuntimeError: Blender gave no answer): no still can be ordered yet. It is made again with the layout video, which is rendering; '
             'to make it at once, ' + RETRY + '.')
-    assert nxt(store, conn) == line and due(store).endswith('(VS1): ' + line) and R1.said(store) == ''
+    assert nxt(store, conn) == line and due(store).endswith('(VS1): ' + line) and R1.said(store, words=False) == ''
     assert 'not rendered yet' in refused(lambda: still_made(store, conn))
     n = len(conn.queued)
     out = scene(store, conn)                                                                        # the retry: the same scene, sent again
@@ -148,7 +148,7 @@ def test_a_failed_first_frame_is_named_and_comes_with_the_video_or_at_once_on_th
     assert kinds(conn)[-1] == 'guide-frame1' and len(conn.queued) == n + 1 and 'frame1_error' not in saved(store)['guides']['VS1']['render']
     assert scene(store, conn)['next'] == 'This scene is already stored; nothing was queued.' and len(conn.queued) == n + 1
     back(store, 'guide-render')                                                                     # or it comes with the video
-    assert R1.said(store) == R1.START + R1.STILLS.format(ids='VS1', n=1) + '.' and due(store) == ''
+    assert R1.said(store, words=False) == R1.START + R1.STILLS.format(ids='VS1', n=1) + '.' and due(store) == ''
 
 
 def test_a_video_that_fails_after_the_still_is_approved_reads_waiting_with_the_error_and_the_retry(take_film):
@@ -173,7 +173,7 @@ def test_a_failed_video_before_any_still_keeps_the_still_open(take_film):
     store, conn = start(take_film)
     back(store, 'guide-frame1')
     back(store, 'guide-render', ok=False, error='RuntimeError: Blender gave no answer')
-    assert R1.said(store) == R1.START + R1.STILLS.format(ids='VS1', n=1) + '.'                      # the still needs only the first frame
+    assert R1.said(store, words=False) == R1.START + R1.STILLS.format(ids='VS1', n=1) + '.'                      # the still needs only the first frame
     assert nxt(store, conn) == ORDER_NOW + 'The layout video of VS1 failed (RuntimeError: Blender gave no answer): ' + RETRY + '.'
     assert R1.state(store) == [STILL_DUE]
     assert still_made(store, conn)
@@ -226,7 +226,7 @@ def test_only_the_first_frame_in_storage_queues_only_the_video(take_film):
     passed(store, conn)
     g = saved(store)['guides']['VS1']
     assert kinds(conn) == ['guide-frames', 'guide-render'] and g['render']['status'] == 'queued' and g['render']['frame1_key'] == base(store) + '/frame1.png'
-    assert R1.said(store) == R1.START + R1.STILLS.format(ids='VS1', n=1) + '.'
+    assert R1.said(store, words=False) == R1.START + R1.STILLS.format(ids='VS1', n=1) + '.'
 
 
 # ---------- the film in mid-step at the deploy ----------
@@ -237,10 +237,10 @@ def test_a_record_of_the_older_code_reads_as_before(take_film):
     g = s['guides']['VS1']
     g['render'] = {'job_id': 'r', 'status': 'queued'}                                               # one job, queued before the deploy
     VS.save_session(store, NEW, s)
-    assert R1.state(store) == ['being made'] and R1.said(store) == '' and due(store) == ''
+    assert R1.state(store) == ['being made'] and R1.said(store, words=False) == '' and due(store) == ''
     assert nxt(store, conn).endswith('The first frame of VS1 is being made (free, under a minute of rendering); the still can be ordered when it is ready.')
     back(store, 'guide-frame1')                                                                     # the first frame the new worker makes for it (`BACKFILL`)
-    assert R1.said(store) == R1.START + R1.STILLS.format(ids='VS1', n=1) + '.'
+    assert R1.said(store, words=False) == R1.START + R1.STILLS.format(ids='VS1', n=1) + '.'
     R1.rendered(store)                                                                              # the older job's own result: both files, as before
     g = saved(store)['guides']['VS1']
     assert g['render'] == {'job_id': 'r', 'status': 'ready', 'guide_key': 'g.mp4', 'sha256': 'sha-guide', 'bytes': 9, 'frame1_key': 'f1.png', 'frame1_sha256': 'sha-f1', 'render_seconds': 600}

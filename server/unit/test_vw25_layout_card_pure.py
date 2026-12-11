@@ -52,7 +52,7 @@ def test_a_pass_makes_no_card_and_the_still_can_be_ordered(take_film):
     assert layout_cards(store, conn) == [] and state(store) == ['being made']                      # the first frame is being made; nobody is asked
     assert 'their Yes' not in out['next'] and 'vw visuals next' not in out['next'] and 'then the still' in out['next']
     rendered(store)
-    assert layout_cards(store, conn) == [] and state(store) == [CAN_ORDER] and said(store) == START + STILLS.format(ids='VS1', n=1) + '.'
+    assert layout_cards(store, conn) == [] and state(store) == [CAN_ORDER] and said(store, words=False) == START + STILLS.format(ids='VS1', n=1) + '.'
     assert saved(store)['guides']['VS1']['drawing']['status'] == 'proposed'                         # nobody approved it: the check's pass is the approval
     still_made(store, conn)                                                                         # ordered, with no word of the operator
 
@@ -69,7 +69,7 @@ def test_before_the_pass_no_still_also_for_a_masked_repair(take_film):
     for no in (refused(lambda: order(store, conn)),
                refused(lambda: order(store, conn, repair_of='ST1', region={'left': 0.1, 'top': 0.1, 'width': 0.2, 'height': 0.2}))):
         assert 'The layout of VS1 is not checked yet' in no and 'vw-guide-check' in no and 'operator' not in no
-    assert state(store) == ['being checked by Claude'] and said(store).startswith(START + 'the checkers of the guides of VS1')
+    assert state(store) == ['being checked by Claude'] and said(store, words=False).startswith(START + 'the checkers of the guides of VS1')
     nxt = G.status(conn, store, NEW, [], 'VS1')['next']
     assert 'vw-guide-check' in nxt and 'Yes' not in nxt
 
@@ -78,7 +78,7 @@ def test_a_failed_check_orders_no_still_and_the_rebuilt_layout_goes_on_at_its_pa
     store, conn = film(take_film)
     scene(store, conn)
     verdict(store, conn, frames_back(store, conn), False)
-    assert layout_cards(store, conn) == [] and state(store) == ['being redone'] and said(store) == START + SCENES.format(ids='VS1', n=1) + '.'
+    assert layout_cards(store, conn) == [] and state(store) == ['being redone'] and said(store, words=False) == START + SCENES.format(ids='VS1', n=1) + '.'
     sha2, out = passed(store, conn, changed())
     rendered(store)
     assert layout_cards(store, conn) == [] and state(store) == [CAN_ORDER]                          # no card "this drawing replaces an earlier one" either
@@ -95,7 +95,7 @@ def test_a_correction_recorded_before_the_change_keeps_the_shot_to_change(take_f
     s = saved(store)
     s['guides']['VS1']['drawing'].update(status='rejected', verdict={'approved': False, 'quote': 'No.', 'notes': 'the mother faces the wrong way'})   # as the older server recorded it
     V.save_session(store, NEW, s)
-    assert state(store) == ['being redone'] and said(store) == START + SCENES.format(ids='VS1', n=1) + '.' and layout_cards(store, conn) == []
+    assert state(store) == ['being redone'] and said(store, words=False) == START + SCENES.format(ids='VS1', n=1) + '.' and layout_cards(store, conn) == []
     no = refused(lambda: order(store, conn))
     assert 'The operator corrected the layout of VS1 (the mother faces the wrong way)' in no and '`vw guide scene' in no
     assert 'the mother faces the wrong way' in G.status(conn, store, NEW, [], 'VS1')['next']
@@ -184,7 +184,7 @@ def test_the_status_and_the_next_step_lines_say_the_new_way(take_film):
     out = scene(store, conn)
     assert 'After the check passes the still is ordered' in out['next'] and 'approve' not in out['next']
     sha = frames_back(store, conn)
-    assert 'its guide is rendered, and its still can be ordered, only after its check passes' in said(store) and 'shown to the operator' not in said(store)
+    assert 'its guide is rendered, and its still can be ordered, only after its check passes' in said(store, words=False) and 'shown to the operator' not in said(store, words=False)
     verdict(store, conn, sha, True)
     again = refused(lambda: verdict(store, conn, sha, True))                                        # one verdict for each scene: what comes next is said the new way
     assert 'Its first frame is made, then its still is ordered' in again and 'operator' not in again
