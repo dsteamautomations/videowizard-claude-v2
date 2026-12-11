@@ -37,7 +37,7 @@ def test_1_a_still_ordered_with_a_look_reference_does_not_break_step_7_and_keeps
     st = s['guides']['S1']['stills'][0]
     assert done['recorded'] == ['st1'] and st['look'] == 'R9' and st['check_look']['who'] == 'helper'   # Claude's look has its own field; the reference is untouched
     assert cards(s, p, monkeypatch) == ['still:S1'] and states(s, p, []) == [('S1', 'waiting for you in the chat')]
-    assert T.starts(s, p, []) == '' or 'S1' not in T.starts(s, p, []).split('the checkers of the stills')[-1]
+    assert 'the checkers of the stills' not in T.starts(s, p, [])   # item 3 (10 Dec 2026): the take's words may be named; the still's checker is not
 
 
 # ---------- point 3: a candidate still of a shot that is no AI video shot any more holds nobody ----------
@@ -76,17 +76,18 @@ def test_4_every_group_of_what_can_start_is_named_exactly_when_its_gate_lets_it_
     frames_back(store, conn)
     assert said() == 'Start now, together in one message: ' + GUIDE_CHECK.format(ids='VS1', n=1) + '.'   # release 1 (20 Nov 2026): the checker first; no layout card before its verdict (test_rel1d_layout_check_pure.py)
     passed(store, conn)                                                                          # the real gate takes the verdict
-    assert said() == '' and 'The first frame of the layout is not rendered yet' in refused(lambda: still_made(store, conn))   # being rendered: no still can be ordered, and none is named
+    # top five, item 3 (SK, 10 Dec 2026): the take's words are named as soon as the layout is checked (until then: after the still's approval)
+    assert said() == "Start now, together in one message: the writers of the take's words of VS1 (1) (`vw guide prompt --shot S --file take.txt`)." and 'The first frame of the layout is not rendered yet' in refused(lambda: still_made(store, conn))   # being rendered: no still can be ordered, and none is named
     s = saved(store)
     g = s['guides']['VS1']
     G.apply_result(s, {'id': g['render']['job_id'], 'request': {'kind': 'guide-render', 'shot_id': 'VS1', 'sha256': g['sha256']}}, 'ready',
                    {'guide_key': 'g.mp4', 'sha256': 'sha-guide', 'bytes': 9, 'frame1_key': 'f1.png', 'frame1_sha256': 'sha-f1', 'render_seconds': 600}, None)
     V.save_session(store, NEW, s)
     # the check passed and the first frame is there: named at once (until 25 Nov 2026: only after the operator's Yes on the layout drawing's card; retired, A1)
-    assert said() == 'Start now, together in one message: the stills of VS1 (1), each ordered with `vw guide still --shot S --file still.json`.'
+    assert said() == "Start now, together in one message: the stills of VS1 (1), each ordered with `vw guide still --shot S --file still.json`; the writers of the take's words of VS1 (1) (`vw guide prompt --shot S --file take.txt`)."
     assert saved(store)['guides']['VS1']['drawing']['status'] == 'proposed'
     sid = still_made(store, conn)                                                                # the real gate takes the order
-    assert said() == 'Start now, together in one message: the checkers of the stills of VS1 (1).'   # a still exists: not ordered twice; its checker is what starts
+    assert said() == "Start now, together in one message: the writers of the take's words of VS1 (1) (`vw guide prompt --shot S --file take.txt`); the checkers of the stills of VS1 (1)."   # a still exists: not ordered twice; its checker is what starts
     G.approve_still(conn, store, USER, NEW, [], 'VS1', sid, 'sha-still', 'Yes.')
     assert said() == "Start now, together in one message: the writers of the take's words of VS1 (1) (`vw guide prompt --shot S --file take.txt`)."
     G.set_prompt(conn, store, USER, NEW, [], 'VS1', TAKE_WORDS)
@@ -120,7 +121,7 @@ def test_the_gate_that_waits_for_a_guides_check_and_the_line_for_a_shot_whose_fr
     assert 'The first frame of the layout is not rendered yet: it is rendered, before the video, after a fresh checker passes the check frames' in refused(lambda: still_made(store, conn))   # the gate: no still yet (release 4; until then: "The guide is not rendered yet")
     assert saved(store)['guides']['VS1'].get('render') is None
     G.verdict(conn, store, OTHER, NEW, [], 'VS1', sha, True, [{'look': 'everyone reads as a person', 'pass': True}])
-    assert saved(store)['guides']['VS1']['render']['status'] == 'queued' and said() == ''       # the verdict is what queues the render; the checker is not named again
+    assert saved(store)['guides']['VS1']['render']['status'] == 'queued' and 'the checkers of the guides' not in said() and 'the stills of' not in said()       # the verdict is what queues the render; the checker is not named again
     assert states() == [('VS1', 'being made')]                                                   # its first frame is being made: no layout card waits for the operator
     assert CF._layout_items({'session': saved(store), 'plan': V.current_plan(store, saved(store)), 'run': NEW, 'store': store, 'user': USER, 'outputs': [], 'conn': conn}) == []
 
@@ -138,10 +139,10 @@ def test_the_start_line_for_a_film_shaped_like_the_live_one(held):
         s['guides'][sid].update(verdicts=[{'sha256': 'g' * 64, 'pass': True}], render={'job_id': 'r', 'status': 'ready', 'frame1_key': 'f1.png'})
     s['guides']['S06'].update(verdicts=[{'sha256': 'g' * 64, 'pass': True}], render={'job_id': 'r', 'status': 'queued'})   # being rendered: nothing to start for it
     assert T.starts(s, p, []) == ('Start now, together in one message: ' + GUIDE_CHECK.format(ids=', '.join(ids[6:]), n=13)
-                                  + '; the stills of S01, S02, S03, S04, S05 (5), each ordered with `vw guide still --shot S --file still.json`.')
+                                  + '; the stills of S01, S02, S03, S04, S05 (5), each ordered with `vw guide still --shot S --file still.json`; the writers of the take\'s words of S01, S02, S03, S04, S05, S06 (6) (`vw guide prompt --shot S --file take.txt`).')
     s['guides']['S19'].update(verdicts=[{'sha256': 'g' * 64, 'pass': True}], render={'job_id': 'r', 'status': 'ready', 'frame1_key': 'f1.png'})   # a layout nobody approved: its pass is enough (A1)
     assert T.starts(s, p, []) == ('Start now, together in one message: ' + GUIDE_CHECK.format(ids=', '.join(ids[6:18]), n=12)
-                                  + '; the stills of S01, S02, S03, S04, S05, S19 (6), each ordered with `vw guide still --shot S --file still.json`.')
+                                  + '; the stills of S01, S02, S03, S04, S05, S19 (6), each ordered with `vw guide still --shot S --file still.json`; the writers of the take\'s words of S01, S02, S03, S04, S05, S06, S19 (7) (`vw guide prompt --shot S --file take.txt`).')
 
 
 # ---------- point 5: "does not apply" never clears a line that already failed, and never approves a component by itself ----------

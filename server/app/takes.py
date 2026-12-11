@@ -194,7 +194,9 @@ def starts(session, plan, take_rows):
     names = list(dict.fromkeys(e.get('name') or e['id'] for sid in held_ for e in waits[sid]))
     wait_line = P.W['stills_wait'].format(n=len(held_), s='' if len(held_) == 1 else 's', w='s' if len(held_) == 1 else '', r='' if len(names) == 1 else 's', names=', '.join(names),
                                           it='It is' if len(held_) == 1 else 'They are', that='that is' if len(names) == 1 else 'those are') if held_ else ''
-    words = [sid for sid in shots if sid in guides and open_(sid) and not guides[sid].get('take_prompt') and any(mine(guides[sid], st) and st.get('status') == 'approved' for st in guides[sid].get('stills') or [])]
+    # top five, item 3 (SK, 10 Dec 2026): named as soon as the layout is checked; the words are written from the layout, and a new scene starts with none.
+    # (Until then: only after the still's approval; VW-33: 10 takes ordered 33 minutes after their pictures were approved.)
+    words = [sid for sid in shots if sid in guides and open_(sid) and not guides[sid].get('take_prompt') and guide.checked(guides[sid]) and not guide.rebuild(guides[sid])]
     stills = {x[1]['id'] for x in P.starts_due(session, plan)}
     what = [W[k].format(ids=', '.join(ids), n=len(ids)) for k, ids in (('start_scenes', none), ('start_rebuild', again), ('start_guides', check), ('start_order', order), ('start_words', words),
                                                                          ('start_stills', [x for x in shots if x in stills])) if ids]

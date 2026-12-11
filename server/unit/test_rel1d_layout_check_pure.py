@@ -20,6 +20,7 @@ CHECK = 'the checkers of the guides of {ids} ({n}) (a fresh `vw-guide-check` hel
 SCENES = ("the writers of the scene descriptions of {ids} ({n}), each rebuilt after its check or the operator's correction: read `vw guide status --shot S` first, "
           'it holds what must change')
 STILLS = 'the stills of {ids} ({n}), each ordered with `vw guide still --shot S --file still.json`'
+WORDS = 'the writers of the take\'s words of {ids} ({n}) (`vw guide prompt --shot S --file take.txt`)'   # top five, item 3 (10 Dec 2026): named as soon as the layout's check passed
 CAN_ORDER = 'first frame ready: the still can be ordered'
 
 
@@ -114,9 +115,9 @@ def test_a_failed_check_shows_no_card_and_names_the_shot_for_a_rebuilt_scene_the
     assert sha2 != sha and said(store) == START + CHECK.format(ids='VS1', n=1) + '.' and cards(store, conn) == []
     out = verdict(store, conn, sha2, True)
     assert saved(store)['guides']['VS1']['render']['status'] == 'queued' and 'vw visuals next' not in out['next']   # the render follows as before; nobody is asked
-    assert cards(store, conn) == [] and state(store) == ['being made'] and said(store) == ''      # no card for the layout that replaces an earlier one either
+    assert cards(store, conn) == [] and state(store) == ['being made'] and said(store) == START + WORDS.format(ids='VS1', n=1) + '.'      # no card for the layout that replaces an earlier one either
     rendered(store)
-    assert cards(store, conn) == [] and state(store) == [CAN_ORDER] and said(store) == START + STILLS.format(ids='VS1', n=1) + '.'
+    assert cards(store, conn) == [] and state(store) == [CAN_ORDER] and said(store) == START + STILLS.format(ids='VS1', n=1) + '; ' + WORDS.format(ids='VS1', n=1) + '.'
 
 
 def test_a_passed_check_offers_no_card_and_a_correction_of_the_older_way_goes_back_to_the_check(take_film):
@@ -145,7 +146,7 @@ def test_an_approval_of_the_older_way_does_not_replace_the_check_and_the_scene_g
     verdict(store, conn, sha, True)
     assert cards(store, conn) == [] and saved(store)['guides']['VS1']['drawing']['status'] == 'approved' and state(store) == ['being made']   # not asked again
     rendered(store)
-    assert said(store) == START + STILLS.format(ids='VS1', n=1) + '.'
+    assert said(store) == START + STILLS.format(ids='VS1', n=1) + '; ' + WORDS.format(ids='VS1', n=1) + '.'
     still_made(store, conn)                                                                       # both gates are open: the first frame and the check's pass
 
 
@@ -162,7 +163,7 @@ def test_a_scene_rebuilt_after_an_earlier_approval_is_checked_and_goes_on_with_n
     verdict(store, conn, sha2, True)
     assert cards(store, conn) == [] and saved(store)['guides']['VS1']['drawing']['status'] == 'proposed'   # nobody is asked about the new drawing
     rendered(store)
-    assert said(store) == START + STILLS.format(ids='VS1', n=1) + '.' and state(store) == [CAN_ORDER]
+    assert said(store) == START + STILLS.format(ids='VS1', n=1) + '; ' + WORDS.format(ids='VS1', n=1) + '.' and state(store) == [CAN_ORDER]
     still_made(store, conn)                                                                       # until 25 Nov 2026 the still waited for the new drawing's Yes; retired (A1)
 
 
@@ -226,7 +227,7 @@ def test_the_film_in_mid_step_at_the_deploy_shaped_like_the_live_one(held):
     assert layout_cards(s, p) == []                                                               # nobody is asked anything now
     assert T.status_line(T.expected(s, p, [], NOW)) == 'AI video: 7 being checked by Claude, 2 first frame ready: the still can be ordered, 10 being redone.'   # release 4 (until then: "2 being made")
     assert T.starts(s, p, []) == (START + SCENES.format(ids=', '.join(ids[2:12]), n=10) + '; ' + CHECK.format(ids=', '.join(ids[12:]), n=7) + '; '
-                                  + STILLS.format(ids='S01, S02', n=2) + '.')
+                                  + STILLS.format(ids='S01, S02', n=2) + '; ' + WORDS.format(ids='S01, S02', n=2) + '.')
     for sid in ids[12:]:                                                                          # the seven checks pass
         s['guides'][sid].update(verdicts=[{'sha256': 'g' * 64, 'pass': True}], render={'job_id': 'r', 'status': 'queued'})
     assert layout_cards(s, p) == []                                                               # nobody is asked (until 25 Nov 2026: the three new drawings; retired, A1)

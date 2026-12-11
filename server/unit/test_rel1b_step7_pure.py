@@ -48,12 +48,14 @@ def test_d1_the_next_step_line_names_the_checkers_and_writers_that_can_start_now
     s['take_checks'] = {'j3': rec()}
     held(s, p)
     said = T.starts(s, p, [job('j3', 'S3')])
-    assert said == 'Start now, together in one message: the writers of the scene descriptions of S1 (1); the checkers of the stills of S2 (1).'   # design/223: a take has no checker
+    assert said == 'Start now, together in one message: the writers of the scene descriptions of S1 (1); the writers of the take\'s words of S2 (1) (`vw guide prompt --shot S --file take.txt`); the checkers of the stills of S2 (1).'   # item 3 (10 Dec 2026): the take's words are named with the still's check; design/223: a take has no checker
     s['guides']['S1'] = guide(still='candidate', prompt=False)
     s['guides']['S1']['stills'][0]['id'] = 'st0'
-    assert T.starts(s, p, [job('j3', 'S3')]) == 'Start now, together in one message: the checkers of the stills of S1, S2 (2).'
+    assert T.starts(s, p, [job('j3', 'S3')]) == 'Start now, together in one message: the writers of the take\'s words of S1, S2 (2) (`vw guide prompt --shot S --file take.txt`); the checkers of the stills of S1, S2 (2).'
     s['guides']['S1']['stills'][0]['check_look'] = s['guides']['S2']['stills'][0]['check_look'] = LOOKED
     s['take_checks']['j3'] = rec(look=look())
+    assert 'the checkers' not in T.starts(s, p, [job('j3', 'S3')]) and 'words of S1, S2 (2)' in T.starts(s, p, [job('j3', 'S3')])   # the checks are done; the takes' words still wait (item 3)
+    s['guides']['S1']['take_prompt'] = s['guides']['S2']['take_prompt'] = {'prompt': 'x'}
     assert T.starts(s, p, [job('j3', 'S3')]) == ''                                                       # nothing to start: nothing said
 
 
@@ -188,7 +190,7 @@ def test_mid_flight_a_candidate_still_a_still_with_a_look_reference_and_a_take_w
     assert cards(s, p, monkeypatch, rows) == []                                                          # S3's word waits for S1's still, which is given to Claude's look now
     said = P.waits_words(s, p)                                                                           # the first next-step line stamps the still: the 30 minutes count from the update
     assert "1 picture(s) wait for Claude's check" in said and s['guides']['S1']['stills'][0]['asked_at']
-    assert T.starts(s, p, rows) == 'Start now, together in one message: the checkers of the stills of S1 (1).'
+    assert T.starts(s, p, rows) == 'Start now, together in one message: the writers of the take\'s words of S1 (1) (`vw guide prompt --shot S --file take.txt`); the checkers of the stills of S1 (1).'
     later = P._now() + timedelta(minutes=31)
     assert P.start_offered(s, s['guides']['S1']['stills'][0], later) and s['guides']['S1']['stills'][0]['look'] == 'R9'   # never held past the look's time; the reference untouched
     s['guides']['S1']['stills'][0]['asked_at'] = (P._now() - timedelta(minutes=31)).isoformat()
