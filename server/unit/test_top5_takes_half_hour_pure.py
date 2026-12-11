@@ -130,3 +130,17 @@ def test_the_page_shows_the_due_videos_while_step_6_is_being_made_with_nothing_o
 
 def test_the_words_of_the_closed_page_say_the_half_hour():
     assert T.W['page_later'] == 'The page opens when every video is made; before that, on each half hour, with the videos made 30 minutes or more earlier.'
+
+
+def test_the_real_lines_of_the_page_hold_only_the_due_video(held, monkeypatch):
+    """Through the chat's own list (`chat_flow._waiting_items`), which the page's lines are built from (`page_flow._takes_lines`)."""
+    s, p, rows = film(job('j1', at=ago(31)), job('j2', 'S2', status='running', at=ago(2)))
+    held(s, p)
+    monkeypatch.setattr(V, 'take_jobs', lambda conn, run, sid=None: [j for j in rows if sid in (None, j['unit'])])
+    monkeypatch.setattr(V, '_set_budget', lambda run, session, spend: (0.0, 5000.0, 60.0))
+    monkeypatch.setattr(V, 'visuals_spend', lambda conn, run: {})
+    ctx = {'session': s, 'plan': p, 'run': RUN, 'store': None, 'user': USER, 'outputs': [], 'conn': None}
+    takes = lambda: [i['id'] for i in CF._waiting_items(ctx) if i['id'].startswith('take:')]
+    assert len(takes()) == 1 and takes()[0].startswith('take:j1')
+    rows[0] = job('j1', at=ago(29))
+    assert takes() == []

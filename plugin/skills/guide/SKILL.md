@@ -22,7 +22,7 @@ You write data and words. You never run Blender, never call a picture or video m
 | 6. The overlay | the operator looks at the overlay and approves the exact file, or it is repaired or rejected | free |
 | 7. The take's words | `vw guide prompt --shot S --file take.txt` | free |
 | 8. Shoot | only on the operator's word: `vw guide shoot --shot S --quote "<their words>"`. The first take is made once, small (360p) | paid (one take) |
-| 9. The operator's answer | on the page (`vw visuals page`), all takes together, once every take is made: Accept, or Say what is wrong. Nobody checks a take first: not you, not a helper. Until the page opens say step 7's line of counts as it is and ask nothing | free |
+| 9. The operator's answer | on the page (`vw visuals page`), when the server opens it: once every take is made, or on a half hour with the takes made 30 minutes or more earlier: Accept, or Say what is wrong. Nobody checks a take first: not you, not a helper. Until the page opens say step 7's line of counts as it is and ask nothing | free |
 | 10. The full-size video | made by the server when the operator accepts a small take; they see the two side by side and accept it before it goes in the film | paid |
 | 11. A correction | you choose the route: `vw guide corrections`, then `vw guide correct --shot S --file work/guide/S/correction.json`. No limit on rounds | paid |
 

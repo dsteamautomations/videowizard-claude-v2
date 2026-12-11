@@ -826,7 +826,7 @@ def shoot(conn, store, user, run, outputs, shot_id, quote, again=False, same=Fal
     VS.save_session(store, run, session)
     generations.add(conn, run['id'], shot_id, HOW, {'kind': 'take sent', 'job_id': job_id, 'model': gen['model'], 'seconds': seconds, 'prompt': prompt, 'guide_sha256': render['sha256'], 'still_sha256': still['sha256'],
                                                     'request_key': k, 'quote': str(quote).strip(), 'again': bool(before), 'by': user['id'], 'by_name': user.get('name') or ''})
-    return {'shot_id': shot_id, 'job_id': job_id, 'seconds': seconds, 'model': gen['model'], 'next': 'The take is being made (one to three minutes). It is shown to the operator as it is, on the page, when every take is made: `vw visuals status`.'}
+    return {'shot_id': shot_id, 'job_id': job_id, 'seconds': seconds, 'model': gen['model'], 'next': 'The take is being made (one to three minutes). It is shown to the operator as it is, on the page, when every take is made, or at a half hour 30 minutes or more from now: `vw visuals status`.'}
 
 
 # ---------- what the worker writes back (under the run's lock) ----------
