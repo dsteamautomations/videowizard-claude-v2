@@ -176,7 +176,7 @@ def test_the_rule_writer_is_told_plainly_that_rules_md_holds_rules_only():
     import fixset4_wording as FIX4   # fix set, the critic's points: the frame a continuing still opens on comes inside this script's sentence of the checker
     import rel1a_wording as REL1A   # release 1, section A: the answer "na" comes inside this script's sentence of the checker
     for file, old, new in W.HELPERS:
-        assert (ROOT / 'plugin' / file).read_text(encoding='utf-8').count(REL1A.now(file, FIX4.now(file, FIX3.now(file, FIX2.now(file, FIX1.now(file, D221D.now(file, new))))))) == 1, file
+        assert (ROOT / 'plugin' / file).read_text(encoding='utf-8').count(__import__('seven_decisions_wording').now(file, REL1A.now(file, FIX4.now(file, FIX3.now(file, FIX2.now(file, FIX1.now(file, D221D.now(file, new)))))))) == 1, file
     split = (ROOT / 'scripts' / 'c1_split_v3.py').read_text(encoding='utf-8')
     assert split.index('d221(prompt, parts)') < split.index('d221b(prompt, parts)')
 

@@ -75,7 +75,7 @@ def test_the_texts_say_a_view_is_not_a_change_of_shape_and_never_asked():
         assert part[where].count(new) == 1 and next(p['text'] for p in before['parts'] if p['name'] == where).count(old) == 1
     assert '`vw motion note --shot' in part['later'] and 'truly contradict' in part['later'] and 'is not redrawn to match another view' in part['later']
     for file, old, new in W.HELPERS:
-        assert (ROOT / 'plugin' / file).read_text(encoding='utf-8').count(new) == 1, file
+        assert (ROOT / 'plugin' / file).read_text(encoding='utf-8').count(__import__('seven_decisions_wording').now(file, new)) == 1, file
     rules = (ROOT / 'plugin' / 'agents' / 'vw-motion-rules.md').read_text(encoding='utf-8')
     assert 'the steel is the same bars as in drawing D1, here seen cut across' in rules and 'never "the steel looks as in drawing D1"' in rules
     assert 'its stated view' in (ROOT / 'plugin' / 'agents' / 'vw-motion-check.md').read_text(encoding='utf-8')

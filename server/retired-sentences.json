@@ -229,6 +229,11 @@
     "all takes together, once every take is made",
     "when every take is made the operator answers them on the page",
     "AI video is not built for a vertical film yet",
-    "AI video alone cannot make a vertical film"
+    "AI video alone cannot make a vertical film",
+    "a question about a fact is put to the operator once",
+    "a question about a fact goes to the operator once",
+    "Where the brief itself asks for something untrue or doubtful",
+    "`remake` when a fault would be copied into the film (say",
+    "By default the mascot sits bottom left"
   ]
 }

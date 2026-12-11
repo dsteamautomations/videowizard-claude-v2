@@ -219,7 +219,7 @@ def test_the_texts_say_labels_first_the_binding_and_the_order_of_a_diagram():
     for where, old, new in W.PAIRS:
         assert texts[where].count(new) == 1 and olds[where].count(old) == 1, old[:50]
     for file, old, new in W.HELPERS:
-        assert (ROOT / 'plugin' / file).read_text(encoding='utf-8').count(FIX4.now(file, new)) == 1, file   # the files of the earlier still come inside this script's sentence of the skill
+        assert (ROOT / 'plugin' / file).read_text(encoding='utf-8').count(__import__('seven_decisions_wording').now(file, FIX4.now(file, new))) == 1, file   # the files of the earlier still come inside this script's sentence of the skill
     later = texts['later']
     assert 'propose the revision, then `vw motion render --shot S`' not in later and 'Put `scene_motion: {sha256, labels, cues}`' not in later
     assert 'the server binds the project that passed to its shot' in later and 'shots of one diagram are built in order' in later
@@ -228,7 +228,7 @@ def test_the_texts_say_labels_first_the_binding_and_the_order_of_a_diagram():
     gaps = (ROOT / 'plugin' / 'agents' / 'vw-plan-gaps.md').read_text(encoding='utf-8')
     assert '- `scene_motion` on a drawn shot' in gaps and 'never the corner note' in gaps
     check = (ROOT / 'plugin' / 'agents' / 'vw-motion-check.md').read_text(encoding='utf-8')
-    assert '"a wrong count", "a wrong fact", "a part that reads as something else" or "a label that cannot be read"' in check and 'from-<shot>/last-frame.png' in check
+    assert '"a wrong count", "a fact that differs from the brief or the narration", "a part that reads as something else" or "a label that cannot be read"' in check and 'from-<shot>/last-frame.png' in check
     skill = (ROOT / 'plugin' / 'skills' / 'motion' / 'SKILL.md').read_text(encoding='utf-8')
     assert 'start from a copy of the files in `from-<shot>/`' in skill and 'refs/continues-from.png' not in skill
     retired = json.loads((ROOT / 'server' / 'retired-sentences.json').read_text(encoding='utf-8'))['sentences']

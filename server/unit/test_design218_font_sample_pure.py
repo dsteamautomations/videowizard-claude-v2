@@ -141,7 +141,7 @@ def test_the_wording_is_in_once_retired_by_name_and_registered():
     import d221_wording_v3 as D221   # design/221: a later script that replaces this one's font sentence (the font first, no brief before it): the text as it was before it
     import fixset2_wording as FIX2   # fix set phase 2: sentences added inside this script's sentences, and one replaced
     import rel27nov_wording as R27   # release 1 of 27 Nov 2026, phase 3 part A: the font is asked by the server's card; the font sentences as they were before it
-    stage = D221.before(FIX2.before(R27.before(next(s for s in _core.for_footage(json.loads((ROOT / 'server' / 'procedures' / 'v3.json').read_text(encoding='utf-8')), 'own')['stages'] if s['name'] == 'visuals'))))
+    stage = D221.before(FIX2.before(R27.before(__import__('seven_decisions_wording').before(next(s for s in _core.for_footage(json.loads((ROOT / 'server' / 'procedures' / 'v3.json').read_text(encoding='utf-8')), 'own')['stages'] if s['name'] == 'visuals')))))   # 11 Dec 2026: the sentence of the fact question is replaced after these
     part = {p['name']: p['text'] for p in stage['parts']}
     st = json.loads(json.dumps(stage))
     assert W.apply(st['prompt'], st['parts']) == stage['prompt'] and st['parts'] == stage['parts']   # applying twice changes nothing

@@ -139,6 +139,6 @@ def test_the_texts_say_claude_chooses_a_missing_neutral_and_the_operator_only_a_
     assert later.count(W.COLOUR) == 1 and '`vw motion colour --shot D1,D2' in later
     for file, old, new in W.HELPERS:
         text = (root / 'plugin' / file).read_text(encoding='utf-8')
-        assert text.count(D221B.now(file, D221.now(file, new))) == 1, file
+        assert text.count(__import__('seven_decisions_wording').now(file, D221B.now(file, D221.now(file, new)))) == 1, file   # 11 Dec 2026: settled means settled, inside this script's sentence
     assert 'Colours to add' in (root / 'plugin' / 'agents' / 'vw-motion-rules.md').read_text(encoding='utf-8')
     assert 'never stop to ask' in (root / 'plugin' / 'skills' / 'motion' / 'SKILL.md').read_text(encoding='utf-8')

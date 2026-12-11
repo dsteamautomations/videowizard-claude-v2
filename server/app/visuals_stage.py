@@ -8805,14 +8805,14 @@ def settled(rule):
 
 def _rule_class(r):
     """design/221 rows 11 and 13: a held rule's class (none: a must); a rule the checker adds itself (group "seen") is a should unless it says must
-    and names its kind in one line (a wrong count, a wrong fact, a part that reads as something else, a label that cannot be read)."""
+    and names its kind in one line (a wrong count, a fact that differs from the brief or the narration, a part that reads as something else, a label that cannot be read)."""
     if r.get('group') == 'seen' and not r.get('held'):   # design/221 (the critic's A3): the kind is one of the four, not any text
         kind = re.sub(r'^(a|an)\s+', '', _flat(r.get('kind')).strip(' .'))
         return 'must' if str(r.get('class') or '').lower() == 'must' and kind in MUST_KINDS else 'should'
     return 'must'   # design/221 (the critic's A5): a rule of a project uploaded without rules is never downgraded by the checker
 
 
-MUST_KINDS = ('wrong count', 'wrong fact', 'part that reads as something else', 'label that cannot be read')   # design/221 ruling M4
+MUST_KINDS = ('wrong count', 'fact that differs from the brief or the narration', 'wrong fact', 'part that reads as something else', 'label that cannot be read')   # design/221 ruling M4; SK, 11 Dec 2026: "a wrong fact" is said as a fact that differs from the brief or the narration ('wrong fact' stays for a verdict of an older checker)
 
 
 def motion_verdict(store, user, run, outputs, body, conn=None):

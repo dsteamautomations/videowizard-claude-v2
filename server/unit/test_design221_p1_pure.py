@@ -212,7 +212,8 @@ def test_the_wording_script_is_applied_once_and_says_each_change():
     import d221_wording_v3 as W
     import fixset2_wording as FIX2   # fix set phase 2: sentences added inside this script's sentences, and one replaced
     import rel27nov_wording as R27   # release 1 of 27 Nov 2026, phase 3 part A: the font sentence of this script is replaced (the server's card asks the font)
-    stage = FIX2.before(R27.before(visuals()))
+    import seven_decisions_wording as SD   # SK's decisions of 11 Dec 2026 (item 3): the sentence of the fact question is replaced
+    stage = FIX2.before(R27.before(SD.before(visuals())))
     st = json.loads(json.dumps(stage))
     assert W.apply(st['prompt'], st['parts']) == stage['prompt'] and st['parts'] == stage['parts']   # applying twice changes nothing
     before = W.before(stage)
@@ -221,7 +222,7 @@ def test_the_wording_script_is_applied_once_and_says_each_change():
     for where, old, new in W.PAIRS:
         assert texts[where].count(new) == 1 and olds[where].count(old) == 1, old[:50]
     for file, old, new in W.HELPERS:
-        assert (ROOT / 'plugin' / file).read_text(encoding='utf-8').count(new) == 1, file
+        assert (ROOT / 'plugin' / file).read_text(encoding='utf-8').count(SD.now(file, new)) == 1, file
     later, common = texts['later'], texts['common']
     assert "never in frame numbers of the whole film" in common                                   # row 6
     assert '"Step 6, pictures and drawn graphics"' in later and '"Step 7, AI video (in the chat)"' in later   # row 21
@@ -243,7 +244,7 @@ def test_the_rule_writer_writes_no_rule_the_server_checks_and_its_questions_apar
     shot = (ROOT / 'plugin' / 'agents' / 'vw-motion-shot.md').read_text(encoding='utf-8')
     assert 'read `rules.md`' in shot and 'read `brief.md`' in shot   # the builder's agent file agrees with the skill
     skill = (ROOT / 'plugin' / 'skills' / 'motion' / 'SKILL.md').read_text(encoding='utf-8')
-    assert '`questions.md` beside them' in skill and 'a question about a fact goes to the operator once' in skill
+    assert '`questions.md` beside them' in skill and 'only a contradiction of the brief with itself or the script goes to the operator, once' in skill
 
 
 def test_the_chats_ai_video_items_say_step_7():

@@ -295,14 +295,14 @@ def test_the_texts_say_must_and_should_not_seen_the_frames_later_rounds_and_the_
         assert texts[where].count(new) == 1 and olds[where].count(old) == 1, old[:50]
     import fixset1_wording as FIX1   # fix set phase 1: the marks (still) and (motion) come after "Start every rule with `must:` or `should:`."
     for file, old, new in W.HELPERS:
-        assert (ROOT / 'plugin' / file).read_text(encoding='utf-8').count(REL1A.now(file, FIX4.now(file, FIX3.now(file, FIX2.now(file, FIX1.now(file, D221D.now(file, new))))))) == 1, file
+        assert (ROOT / 'plugin' / file).read_text(encoding='utf-8').count(__import__('seven_decisions_wording').now(file, REL1A.now(file, FIX4.now(file, FIX3.now(file, FIX2.now(file, FIX1.now(file, D221D.now(file, new)))))))) == 1, file
     later = texts['later']
     frames = 'the first frame, each cue, the middle of each move, the last frame, and a close-up of each labelled part'
     assert frames in later and 'Only a failed must sends the drawing back' in later and '"not seen"' in later and 'keeps its pass' in later
     assert 'never the spec\'s not-to-scale note' in later and 'too short' in later
     check = (ROOT / 'plugin' / 'agents' / 'vw-motion-check.md').read_text(encoding='utf-8')
     assert 'A rule you cannot judge from these frames fails' not in check and '"pass": "not seen"' in check and frames in check
-    assert 'do not re-measure a look rule that passed' in check and 'a wrong count, a wrong fact, a part that reads as something else, a label that cannot be read' in check
+    assert 'do not re-measure a look rule that passed' in check and 'a wrong count, a fact that differs from the brief or the narration, a part that reads as something else, a label that cannot be read' in check
     assert 'Continues from' in check
     rules = (ROOT / 'plugin' / 'agents' / 'vw-motion-rules.md').read_text(encoding='utf-8')
     assert 'Start every rule with `must:` or `should:`' in rules and 'Write no rule about the corner note' in rules

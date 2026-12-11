@@ -227,6 +227,8 @@ if __name__ == '__main__':
         prompt = fix7dec(prompt, parts)
         from approvals_page_wording import apply as approvals_page   # the approvals page on the server, 8 Dec 2026: the link from `vw visuals page`, "Send my answers", no artifact page to publish or fill
         prompt = approvals_page(prompt, parts)
+        from seven_decisions_wording import apply as seven_decisions   # SK's decisions of 11 Dec 2026 (item 3): settled means settled, a doubt is logged
+        prompt = seven_decisions(prompt, parts)
         from shortshots_wording import check as shortshots   # short shots and list items (VW-25 issues 3b and 2), 25 Nov 2026: the options and the master, not the visuals; v3.json holds its sentences
         shortshots(d)
         from d132_wording_v3 import apply_steps as d132   # design/132: the editor's package before the assembly
