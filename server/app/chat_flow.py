@@ -2933,6 +2933,7 @@ def _next_item(conn, store, user, run, outputs, one=False, many=False):
     except (ValueError, V.Problem):   # VW-25 issue 13: a refusal written with `need` is a ValueError here; no other card is refused because of a set
         pass   # said again when the operator next answers a set
     from . import guide
+    guide.kept_due(conn, store, user, run, outputs)   # top five, item 2 (10 Dec 2026): a start picture ordered early is made when its last reference is approved
     guide.order_due(conn, store, user, run, outputs)   # release 1 of 27 Nov 2026, phase 4 part B: a take the operator approved with its picture is ordered when its words and video exist
     ctx = _ctx(conn, store, user, run, outputs)
     items, summary, with_assistant = _candidates(ctx)

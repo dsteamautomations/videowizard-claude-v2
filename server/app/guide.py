@@ -434,8 +434,12 @@ def _input(store, run, session, shot_id, p, people):
 
 PLACE_VIEW = 'Take the camera angle, the framing and every position from Image 1 only, never from this picture.'
 PLACE_JOB = 'the place ({name}): keep its walls, floor, surfaces, colours and fixed things. ' + PLACE_VIEW
-REFS_WAIT = ('{shot} waits for the approved reference of {names}: the picture that starts an AI video shot is made after the references of what it shows are approved. '
-             'Nothing was ordered; the server names it as due when they are.')
+# Top five, item 2 (SK, 10 Dec 2026): an order given while a reference of what the shot shows is not approved yet is kept, and the server makes the
+# picture by itself when the last one is approved (`kept_due`). (Until then: refused, "Nothing was ordered; the server names it as due when they
+# are", and ordered later by the assistant; release 1 of 27 Nov 2026, phase 4 part C rule 4.)
+KEPT = ('Ordered: the picture that starts {shot} is kept and waits for the approved reference of {names}. Nothing is made or charged yet: '
+        'the server makes it by itself when the last one is approved. Order nothing again for it.')
+KEPT_REFUSED = 'The picture ordered earlier for {shot} was not made: {words} Order it again (`vw guide still --shot {shot} --file still.json`).'
 
 
 def with_places(session, plan, shot, parents):
@@ -494,7 +498,12 @@ def request_still(conn, store, user, run, outputs, shot_id, prompt, parents, rep
         need(isinstance(parents, list), 'parents: a list of {"id", "job", "crop"?}.')
         plan_, _, _, shot_ = VS.guarded(lambda: VS.locate(store, session, shot_id))
         held_ = VS.refs_waited(session, plan_, shot_)   # phase 4 part C rule 4 (SK: everything the shot shows): as a still picture's (phase 2 part C)
-        need(not held_, REFS_WAIT.format(shot=shot_id, names=', '.join(e.get('name') or e['id'] for e in held_)))
+        if held_:   # item 2: kept, with the layout it was written for; the last order counts
+            g['kept_still'] = {'prompt': words, 'parents': parents, **({'look': look} if look else {}), 'guide_sha256': g['sha256'], 'by': user['id'], 'by_name': user.get('name') or '', 'at': now()}
+            g.pop('kept_refused', None)
+            VS.save_session(store, run, session)
+            names = [e.get('name') or e['id'] for e in held_]
+            return {'shot_id': shot_id, 'kept': True, 'waits_for': names, 'next': KEPT.format(shot=shot_id, names=', '.join(names))}
         parents = with_places(session, plan_, shot_, parents)
         people = VS.people_of(VS.guarded(lambda: VS.current_plan(store, session)))
         pairs = [_input(store, run, session, shot_id, p, people) for p in parents]
@@ -538,6 +547,7 @@ def request_still(conn, store, user, run, outputs, shot_id, prompt, parents, rep
     request = {'kind': 'guide-still', 'op': 'edit', 'provider': 'openai', 'model': still['model'], 'prompt': effective, 'size': still['size'], 'quality': still['quality'],
                'parents': inputs, 'reference': {'id': still_id}, 'shot_id': shot_id, 'sha256': g['sha256'], **({'region': region} if repair_of else {})}
     job_id = _queue(conn, run, shot_id, 'guide-still', request)
+    g.pop('kept_still', None), g.pop('kept_refused', None)   # item 2: this order stands in for one kept earlier, and for the word that one was not made
     g.setdefault('stills', []).append({'id': still_id, 'job_id': job_id, 'status': 'generating', 'guide_sha256': g['sha256'], 'prompt': words, 'effective_prompt': effective,
                                        'inputs': [{'id': i['id'], 'job': j} for i, j in zip(inputs[1 + len(sheets):], jobs_)], **({'look': look} if look and not repair_of else {}), **({'repair_of': repair_of, 'region': region} if repair_of else {}),
                                        'model': still['model'], 'by': user['id'], 'by_name': user.get('name') or '', 'at': now()})
@@ -632,6 +642,36 @@ def order_due(conn, store, user, run, outputs):
             refused = str(getattr(e, 'message', None) or e)
         session = VS.session_of(store, run, outputs)   # `shoot` saved its own
         session['guides'][shot_id]['auto_shoot'] = {'stamp': state[1], 'at': now(), **({'refused': refused} if refused else {})}
+        VS.save_session(store, run, session)
+    return sent
+
+
+def kept_due(conn, store, user, run, outputs):
+    """Top five, item 2: every start picture ordered early (`kept_still`) whose references are all approved now is ordered by the server, once, in
+    the name of who ordered it, through `request_still`: the cost limit, an open defect and every other gate as at any order. A kept order written
+    for an older layout is dropped (the shot is named to order again by the hand-over line); one that cannot be made at this moment is dropped and
+    its reason is kept on the shot and said in the next-step line (`takes.render_due`): never silent. Called where the chat fetches its next
+    step, as `order_due`. Returns the shots it ordered."""
+    session, sent = VS.session_of(store, run, outputs), []
+    for shot_id, g in list((session.get('guides') or {}).items()):
+        k, refused = g.get('kept_still'), None
+        if not k:
+            continue
+        if k.get('guide_sha256') == g.get('sha256'):
+            try:
+                plan_, _, _, shot_ = VS.locate(store, session, shot_id)
+                if VS.refs_waited(session, plan_, shot_):
+                    continue   # a reference is not approved (or was rejected, or the operator's own picture was withdrawn): it waits on
+                if request_still(conn, store, {'id': k['by'], 'name': k.get('by_name') or ''}, run, outputs, shot_id, k['prompt'], k['parents'], look=k.get('look')).get('kept'):
+                    continue
+                sent.append(shot_id)
+            except (Problem, ValueError) as e:
+                refused = str(getattr(e, 'message', None) or e)
+        session = VS.session_of(store, run, outputs)   # `request_still` saved its own
+        e_ = session['guides'][shot_id]
+        e_.pop('kept_still', None)
+        if refused:
+            e_['kept_refused'] = {'words': refused, 'at': now()}
         VS.save_session(store, run, session)
     return sent
 

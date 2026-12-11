@@ -70,10 +70,14 @@ def start_line(store):
 def test_the_still_waits_for_the_references_of_what_the_shot_shows_and_is_due_when_the_last_is_approved():
     store, conn = film(ref('K1', 'E2', status='candidate'), round={'v': 2, 'kept': True, 'pass': 'complete', 'elements': {'E1': {}, 'P1': {}, 'E2': {}}})
     n = len(conn.queued)
-    said = refused(lambda: order(store, conn))
-    assert said == G.REFS_WAIT.format(shot='VS1', names='Clamp kiln') and len(conn.queued) == n       # refused with the name; nothing ordered
     line = start_line(store)
-    assert 'the stills of' not in line and line.endswith('AI video: 1 still waits for the approved reference of: Clamp kiln. It is ordered when that is approved; no order is taken before.')
+    assert 'the stills of' not in line and line.endswith('AI video: 1 still (VS1) waits for the approved reference of: Clamp kiln. Order it now (`vw guide still --shot S --file still.json`): the server keeps the order and makes the picture by itself when that is approved. Name every picture it is made from by its id, also one that still waits for its approval.')
+    # top five, item 2 (SK, 10 Dec 2026): an order given now is kept, not refused; nothing is made (test_top5_kept_order_pure.py). Until then: refused, "Nothing was ordered".
+    out = G.request_still(conn, store, USER, NEW, [], 'VS1', STILL_WORDS, [MASON_PIC])
+    assert out['kept'] and out['next'] == G.KEPT.format(shot='VS1', names='Clamp kiln') and len(conn.queued) == n
+    s = saved(store)
+    s['guides']['VS1'].pop('kept_still')                                                              # the rest of this test: the order given after the approval, as before
+    V.save_session(store, NEW, s)
     s = saved(store)
     s['references']['K1']['status'] = 'approved'
     V.save_session(store, NEW, s)
