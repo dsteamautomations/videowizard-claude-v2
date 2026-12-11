@@ -68,6 +68,8 @@ def test_after_six_hours_it_ends_as_before_with_the_message_and_the_time_waited(
 def test_a_5xx_answer_stays_at_four_tries_and_one_met_during_a_wait_does_not_end_the_wait(tmp_path, monkeypatch):
     status, result, error, cost, retry = run(tmp_path, monkeypatch, Resp(503), 4)
     assert status == 'rejected' and error == 'OpenAI returned HTTP 503 on 4 attempts; no further retry.' and 'waits_since' not in result
+    status, result, error, cost, retry = run(tmp_path, monkeypatch, Resp(503), 4, result={'waits_since': ago(minutes=3), 'waits_why': 'x', 'waits_who': 'OpenAI'})
+    assert status == 'rejected' and 'on 4 attempts' in error                          # a 429 then 5xx answers: the fourth try ends as before
     since = ago(minutes=40)
     status, result, error, cost, retry = run(tmp_path, monkeypatch, Resp(502), 7, result={'waits_since': since, 'waits_why': 'Too many requests', 'waits_who': 'OpenAI'})
     assert (status, retry) == ('queued', 10) and result['waits_since'] == since and result['waits_why'] == 'Too many requests'
@@ -139,3 +141,22 @@ def test_a_picture_that_has_waited_three_hours_is_being_made_and_never_stuck(hel
     got = P.expected(s, p, [], NOW)[0]
     assert got['state'] == P.STATE['making'] == 'being made' and not got.get('stuck')
     assert VW._awaited({'run_id': 'run-1', 'request': REQ}, Store(s))
+
+
+def test_no_account_detail_of_google_is_kept_either():
+    r = Resp(429, {'error': {'message': 'Quota exceeded for quota metric in consumer project_number:123456789012 (projects/my-proj-1) key AIzaSyA1234567890abcdef.'}})
+    why = VW._why(r)
+    assert '123456789012' not in why and 'my-proj-1' not in why and 'AIzaSy' not in why and why.startswith('Quota exceeded for quota metric')
+
+
+def test_a_start_picture_of_an_ai_video_that_has_waited_three_hours_is_being_made_and_never_stuck(held):
+    """The list of take jobs leaves the start picture's job out; `takes._busy` reads the still's own record, which the wait keeps at "being made"."""
+    from app import takes as T
+    from test_design222_takes_pure import NOW, guide, plan, session, shot
+    s, p = session(), plan(shot('S1', end=100, title='Mason'))
+    s['guides'] = {'S1': guide(still='candidate', prompt=False)}
+    s['guides']['S1']['stills'][0].update(status='generating', at=(NOW - timedelta(minutes=190)).isoformat())
+    held(s, p)
+    got = T.expected(s, p, [], NOW)[0]
+    assert not got.get('stuck') and T._busy(s['guides']['S1'], [])
+    assert VW._awaited({'run_id': 'run-1', 'request': {**REQ, 'kind': 'guide-still', 'shot_id': 'S1', 'reference': {'id': 'st1'}}}, Store(s))

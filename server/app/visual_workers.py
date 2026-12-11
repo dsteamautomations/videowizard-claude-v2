@@ -296,7 +296,7 @@ def _why(r):
         text = (body.get('error') or {}).get('message') if isinstance(body.get('error'), dict) else body.get('error')
     except (ValueError, AttributeError):
         text = None
-    text = re.sub(r'\b(?:org|proj|project|sk|key|user|req)[-_][A-Za-z0-9_-]{6,}|AIza[A-Za-z0-9_-]{10,}|projects/[A-Za-z0-9_-]+', '<hidden>', ' '.join(str(text or '').split()))
+    text = re.sub(r'\b(?:org|proj|project|sk|key|user|req)[-_][A-Za-z0-9_-]{6,}|AIza[A-Za-z0-9_-]{10,}|projects/[A-Za-z0-9_-]+|\d{8,}', '<hidden>', ' '.join(str(text or '').split()))
     return text[:300] or 'no message'
 
 
@@ -347,7 +347,7 @@ def process_image(job):
                 result = {'failure': 'provider', 'http_status': r.status_code, **was}
                 if attempt < 4:
                     return 'queued', result, f'{_who(req)} returned HTTP {r.status_code}; attempt {attempt + 1} of 4 in {2 ** (attempt - 1)} min.', None, 2 ** (attempt - 1)
-                if was and _awaited(job, store):
+                if was and (r.status_code == 429 or attempt > 4) and _awaited(job, store):   # the fourth try waits only on a 429; a 5xx there ends as before
                     waited = datetime.now(timezone.utc) - datetime.fromisoformat(was['waits_since'])
                     if waited.total_seconds() < WAIT_HOURS * 3600:
                         return ('queued', result, f'{_who(req)} refuses new pictures for now (HTTP 429): "{was["waits_why"]}". The picture waits and is tried again by itself '
