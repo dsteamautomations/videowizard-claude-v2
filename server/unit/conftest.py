@@ -34,6 +34,15 @@ def _long_shot_fixtures(request, monkeypatch):
 # post of a round on a film with no round (148 with the v2 refusal "give its proposal", 7 on a sentence that follows from it); none starts
 # from a round that already exists. The modules of design/211 (test_design211*) run the real value; test_design211b_older_pure and
 # test_design211_together_pure pin that a round without `v` behaves and reads as at d255486.
+@pytest.fixture
+def three_first(monkeypatch):
+    """SK, 11 Dec 2026 (item 7): every set of a round is ordered at once (`ref_sets.ONE_GO`). A test that asks for this fixture is of a round
+    begun before that: three sets first, the others on the check or the operator's word. Only the first order and its sentence read the
+    switch; the second go of such a round runs the same code either way (test_design211_one_go_pure pins it with the switch on)."""
+    from app import ref_sets
+    monkeypatch.setattr(ref_sets, 'ONE_GO', False)
+
+
 @pytest.fixture(autouse=True)
 def _older_round_tests(request, monkeypatch):
     if not request.module.__name__.startswith('test_design211'):

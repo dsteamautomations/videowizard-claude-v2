@@ -28,7 +28,7 @@ HELPERS = [   # the tool's files, as (file, old, new): edited by hand on 11 Dec 
 def apply(prompt, parts):
     """The visuals stage with this script's sentence (for scripts/c1_split_v3.py --check). Returns the prompt; the parts are changed in place."""
     for part in parts:
-        part['text'] = part['text'].replace(OLD, NEW)
+        part['text'] = part['text'].replace(OLD, NEW).replace(SETS_OLD, SETS_NEW)
     return prompt
 
 
@@ -36,7 +36,7 @@ def before(stage):
     """The visuals stage as it read before this script (for the tests of the older wording scripts whose sentence this one replaces)."""
     st = json.loads(json.dumps(stage))
     for part in st['parts']:
-        part['text'] = part['text'].replace(NEW, OLD)
+        part['text'] = part['text'].replace(NEW, OLD).replace(SETS_NEW, SETS_OLD)
     return st
 
 
@@ -46,6 +46,18 @@ def now(file, text):
         if f == file and new not in text:
             text = text.replace(old, new)
     return text
+
+SETS_OLD = ("orders the first three sets only, made to check the method; the others are made in one go on the operator's word, once they have judged the first; with three sets or "
+            "fewer all are made at once. The server says this to the operator in its own sentence when step 1 is recorded and again when the others are ordered (`then`): pass it on as it is.")
+SETS_NEW = "orders every set at once. The server says this to the operator in its own sentence when step 1 is recorded (`then`): pass it on as it is."   # item 7: no hold after the first three sets
+COMMAND = ("Done orders the first three sets only (the server says to the operator how the making goes: pass its sentence on as it is), the others on the operator's word (three separate pictures",
+           "Done orders every set at once (the server says to the operator how the making goes: pass its sentence on as it is; a set is three separate pictures")
+HELPERS.append(('commands/vw.md', *COMMAND))
+
+
+def before_commands(text):
+    """The command file as it stood before item 7 (for the tests of the earlier scripts)."""
+    return text.replace(COMMAND[1], COMMAND[0])
 
 
 def main():
@@ -57,14 +69,15 @@ def main():
     for i in hit:
         if TICKS not in steps[i]:
             steps[i] = steps[i].replace(ANCHOR, TICKS + ANCHOR)
-    n = 0
+    n = m = 0
     for part in stages['visuals']['parts']:
         n += part['text'].count(OLD) + part['text'].count(NEW)
-        part['text'] = part['text'].replace(OLD, NEW)
-    if len(hit) != 1 or n != 1:
+        m += part['text'].count(SETS_OLD) + part['text'].count(SETS_NEW)
+        part['text'] = part['text'].replace(OLD, NEW).replace(SETS_OLD, SETS_NEW)
+    if len(hit) != 1 or n != 1 or m != 2:
         sys.exit(f'not applied: the claim step was found {len(hit)} times, the visuals sentence {n} times')
     P.write_text(json.dumps(d, ensure_ascii=False, indent=2) + '\n', encoding='utf-8', newline='\r\n' if b'\r\n' in raw else '\n')   # the file keeps its line ends
-    print('script: nothing ticked means no checks, a doubt in its line; visuals: settled means settled')
+    print('script: nothing ticked means no checks, a doubt in its line; visuals: settled means settled, every set at once')
 
 
 if __name__ == '__main__':

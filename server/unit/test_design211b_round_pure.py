@@ -57,7 +57,13 @@ def refused(fn):
 
 
 def done(store, conn, verdicts=None, **change):
-    return VS.guarded(lambda: VS.round_done(store, USER, RUN, [], {**copy.deepcopy(verdicts or STEP1), **change}, 'Done, on the page', conn=conn))
+    """Step 1 recorded as before 11 Dec 2026: three sets first, the others wait (item 7 orders every set at once: test_design211_one_go_pure).
+    Only this order runs the older way: what follows is the second go of a round caught in its first go, on today's code."""
+    was, RS.ONE_GO = RS.ONE_GO, False
+    try:
+        return VS.guarded(lambda: VS.round_done(store, USER, RUN, [], {**copy.deepcopy(verdicts or STEP1), **change}, 'Done, on the page', conn=conn))
+    finally:
+        RS.ONE_GO = was
 
 
 def put(store, s):
@@ -183,6 +189,7 @@ def test_a_row_is_doubtful_in_each_of_its_cases():
     ({'BRICK': {'first': True}}, RS.FIRST_TOO_MANY.format(n=4, max=3)),
     ({'TROWEL': {'frames': ['f-tile-under-2']}}, ref_find.FRAME_NO_LOOK.format(fid='f-tile-under-2', eid='TROWEL')),
 ])
+@pytest.mark.usefixtures('three_first')
 def test_a_faulty_row_is_refused_by_its_constant(change, message):
     store, conn = film()
     assert refused(lambda: post(store, conn, rows(**change))) == message
@@ -237,6 +244,7 @@ def test_a_film_with_no_round_is_sent_to_the_search_first():
 
 # ---------- step 1 recorded: the first go ----------
 
+@pytest.mark.usefixtures('three_first')
 def test_done_orders_the_three_marked_sets_and_the_others_wait():
     store, conn = film()
     post(store, conn)
@@ -301,6 +309,7 @@ def test_three_sets_or_fewer_in_all_are_ordered_at_once():
     assert out['queued'] == ['MASON'] and out['then'] == 'The set is made now. ' + RS.ALL_MAKING.format(k=1) and saved(store)['round']['rest'] == []
 
 
+@pytest.mark.usefixtures('three_first')
 def test_a_marked_thing_the_operator_left_out_gives_its_place_to_another():
     store, conn = film()
     post(store, conn)

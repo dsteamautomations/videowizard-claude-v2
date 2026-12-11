@@ -155,11 +155,12 @@ def test_held_by_the_check_the_faulted_set_comes_before_the_line_of_the_other_se
     assert lines['sets:rest']['why'] == CF.WORDS['rest_held_fault'].format(names=lines['set:T_LAY']['name'], it='it') and lines['sets:rest']['buttons'][0]['choice'] == 'rest'
 
 
+@pytest.mark.usefixtures('three_first')
 def test_the_sentences_the_operator_reads_say_how_the_others_follow():
     said = RS.goes_said(20)
     assert said == ('The first 3 sets are made and checked first. When the check passes them all, the other 17 are made at once; when it does not, you see that set first '
                     'and the others wait for your word. A set you ask to change is made again, at most 3 times.')
-    assert 'made and checked first; when the check passes them all, the others are made at once' in CF.WORDS['goes'] and CF.WORDS['goes'].format(m=3, x=3).strip() in CF.WORDS['help']
+    assert 'All the sets are made at once.' in CF.WORDS['goes'] and CF.WORDS['goes'].format(m=3, x=3).strip() in CF.WORDS['help']   # 11 Dec 2026, item 7: a new round has no first three
     assert RS.goes_said(3) == RS.SAID_ALL.format(n=3) and RS.goes_said(1) == RS.SAID_ONE
     for text in (said, CF.WORDS['goes'], CF.WORDS['help'], *[CF.WORDS['rest_held_' + k] for k in ('fault', 'unmade', 'unchecked')]):
         assert '₹' not in text and 'check the method' not in text

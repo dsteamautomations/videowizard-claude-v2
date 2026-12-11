@@ -659,8 +659,7 @@ WORDS = {
     'go_fix': 'Correct with these words',
     'set_hint': 'Picture not good? Make a set instead.',   # beside "Make a set", only where a footage picture exists and may be used as it is
     # design/220 (SK, 19 Nov 2026): the check decides whether the others follow; before: 'Up to {m} sets are made first, to check the method; after you judge them, any others are made in one go.'
-    'goes': ' Up to {m} sets are made and checked first; when the check passes them all, the others are made at once, and when it does not, you see that set first and the others wait for your word. '
-            'A set you ask to change is made again, at most {x} times.',
+    'goes': ' All the sets are made at once. A set you ask to change is made again, at most {x} times.',   # SK, 11 Dec 2026 (item 7). Before: 'Up to {m} sets are made and checked first; …the others wait for your word.'
     # design/212: the buttons of step 1, short and plain; which of them a thing gets follows its case
     'approve': 'Approve',
     'fix': 'Minor corrections',
@@ -689,7 +688,7 @@ WORDS = {
     'aside': 'not ticked by the operator: not used',
     'help': 'Choose a thing in the list. Tick the pictures to keep, then choose an answer under them; you can undo it. Nothing is made until you press Send my answers. '
             'A set is three pictures of one thing, which become its reference; for a person, their three views; a place gets one picture. '
-            'Up to 3 sets are made and checked first; when the check passes them all, the others are made at once, and when it does not, you see that set first and the others wait for your word. '
+            'All the sets are made at once. '
             'A set you ask to change is made again, at most 3 times.',
     'not_this': 'Not this picture',
     'that_is_it': 'That is it',

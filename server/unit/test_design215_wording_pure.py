@@ -11,15 +11,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import d215_wording_v3 as W   # noqa: E402
+import seven_decisions_wording as SD   # noqa: E402  (SK's decisions of 11 Dec 2026, item 7: a later script still)
 import minor_edit_wording as MINOR   # noqa: E402  (Minor corrections as an edit, 25 Nov 2026: a later script still; it changes the sentences on step 2)
 
 from app import ref_sets as RS   # noqa: E402
 from app.config import Settings   # noqa: E402
 
-STAGE = next(s for s in _core.for_footage(json.loads((ROOT / 'server' / 'procedures' / 'v3.json').read_text(encoding='utf-8')), 'own')['stages'] if s['name'] == 'visuals')
+STAGE = SD.before(next(s for s in _core.for_footage(json.loads((ROOT / 'server' / 'procedures' / 'v3.json').read_text(encoding='utf-8')), 'own')['stages'] if s['name'] == 'visuals'))   # as it stood before item 7 of 11 Dec 2026 (every set at once)
 PART = {p['name']: p['text'] for p in STAGE['parts']}
 REFS = PART['picture-search']
-CMD = (ROOT / 'plugin' / 'commands' / 'vw.md').read_text(encoding='utf-8')
+CMD = SD.before_commands((ROOT / 'plugin' / 'commands' / 'vw.md').read_text(encoding='utf-8'))
 RULES = (ROOT / 'plugin' / 'operator-CLAUDE.md').read_text(encoding='utf-8')
 FINDER = (ROOT / 'plugin' / 'agents' / 'vw-reference-finder.md').read_text(encoding='utf-8')
 

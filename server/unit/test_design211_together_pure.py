@@ -13,6 +13,8 @@ import sys
 from pathlib import Path
 
 import pytest
+
+pytestmark = pytest.mark.usefixtures('three_first')   # the whole flow of a round begun before 11 Dec 2026: three sets first (conftest)
 from PIL import Image
 
 from app import chat_flow as CF, page_flow as P, ref_find as RF, ref_sets as RS, visuals_stage as VS

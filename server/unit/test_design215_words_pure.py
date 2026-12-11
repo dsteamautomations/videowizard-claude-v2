@@ -95,6 +95,7 @@ def test_what_the_chat_says_under_each_button():
     assert says['Approve'] == 'Use the ticked footage pictures as the reference; nothing is made' and 'three' not in says['Make a set']
 
 
+@pytest.mark.usefixtures('three_first')
 @pytest.mark.parametrize('n, said', [
     (0, ''), (1, 'The set is made now.'), (2, 'All 2 sets are made now.'), (3, 'All 3 sets are made now.'),
     (4, 'The first 3 sets are made and checked first. When the check passes them all, the other 1 is made at once; when it does not, you see that set first and the others wait for your word. A set you ask to change is made again, at most 3 times.'),
@@ -123,8 +124,8 @@ def test_the_server_says_it_when_step_4_is_recorded_and_again_at_make_them():
 
 
 def test_the_page_and_the_accept_all_line_say_it_too():
-    assert 'Up to 3 sets are made and checked first' in W['help'] and 'at most 3 times' in W['help'] and 'The first 3' not in W['help']
-    assert 'Up to 3 sets are made and checked first' in W['goes'].format(m=3, x=3)
+    assert 'All the sets are made at once.' in W['help'] and 'at most 3 times' in W['help'] and 'The first 3' not in W['help']   # 11 Dec 2026, item 7. Before: 'Up to 3 sets are made and checked first'
+    assert 'All the sets are made at once.' in W['goes'].format(m=3, x=3)
 
 
 def test_no_sentence_of_the_references_steps_names_an_amount():

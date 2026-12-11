@@ -20,7 +20,8 @@ REC_VERDICT = {'footage': 'approve', 'clean': 'clean', 'set': 'approve', 'no_set
 STEP1_VERDICTS = ('approve', 'clean', 'ignore')
 RECOMMENDS = ('use', 'remake', 'doubt')   # the look at a set
 REASON_CHARS = 300
-FIRST_MAX = 3      # the sets of the first go
+FIRST_MAX = 3      # the sets of the first go (of a round begun before 11 Dec 2026)
+ONE_GO = True      # SK, 11 Dec 2026 (item 7 of the overlap-and-excess review): every set of a round is ordered at once, no hold after the first three (the hold fired on 5 of 5 films and the operator went on each time). Off only in the tests of a round that was in its first go at the change: its waiting sets keep `rest_by_check` and "Make the other N".
 MAKES_MAX = 3      # a set is made at most this many times
 STATES = (1, 'making', 'looking', 'rewrite', 2, 'complete')   # what visuals_stage._round_pass gives for a v2 round
 
@@ -319,7 +320,7 @@ def _element(plan, eid):
 def goes_said(n):
     """design/215 (change 7): how the making goes for `n` sets asked, in the operator's words: '' for none; all at once up to three; else
     the first three, then the others in one go."""
-    if n <= FIRST_MAX:
+    if ONE_GO or n <= FIRST_MAX:
         return '' if n < 1 else SAID_ONE if n == 1 else SAID_ALL.format(n=n)
     return SAID_FIRST.format(k=FIRST_MAX, n=f'{n - FIRST_MAX} are' if n - FIRST_MAX != 1 else '1 is', m=MAKES_MAX)
 
@@ -1077,7 +1078,7 @@ def start(conn, store, user, run, session, plan, kinds, elements):
             rows[row['element_id']] = {'keywords': '', 'verdict': None, 'search_id': None, 'error': None, 'corrections': [], 'set': None, 'round': 0, 'operator_words': [], 'history': [], **fields,
                                        'fp': ref_find.fingerprint(_element(plan, row['element_id']))}
     firsts = [eid for eid, r in rows.items() if r['first']]
-    if len(firsts) > FIRST_MAX:
+    if len(firsts) > FIRST_MAX and not ONE_GO:   # with every set made at once the mark has no effect, so any number of marks is taken
         faults.append(FIRST_TOO_MANY.format(n=len(firsts), max=FIRST_MAX))
     missing = [eid for eid, k in kinds.items() if k == 'person' and eid not in rows and eid in made]
     if missing:
@@ -1141,7 +1142,7 @@ def first_go(plan, rd, todo):
     """Which sets are ordered at "Done" of step 1 and which wait: (first, rest). The rows marked `first` that still ask for a set; with fewer
     than three, the first row of each other kind in the plan's order, then the next in the plan's order, up to three. Three sets or fewer in
     all: no second go."""
-    if len(todo) <= FIRST_MAX:
+    if ONE_GO or len(todo) <= FIRST_MAX:
         return list(todo), []
     order = [e['id'] for e in plan['elements'] if e['id'] in todo]
     kinds = {e['id']: e.get('kind') for e in plan['elements']}
