@@ -235,6 +235,9 @@
     "Where the brief itself asks for something untrue or doubtful",
     "`remake` when a fault would be copied into the film (say",
     "By default the mascot sits bottom left",
-    "orders the first three sets only"
+    "orders the first three sets only",
+    "one click orders the other sets",
+    "the first sets are ordered then; the others only on the operator's word",
+    "The operator's word for the others is needed only when a first set did not pass"
   ]
 }

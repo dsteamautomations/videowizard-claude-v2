@@ -2,6 +2,7 @@
 card, when no copy is still being made: accept them all, or name the wrong one with the operator's words. Before: one card for each copy
 (58 of 58 were accepted). The page keeps a line for each copy and gains one button that accepts them all; each copy stays answerable by its
 own id (`chat_flow._every_step`). A version made for a correction keeps its own card."""
+import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -42,9 +43,18 @@ def test_the_copies_are_one_card_at_the_place_of_the_first_and_the_others_keep_t
     assert said == {'for_the_assistant': 'the hand in the second', 'next': CF.WORDS_COPIES['which']} and calls == []
     wrong = card['buttons'][2:] + card.get('other_choices', [])
     assert [(b['label'], b['choice'], b['needs_words']) for b in wrong] == [('Shot 2 is wrong', 'wrong:take:j2', True), ('Shot 4 is wrong', 'wrong:take:j4', True)]
-    assert 'Shot 2' in card['text'] and 'Shot 4' in card['text'] and '2 final videos' in card['question']
+    assert 'Shot 2' in card['text'] and 'Shot 4' in card['text'] and 'The 2 final videos are ready' in card['question']
+    assert [s['name'] for s in card['show']] == ['S2-first.mp4', 'S2-take.mp4', 'S4-first.mp4', 'S4-take.mp4']   # the pair by its names
     assert [s['key'] for s in card['show']] == ['k/small2.mp4', 'k/j2.mp4', 'k/small4.mp4', 'k/j4.mp4']   # the small video, then its full-size copy
     assert card['_step'] == 'final videos' and '_line' not in card
+
+
+def test_a_copy_made_for_an_earlier_plan_keeps_its_own_card():
+    old = item(3, calls=[])
+    old['buttons'] = [CF._button('Say what is wrong', 'again', words=True)]   # no Accept: it cannot go in the film as it is
+    out = CF._copies_card([item(2, calls=[]), old])
+    assert [i['id'] for i in out][1] == 'take:j3' and out[0]['id'].startswith('copies:') and out[0]['buttons'][0]['label'] == 'Accept'
+    assert CF._copies_card([old]) == [old]
 
 
 def test_one_copy_is_the_same_card_with_one_row():
@@ -62,7 +72,7 @@ def test_accept_all_accepts_each_and_one_refused_does_not_stop_the_others():
     card = CF._copies_card([item(2, calls=calls), item(3, fail=Problem(409, 'X', 'S3 has no take to answer now.')), item(4, calls=calls)])[0]
     out = card['_run']('accept_all', 'yes all', '')
     assert calls == [(2, 'select', 'yes all', ''), (4, 'select', 'yes all', '')]
-    assert out['accepted'] == ['Shot 2', 'Shot 4'] and out['refused'] == {'Shot 3': 'S3 has no take to answer now.'} and 'Shot 3' in out['tell']
+    assert out['accepted'] == ['Shot 2', 'Shot 4'] and out['refused'] == {'Shot 3': 'S3 has no take to answer now.'} and 'Shot 3' in out['tell'] and 'asked again' in out['tell']
 
 
 def test_a_server_fault_in_the_middle_keeps_the_ones_accepted_before_it():
@@ -113,3 +123,72 @@ def test_the_page_has_one_button_that_accepts_every_final_video():
     assert T.PAGE['accept_finals'] == 'Accept all {n} final videos'
     html = (CF.Path(__file__).resolve().parents[1] / 'app' / 'templates' / 'approvals.html').read_text(encoding='utf-8') if hasattr(CF, 'Path') else open(__import__('os').path.join(__import__('os').path.dirname(__file__), '..', 'app', 'templates', 'approvals.html'), encoding='utf-8').read()
     assert "id:'kall'" in html and 'accept_finals' in html
+
+
+# ---------- through the chat's own entry points: `next_item` hands the card out and `answer` takes its choices ----------
+
+@pytest.fixture
+def chat(monkeypatch):
+    """The chat's real queue (`_candidates`) and its real `next_item` and `answer`, over a film whose step 7 has `st['items']` waiting; the
+    other steps have nothing, except `st['footage']`."""
+    st = {'session': {'current': 1}, 'items': [], 'footage': [], 'calls': [], 'state': ([], [])}
+    monkeypatch.setattr(V, 'current_plan', lambda store, session: {'elements': [], 'gaps': []})
+    monkeypatch.setattr(V, 'session_of', lambda store, run, outputs: st['session'])
+    monkeypatch.setattr(V, 'save_session', lambda store, run, s: None)
+    monkeypatch.setattr(V, 'round_due', lambda s, p: None)
+    monkeypatch.setattr(V, 'take_jobs', lambda conn, run: [])
+    monkeypatch.setattr(CF, 'flush_sets', lambda *a, **k: None)
+    monkeypatch.setattr(CF, 'working', lambda conn, run: [])
+    monkeypatch.setattr(CF, '_early', lambda ctx: False)
+    monkeypatch.setattr(CF, '_treatment_items', lambda ctx: ([], '', []))
+    monkeypatch.setattr(CF, '_plan_items', lambda ctx: ([], []))
+    for name in ('_drawing_items', '_round_items', '_layout_items', '_guide_items', '_record_items'):
+        monkeypatch.setattr(CF, name, lambda ctx: [])
+    monkeypatch.setattr(CF, '_waiting_items', lambda ctx: list(st['items']))
+    monkeypatch.setattr(CF, '_footage_items', lambda ctx: list(st['footage']))
+    monkeypatch.setattr(CF, '_copies_state', lambda session, plan, rows, now=None: st['state'])
+    st['next'] = lambda: CF.next_item(None, None, {'id': 'u1', 'name': 'Op'}, {'id': 'run-1', 'code': 'VW-99'}, [])
+    st['answer'] = lambda iid, choice, quote='', notes='': CF.answer(None, None, {'id': 'u1', 'name': 'Op'}, {'id': 'run-1', 'code': 'VW-99'}, [], iid, choice, quote, notes)
+    return st
+
+
+def real(st, n):
+    """A copy's own card, answered as `takes.answer` answers it: accepted or corrected, it leaves the queue."""
+    it = item(n, calls=st['calls'])
+    inner = it['_run']
+
+    def run_(choice, quote, words):
+        out = inner(choice, quote, words)
+        st['items'][:] = [i for i in st['items'] if i['id'] != it['id']]
+        return out
+    it['_run'] = run_
+    it['buttons'] = [CF._button('Accept', 'select'), CF._button('Say what is wrong', 'again', words=True)]
+    return it
+
+
+def test_the_chat_hands_out_the_one_card_and_accept_all_is_taken(chat):
+    chat['items'] = [real(chat, 2), real(chat, 4)]
+    out = chat['next']()
+    card = out['item']
+    assert card['id'].startswith('copies:') and [b['label'] for b in card['buttons']][:2] == ['Accept all 2', 'Something is wrong']
+    done = chat['answer'](card['id'], 'accept_all', 'yes, all fine')
+    assert chat['calls'] == [(2, 'select', 'yes, all fine', ''), (4, 'select', 'yes, all fine', '')] and chat['items'] == []
+    assert 'Shot 2' in json.dumps(done) and 'Shot 4' in json.dumps(done)     # the answer names what was accepted
+
+
+def test_in_the_chat_a_wrong_copy_is_corrected_and_the_card_comes_again_for_the_other(chat):
+    chat['items'] = [real(chat, 2), real(chat, 4)]
+    card = chat['next']()['item']
+    chat['answer'](card['id'], 'wrong:take:j4', 'the hand is wrong', 'the hand is wrong')
+    assert chat['calls'] == [(4, 'again', 'the hand is wrong', 'the hand is wrong')]
+    again = chat['next']()['item']
+    assert again['id'].startswith('copies:') and again['id'] != card['id'] and again['buttons'][0]['label'] == 'Accept'
+
+
+def test_in_the_chat_no_copy_card_comes_while_one_is_being_made_and_the_next_steps_card_does(chat):
+    chat['items'] = [real(chat, 2)]
+    chat['state'] = (['Shot 5'], [])
+    assert chat['next']().get('item') is None                              # only copies wait, and one is being made: nothing to answer
+    later = CF._item('footage:1', 'footage', '', 'Use this clip?', lambda c, q, w: {}, [CF._button('Yes', 'yes')])
+    chat['footage'] = [later]
+    assert chat['next']()['item']['id'] == 'footage:1'

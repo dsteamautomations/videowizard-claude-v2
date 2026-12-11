@@ -1890,11 +1890,11 @@ def _spares_once(ctx, items):
 COPY_WAIT_MINUTES = 60   # a copy not back after this long no longer holds the card: it is listed as not made yet (a take is back in a few minutes)
 WORDS_COPIES = {
     'ask_one': 'The final version of 1 video is ready. Does anything look wrong? Accept it, or say what is wrong.',
-    'ask': 'The final versions of {n} final videos are ready: ' + T.SHARPER + '. Does anything look wrong? Accept them all, or name the one that is wrong.',
+    'ask': 'The {n} final videos are ready: the videos you accepted, as their final version (' + T.SHARPER + '). Does anything look wrong? Accept them all, or name the one that is wrong.',
     'accept_one': 'Accept', 'accept': 'Accept all {n}', 'wrong': '{name} is wrong', 'tell': 'Ask the operator what is wrong with it.',
     'row': '- {name}: the first video you accepted, then its final version.', 'failed': 'Not made: {name} ({why}). It has its own card, where it can be sent again.',
     'some': 'Something is wrong', 'which': 'Their words do not say which video on a button. Find the video they mean from their words and answer this card with that video\'s own choice and their words; if you cannot tell which, ask them which video, and nothing else.',
-    'late': 'not back yet', 'refused': 'Not accepted: {rows}. Each has its own card.'}
+    'late': 'not back yet', 'refused': 'Not accepted: {rows}. Each is asked again.'}
 
 
 def _copies_state(session, plan, take_rows, now=None):
@@ -1923,7 +1923,7 @@ def _copies_card(items, making=(), failed=()):
     words (a correction, as on its own card; the card then comes again for the others). No card while a copy is being made. Only the chat's
     queue asks them as one (`_candidates`): the page keeps a line for each, and each stays answerable by its own id. (Before: one card for
     each copy; design/223.) Each accept is the copy's own (`takes.answer`): its own line in the log, and one refused does not stop the others."""
-    copies = [i for i in items if (i.get('_line') or {}).get('step') == 'final videos']
+    copies = [i for i in items if (i.get('_line') or {}).get('step') == 'final videos' and any(b['choice'] == 'select' for b in i['buttons'])]   # one made for an earlier plan cannot be accepted: it keeps its own card
     if not copies:
         return items
     rest = [i for i in items if i not in copies]
@@ -1952,7 +1952,8 @@ def _copies_card(items, making=(), failed=()):
         ln = i['_line']
         t = next((t for t in ln.get('takes') or [] if t.get('n') == (ln.get('compare') or {}).get('from')), None)
         key = ((t or {}).get('video') or {}).get('_key')
-        return [{'key': key, 'name': f"{i['id'].split(':')[-1]}-first.mp4"}] if key else []
+        mine = next((x['name'] for x in i.get('show') or [] if str(x.get('name') or '').endswith('-take.mp4')), i['id'].split(':')[-1] + '-take.mp4')
+        return [{'key': key, 'name': mine[:-len('-take.mp4')] + '-first.mp4'}] if key else []   # the pair by its names: S1-first.mp4, S1-take.mp4
     n = len(copies)
     buttons = [_button(WORDS_COPIES['accept_one'] if n == 1 else WORDS_COPIES['accept'].format(n=n), 'accept_all')] + ([_button(WORDS_COPIES['some'], 'which', words=True, tell=WORDS_COPIES['tell'])] if n > 1 else []) + [
         _button(WORDS_COPIES['wrong'].format(name=name(i)), 'wrong:' + i['id'], words=True, tell=WORDS_COPIES['tell']) for i in copies]

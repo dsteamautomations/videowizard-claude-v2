@@ -50,6 +50,9 @@ def test_the_instructions_say_every_set_at_once():
     assert len(md.split()) <= 8028
     retired = json.loads((ROOT / 'server' / 'retired-sentences.json').read_text(encoding='utf-8'))['sentences']
     assert 'orders the first three sets only' in retired
+    for gone in ('one click orders the other sets', 'the first sets are ordered then', "The operator's word for the others is needed only"):   # the two goes, as a rule for every round
+        assert gone not in v3 and gone not in md, gone
+    assert v3.count('Where sets wait (a round begun the older way)') == 4 and v3.count('(every set is ordered then)') == 2
 
 
 def test_the_cost_limit_stays_with_more_than_three_sets(monkeypatch):

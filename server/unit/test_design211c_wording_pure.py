@@ -41,7 +41,10 @@ def visuals():
     spec = importlib.util.spec_from_file_location('minor_edit_wording', ROOT / 'scripts' / 'minor_edit_wording.py')   # Minor corrections as an edit, 25 Nov 2026: a later script still; it changes the sentences on step 2
     minor = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(minor)
-    return review.before(later.before(d213.before(d214.before(d215.before(minor.before(next(s for s in d['stages'] if s['name'] == 'visuals')))))))   # the text as it was before them
+    spec = importlib.util.spec_from_file_location('seven_decisions_wording', ROOT / 'scripts' / 'seven_decisions_wording.py')   # SK's decisions of 11 Dec 2026, item 7: every set at once; a later script still
+    seven = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(seven)
+    return review.before(later.before(d213.before(d214.before(d215.before(minor.before(seven.before(next(s for s in d['stages'] if s['name'] == 'visuals'))))))))   # the text as it was before them
 
 
 def test_each_anchor_of_script_c_is_found_once_or_is_already_applied():

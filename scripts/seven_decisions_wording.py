@@ -28,7 +28,7 @@ HELPERS = [   # the tool's files, as (file, old, new): edited by hand on 11 Dec 
 def apply(prompt, parts):
     """The visuals stage with this script's sentence (for scripts/c1_split_v3.py --check). Returns the prompt; the parts are changed in place."""
     for part in parts:
-        part['text'] = part['text'].replace(OLD, NEW).replace(SETS_OLD, SETS_NEW)
+        part['text'] = _all(part['text'].replace(OLD, NEW))
     return prompt
 
 
@@ -36,7 +36,7 @@ def before(stage):
     """The visuals stage as it read before this script (for the tests of the older wording scripts whose sentence this one replaces)."""
     st = json.loads(json.dumps(stage))
     for part in st['parts']:
-        part['text'] = part['text'].replace(NEW, OLD).replace(SETS_NEW, SETS_OLD)
+        part['text'] = _all(part['text'].replace(NEW, OLD), back=True)
     return st
 
 
@@ -53,11 +53,26 @@ SETS_NEW = "orders every set at once. The server says this to the operator in it
 COMMAND = ("Done orders the first three sets only (the server says to the operator how the making goes: pass its sentence on as it is), the others on the operator's word (three separate pictures",
            "Done orders every set at once (the server says to the operator how the making goes: pass its sentence on as it is; a set is three separate pictures")
 HELPERS.append(('commands/vw.md', *COMMAND))
+# item 7, the other sentences of the two goes: they now speak only of a round begun the older way, whose sets still wait (each twice: own footage, stock)
+REST = [
+    ("their comment with it); one click orders the other sets.", "their comment with it)."),
+    ("The first sets are judged before the others are ordered, on one button;", "Where sets wait (a round begun the older way), the first sets are judged before the others are ordered, on one button;"),
+    ("(the first sets are ordered then; the others only on the operator's word)", "(every set is ordered then)"),
+    ("The operator's word for the others is needed only when a first set did not pass:", "Where sets wait (a round begun the older way), the operator's word for them is needed only when a first set did not pass:"),
+]
+COMMAND2 = ("not counted), and one click orders the other sets; the operator answe", "not counted); the operator answe")
+HELPERS.append(('commands/vw.md', *COMMAND2))
+
+
+def _all(text, back=False):
+    for old, new in [(SETS_OLD, SETS_NEW)] + REST:
+        text = text.replace(new, old) if back else text.replace(old, new) if new not in text else text
+    return text
 
 
 def before_commands(text):
     """The command file as it stood before item 7 (for the tests of the earlier scripts)."""
-    return text.replace(COMMAND[1], COMMAND[0])
+    return text.replace(COMMAND[1], COMMAND[0]).replace(COMMAND2[1], COMMAND2[0])
 
 
 def main():
@@ -73,7 +88,9 @@ def main():
     for part in stages['visuals']['parts']:
         n += part['text'].count(OLD) + part['text'].count(NEW)
         m += part['text'].count(SETS_OLD) + part['text'].count(SETS_NEW)
-        part['text'] = part['text'].replace(OLD, NEW).replace(SETS_OLD, SETS_NEW)
+        for old, new in REST:
+            assert part['text'].count(new) or not part['text'].count(old) or part['text'].count(old) == 2, old
+        part['text'] = _all(part['text'].replace(OLD, NEW))
     if len(hit) != 1 or n != 1 or m != 2:
         sys.exit(f'not applied: the claim step was found {len(hit)} times, the visuals sentence {n} times')
     P.write_text(json.dumps(d, ensure_ascii=False, indent=2) + '\n', encoding='utf-8', newline='\r\n' if b'\r\n' in raw else '\n')   # the file keeps its line ends
