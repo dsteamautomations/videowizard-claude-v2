@@ -1525,7 +1525,7 @@ def provider_waits(conn, run, now=None):
     if conn is None:
         return ''
     rows = [r['result'] for r in conn.execute("select result from vw2_jobs where run_id=%s and stage='visuals' and status='queued' and result->>'waits_since' is not null order by created_at",
-                                              (run['id'],)).fetchall()]
+                                              (run['id'],)).fetchall() if isinstance(r, dict) and isinstance(r.get('result'), dict) and r['result'].get('waits_since')]
     if not rows:
         return ''
     from .visual_workers import WAIT_EVERY, WAIT_HOURS
