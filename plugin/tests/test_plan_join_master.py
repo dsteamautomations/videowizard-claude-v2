@@ -272,3 +272,64 @@ def test_a_field_the_files_add_after_a_proposal_is_not_a_clash_with_the_servers_
     vw._merge3({'a': 1}, {'a': 2}, {'a': 3}, [], clashes)
     vw._merge3({}, {'spec': {'x': 1}}, {'spec': {'x': 2}}, [], clashes)
     assert clashes == ['a', 'spec']
+
+
+# ---------- 14 Dec 2026: the server's stored form of a plan is not a change (requirement list of 14 Dec, J1 to J9) ----------
+
+def _stored(shot):
+    """A shot as the server stores it: every field the files left out filled with its default, the non-empty ones too."""
+    return {**shot, 'props': [], 'changes': [], 'camera_move': '', 'supplied': None, 'face_in_frame': True, 'motion': 'push_in',
+            'subjects': [{**s, 'hold_reason': '', 'beats': [{**b, 'min_s': 0, 'done': ''} for b in s.get('beats') or []], 'continuity_note': ''} for s in shot.get('subjects') or []]}
+
+
+def _three(change, server=lambda shots: None):
+    """old: two shots as the files wrote them; mine: the files after `change`; theirs: the stored form after `server` (a later proposal)."""
+    shots = [{'id': 'S1', 'purpose': 'p', 'subjects': [{'element_id': 'E1', 'role': 'primary', 'beats': [{'id': 'B1', 'action': 'lays one brick'}]}, {'element_id': 'E2', 'role': 'secondary'}]},
+             {'id': 'S2', 'purpose': 'q', 'subjects': []}]
+    wrap = lambda s: {'gaps': [{'gap_id': 'G1', 'scenes': [{'id': 'SC1', 'shots': s}]}]}
+    mine, theirs = json.loads(json.dumps(shots)), [_stored(s) for s in shots]
+    change(mine)
+    server(theirs)
+    clashes = []
+    out = vw._merge3(wrap(shots), wrap(mine), wrap(theirs), [], clashes)
+    return {s['id']: s for s in out['gaps'][0]['scenes'][0]['shots']}, clashes
+
+
+def test_j1_j3_a_shot_the_files_delete_joins_against_the_stored_form():
+    out, clashes = _three(lambda m: m.pop())
+    assert clashes == [] and list(out) == ['S1']
+    out, clashes = _three(lambda m: (m.pop(), m[0].update(purpose='both in one')))   # two shots merged into one
+    assert clashes == [] and list(out) == ['S1'] and out['S1']['purpose'] == 'both in one' and out['S1']['motion'] == 'push_in'
+
+
+def test_j2_people_and_beats_the_files_change_join_against_the_stored_form():
+    out, clashes = _three(lambda m: m[0].update(subjects=[]))
+    assert clashes == [] and out['S1']['subjects'] == []
+    out, clashes = _three(lambda m: m[0]['subjects'].pop())
+    assert clashes == [] and [s['element_id'] for s in out['S1']['subjects']] == ['E1']
+    out, clashes = _three(lambda m: m[0]['subjects'][0]['beats'][0].update(action='lays two bricks'))
+    assert clashes == [] and out['S1']['subjects'][0]['beats'][0]['action'] == 'lays two bricks'
+
+
+def test_j6_j7_what_a_later_proposal_changed_on_the_server_still_clashes_by_name():
+    out, clashes = _three(lambda m: m.pop(), lambda t: t[1].update(purpose='corrected on the server'))
+    assert clashes == ['gaps/G1/scenes/SC1/shots/S2'] and out['S2']['purpose'] == 'corrected on the server'   # the server's stays; the join is refused
+    _, clashes = _three(lambda m: m[0].update(subjects=[]), lambda t: t[0]['subjects'][0].update(role='background'))
+    assert clashes == ['gaps/G1/scenes/SC1/shots/S1/subjects']
+    _, clashes = _three(lambda m: m[0]['subjects'].pop(), lambda t: t[0]['subjects'][0].update(hold_reason='he waits for the mortar'))   # a field the server gave a real value
+    assert clashes == ['gaps/G1/scenes/SC1/shots/S1/subjects']
+    _, clashes = _three(lambda m: m[0].update(subjects=[]), lambda t: t[0]['subjects'].pop())   # a different list on each side
+    assert clashes == ['gaps/G1/scenes/SC1/shots/S1/subjects']
+
+
+def test_j8_j9_the_servers_change_elsewhere_stays_and_the_same_change_on_both_sides_joins():
+    out, clashes = _three(lambda m: m.pop(), lambda t: t[0].update(purpose='corrected on the server'))
+    assert clashes == [] and list(out) == ['S1'] and out['S1']['purpose'] == 'corrected on the server'
+    out, clashes = _three(lambda m: m[0].update(subjects=[]), lambda t: t[0].update(subjects=[]))
+    assert clashes == [] and out['S1']['subjects'] == []
+
+
+def test_a_real_value_in_a_list_item_is_never_taken_for_a_default():
+    assert vw._same({'a': 1}, {'a': 1, 'b': '', 'c': [], 'd': None, 'e': 0})
+    assert not vw._same({'a': 1}, {'a': 1, 'b': 'x'}) and vw._same({'a': 1}, {'a': 1, 'b': 'x'}, loose=True)
+    assert not vw._same({'a': 1}, {'a': 2}, loose=True) and not vw._same([1], [1, 2], loose=True) and vw._same({'a': ''}, {})

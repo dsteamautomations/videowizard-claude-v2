@@ -2174,8 +2174,26 @@ def _merge3(old, mine, theirs, path, clashes):
         return [v for v in out if v is not _GONE]
     if all(isinstance(v, str) for v in (old, mine, theirs)) and old.strip() and theirs.endswith(old.strip()):   # design/207: the server put the Direction at the head of the text; the head stays
         return theirs[:len(theirs) - len(old.strip())] + mine
+    if old is not _GONE and theirs is not _GONE and _same(old, theirs, loose=mine is _GONE):   # 14 Dec 2026: the server's plan is the files' old part in its stored form, so only the files changed it. Before: a clash for every deleted shot and every changed list of people, props or beats
+        return mine
     clashes.append('/'.join(path))
     return theirs
+
+
+def _same(old, theirs, loose=False):
+    """True when the server's part is the files' old part as the server stores it: equal but for fields one side lacks and the other holds empty
+    (the server fills null, '', [], 0 for what the files left out). loose (a part the files delete): a field only the server holds counts as its
+    default whatever its value (`face_in_frame: true`, `motion: 'push_in'`); a field both hold must still be equal.
+    ponytail: in a list the files change and keep, an item's non-empty default the files never wrote (a drawn action's `seconds`) still clashes; the tool does not know the server's defaults."""
+    if isinstance(old, dict) and isinstance(theirs, dict):
+        return all(_same(old.get(k, _GONE), theirs.get(k, _GONE), loose) for k in set(old) | set(theirs))
+    if isinstance(old, list) and isinstance(theirs, list):
+        return len(old) == len(theirs) and all(_same(a, b, loose) for a, b in zip(old, theirs))
+    if old is _GONE:
+        return loose or not theirs
+    if theirs is _GONE:
+        return not old
+    return old == theirs
 
 
 def plan_join(ws, base_rel, gaps_rel, rebuild=False, server=None):

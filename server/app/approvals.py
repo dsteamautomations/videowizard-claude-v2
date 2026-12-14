@@ -242,16 +242,37 @@ def hand_over(conn, store, user, run, outputs):
     session = V.session_of(store, run, outputs)
     new = [r for r in session.get('page_sent') or [] if not r.get('handed')]
     if not new:
-        return {**P.page_record(conn, store, user, run, outputs, []), 'sent': 0}
+        out = P.page_record(conn, store, user, run, outputs, [])
+        return _with_back({**out, 'sent': 0}, out.get('page'))
     for r in new:
         r['handed'] = True
     V.save_session(store, run, session)
+    try:   # 14 Dec 2026: the lines as they stand now, never as the Send kept them: one changed and proposed again since is no longer back
+        now = V.guarded(lambda: P.page(conn, store, user, run, outputs))
+    except Problem:
+        now = None   # the step is closed: no line is back with the assistant
     last = new[-1]   # the latest "what next" is the one to act on; an earlier Send's may be out of date
     both = lambda k: [x for r in new for x in r.get(k) or []]
     tells = []
     for r in new:
         if r.get('tell') and r['tell'] not in tells:
             tells.append(r['tell'])
-    return {**{k: v for k, v in last.items() if k not in ('handed', 'id', 'at', 'by', 'answers', 'guides')}, 'recorded': both('recorded'), 'stale': both('stale'), 'dropped': both('dropped'),
-            **({'guides': both('guides')} if both('guides') else {}),
-            'tell': ' '.join(tells), 'sent': len(new), 'answers': sum(r['answers'] for r in new), 'by': sorted({r['by'] for r in new})}
+    return _with_back({**{k: v for k, v in last.items() if k not in ('handed', 'id', 'at', 'by', 'answers', 'guides')}, 'recorded': both('recorded'), 'stale': both('stale'), 'dropped': both('dropped'),
+                       **({'guides': both('guides')} if both('guides') else {}),
+                       'tell': ' '.join(tells), 'sent': len(new), 'answers': sum(r['answers'] for r in new), 'by': sorted({r['by'] for r in new})}, now)
+
+
+def back_lines(page):
+    """The lines that are back with the assistant, each with the operator's words on it, whole."""
+    return [{'key': l['key'], 'title': l.get('title') or l['key'], 'words': l.get('note') or ''} for l in (page or {}).get('lines') or [] if l.get('state') == 'with_assistant']
+
+
+def back_said(back):
+    return ("The operator's words on each line that is back with you, whole: " + '; '.join(f"{b['title']}: " + (f"\"{b['words']}\"" if b['words'] else '(no words given)') for b in back) + '.') if back else ''
+
+
+def _with_back(out, page):
+    """SK, 14 Dec 2026: the hand-over carries the words of every line sent back (`back`), and says them in `then`, which the tool prints.
+    Before: `then` said "their words are on each" and the lines were left out of the answer, so an assistant asked the operator to type them again."""
+    back = back_lines(page)
+    return {**out, 'back': back, 'then': ' '.join(x for x in (out.get('then'), back_said(back)) if x)} if back else out
