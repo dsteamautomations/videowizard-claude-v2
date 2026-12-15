@@ -102,10 +102,13 @@ def test_a_direction_sent_back_alone_comes_back_changed_as_asked():
 # ---------- points 5 to 7: the motion style on the page ----------
 
 def test_the_motion_style_is_not_needed_for_the_direction_alone_but_is_for_the_whole_treatment():
+    # design/226 R4: drafts (Direction alone or Direction + gaps) may be saved before motion_style is picked;
+    # recording/finalizing the treatment still requires motion_style.
     store, run = new_store(), film_run()
     assert send(store, alone(), run)['draft'] is True
+    assert send(store, doc(), run)['draft'] is True
     with pytest.raises(Problem, match='no motion style yet') as e:
-        send(store, doc(), run)
+        VS.treatment(store, USER, run, [], doc(), quote='approved')
     assert e.value.code == 'FILM_MOTION' and 'vw visuals page' in e.value.message
 
 

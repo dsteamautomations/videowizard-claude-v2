@@ -1577,6 +1577,7 @@ WARNING_PLAIN = {
     'supplied_repeat': 'The same picture of yours is shown twice, next to each other or framed the same way.',   # SK, 23 Nov 2026 (release 3, F18)
     'over_limit': "The estimate for this film is above its cost limit.",   # SK, 23 Nov 2026 (no footage, V1)
     'still_more_than_agreed': 'This gap has more still picture than you accepted in the treatment.',   # design/207 (SK, 16 Nov 2026): this and the next two are raised by other parts of the server
+    'route_departed': 'This gap uses a different visual route than you accepted in the treatment.',   # design/226 (SK, 15 Dec 2026): downgraded from hard block to Plan-card warning
     'text_card': "This is a card of words; this kind of film carries no words on the picture beyond a diagram's labels.",
     'stand_in_real': 'This person is real and named, but the picture will be a made-up stand-in.',
     'people_many': 'This moving shot has more than four people; expect a second take.',

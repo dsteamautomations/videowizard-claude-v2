@@ -233,9 +233,12 @@ def prepare(conn, store, user, run, outputs):
     for gid, timing in gap_timing(store, run, session['source']['gaps'], session['source'].get('fps') or 25).items():   # design/89 A1
         session['source']['gaps'][gid]['timing'] = timing
     save_session(store, run, session)
+    client_share = client_photo_share(session, outputs)
     package = {'source': session['source'], 'prompt': procedure.get('prompt') or '', 'steps': procedure.get('steps') or [],
                'brief': ({**brief['summary'], 'effective_rules': core.effective_rules(conn, run, outputs)} if brief else None),   # design/37 2.7
                'footage_character': footage_view(session, outputs),   # design/88: measured per clip; the operator's correction wins; the texture comes from this
+               'client_images': session['client_images'],   # design/226 R1: uploaded client images available for Treatment, Plan, and References
+               'client_photo_share': client_share,   # design/226 R1: master-placed client photo share (separate from AI stills)
                'script_digest': script['summary'].get('content_digest') if script else None,
                'intended_visuals': [],   # design/202 (SK, 15 Nov 2026): the script's visual notes are not considered; the picture is chosen from the narration alone (design/65 S3 retired)
                'script_claims': script_claims(script),   # design/125 S3: the figures the narration rests on, checked or not
@@ -246,6 +249,7 @@ def prepare(conn, store, user, run, outputs):
     save_session(store, run, session)
     pk = save_json(store, key(run, 'package.json'), package)
     return {'package': pk, 'gaps': list(session['source']['gaps']), 'library_version': session['library_version'], 'footage': (footage_view(session, outputs) or {}).get('line'),
+            'client_images_count': len(session['client_images']), 'client_photo_share': client_share,   # design/226 R1
             'cap_inr': cap_of(session), 'cap_from': session.get('cap_from') or 'older',   # design/207: the film's cost limit, told here so no instruction types a figure
             'next': 'settle the treatment with the operator and record it (`vw visuals treatment`), then write the plan (out/visual-plan.json, `vw visuals check`)'}   # design/124 A4 item 1
 
@@ -415,18 +419,26 @@ def _counted_shots(gap):
     return [sh for sc in scenes for sh in sc['shots']]
 
 
-def _ways_departed(session, plan):
-    """A gap made a way the recorded treatment did not name, one sentence per gap: a fault of the check (design/207) and a refusal of the proposal."""
+def _route_departed_warnings(session, plan):
+    """design/226 R3: per-gap warning when a plan uses a route not named in the recorded treatment (shown on that gap's Plan card instead of hard-blocking)."""
+    if not (session or {}).get('treatment'):
+        return []
     out = []
     for gap in plan['gaps']:
-        said = set()
-        for e in session['treatment']['gaps']:
-            if e['gap_id'] == gap['gap_id']:
-                said = set(e['routes']) | ({'still'} if 'footage' in e['routes'] else set())   # a frame shown in the film is a still in the plan
+        entry = next((e for e in (session['treatment'].get('gaps') or []) if e.get('gap_id') == gap['gap_id']), None)
+        if not entry:
+            continue   # no treatment entry for this gap: nothing to compare
+        said = set(entry['routes']) | ({'still'} if 'footage' in entry['routes'] else set())   # a frame shown in the film is a still in the plan
         used = {route_of(sh) for sh in _counted_shots(gap)}
         if not used <= said:
-            out.append(f"gap {gap['gap_id']}: the plan uses {sorted(used)} but the treatment says {sorted(said)}; record a new treatment with the reason, or change the plan.")
+            out.append({'kind': 'route_departed', 'gap_id': gap['gap_id'],
+                        'message': f"gap {gap['gap_id']}: the plan uses {sorted(used)} but the treatment says {sorted(said)}."})
     return out
+
+
+def _ways_departed(session, plan):
+    """Kept as message-list helper (design/226 R3 moved route departure to a Plan-card warning via _route_departed_warnings)."""
+    return [w['message'] for w in _route_departed_warnings(session, plan)]
 
 
 def stand_in_shots(session, plan):
@@ -619,6 +631,7 @@ def carried_warnings(session, run, plan, outputs):
     if length and first and pictures / length > limit + 1e-9 and set(film.routes(run)) - {'still'}:   # the treatment's own warning and sentence, worked out again from the plan
         out.append({'kind': 'stills_many', 'gap_id': first,
                     'message': f"Still pictures are {math.ceil(pictures / length * 1000 - 1e-6) / 10:g} % of the film: above {limit * 100:g} %. Make some of them moving shots."})
+    out += _route_departed_warnings(session, plan)   # design/226 R3: visible Plan-card warning instead of hard block
     return answer_warnings(plan, out + cue_warnings(session, plan))   # phase 3 parts E and F
 
 
@@ -745,21 +758,46 @@ def vertical_video(run, plan):
     return [MIXED_VIDEO.format(shots=', '.join(ids), film=names[shapes[0]], video=names[shapes[1]], these='this shot' if len(ids) == 1 else 'each of these shots')] if ids else []
 
 
-def supplied_plan(run, plan, pictures):
+def supplied_plan(run, plan, pictures, session=None):
     """SK, 23 Nov 2026 (no footage, release 3, F15): on a film with no camera footage every picture the operator gave (`pictures`, the tool's list
     of the run folder's in/) has its place in the plan (`supplied` on a still shot) or its reason in `images_not_used`, and a shot names only a
-    picture that is there. The refusals, one sentence each; [] for a film with footage, and where no list was sent."""
+    picture that is there. The refusals, one sentence each; [] for a film with footage, and where no list was sent.
+    design/226 R1: also recognises client images uploaded in Media (`session['client_images']`) and treats master-placed images (`first_cut_events`)
+    as already placed in the film so they are not falsely flagged as unused."""
     if pictures is None or core.footage_of(run) != 'none' or 'still' not in film.routes(run):   # SK, 2 Dec 2026: on a film without stills a picture of theirs has no shot to fill
         return []
+    client_imgs = (session or {}).get('client_images') or []
     have = {str(p).lower() for p in pictures}
+    for ci in client_imgs:
+        for key_name in (ci.get('filename'), ci.get('image_id')):
+            if key_name:
+                have.add(str(key_name).lower())
+                have.add(Path(str(key_name)).name.lower())
+    master_ids = {str(e.get('image_id') or '').lower() for e in (session or {}).get('first_cut_events') or [] if e.get('media_kind') == 'image' and e.get('image_id')}
+    in_master = set(master_ids)
+    for ci in client_imgs:
+        cid = str(ci.get('image_id') or '').lower()
+        if ci.get('in_master') or (cid and cid in master_ids):
+            for key_name in (ci.get('filename'), ci.get('image_id')):
+                if key_name:
+                    in_master.add(str(key_name).lower())
+                    in_master.add(Path(str(key_name)).name.lower())
     placed = {str(sh['supplied']).lower(): sh for gap in plan['gaps'] for scene in all_scenes(gap) for sh in scene['shots'] if sh.get('supplied')}
     listed = {str(x['file']).lower() for x in plan.get('images_not_used') or []}
     out = [f"shot {sh['id']}: `supplied` names {sh['supplied']}, which is not among the operator's pictures in in/ ({', '.join(pictures) or 'none'})." for name, sh in placed.items() if name not in have]
-    left = [p for p in pictures if str(p).lower() not in placed and str(p).lower() not in listed]
+    left = [p for p in pictures
+            if str(p).lower() not in placed and str(p).lower() not in listed
+            and str(p).lower() not in in_master and Path(str(p)).name.lower() not in in_master]
     if left:
         out.append(f"The operator gave pictures this plan neither places nor lists: {', '.join(left)}. Give each its place (`supplied` on a still shot) or list it in `images_not_used` with the "
                    'reason: the operator sees both when they approve the plan.')
     return out
+
+
+def _validate_plan_gates(run, session, plan, pictures):
+    """design/226 R2: single source of truth for hard Plan refusals shared by check() and propose() (eliminates drift)."""
+    return (vertical_video(run, plan) + unticked_plan(run, plan) + no_clip_plan(session, plan)
+            + supplied_plan(run, plan, pictures, session=session))
 
 
 def repeat_allowed(row):
@@ -779,12 +817,9 @@ def check(store, run, outputs, document, pictures=None):
                                        drawn_route(run) == 'motion', not film.older(run), routes=film.routes(run))   # design/89 B4; design/124-b item 13; design/130 §12; design/139 R3
     except (ValueError, KeyError, TypeError) as exc:
         return {'status': 'rejected', 'error': str(exc), 'errors': list(getattr(exc, 'errors', None) or [str(exc)])}   # design/148 A1: every item's first failure, as a list too
-    upright = vertical_video(run, plan) + unticked_plan(run, plan) + no_clip_plan(session, plan) + supplied_plan(run, plan, pictures)   # release 1, C5: an AI video shot on a vertical film is refused here, at the plan, in one plain sentence; 23 Nov 2026: a footage shot on a film with no clip
+    upright = _validate_plan_gates(run, session, plan, pictures)   # design/226 R2: shared hard gates with propose()
     if upright:
         return {'status': 'rejected', 'error': '\n'.join(upright), 'errors': upright}
-    departed = _ways_departed(session, plan) if session.get('treatment') else []   # design/207: what only the proposal refused before, so a clean check means the proposal is taken
-    if departed:
-        return {'status': 'rejected', 'error': '\n'.join(departed), 'errors': departed}
     r = routes(plan, _fps(session) or 25)
     planned = plan_estimate(run, r)   # design/134 12: r['video_take_seconds']   # design/65 B7: the cost against the cap, before anything is paid
     alike = look_alike_placed(store, session)   # design/89 H6: the pictures already placed that look alike
@@ -808,13 +843,10 @@ def propose(conn, store, user, run, outputs, document, answers='', pictures=None
     ensure_timing(store, run, session)   # saved with the proposal
     plan, warnings = guarded(lambda: validate_plan(_with_direction(session, document), session['source']['gaps'], _fps(session), film_frames(outputs), session.get('frozen_limit') or FROZEN_SHARE, bool(media_clips(outputs)), drawn_in_run(run),
                                                    drawn_route(run) == 'motion', not film.older(run), routes=film.routes(run)))   # design/130 §12; design/139 R3; design/207: the Direction is placed by the server (the older refusal "starts from the treatment's Direction, word for word" is retired)
-    need(not vertical_video(run, plan), '\n'.join(vertical_video(run, plan)))   # release 1, C5: as the check refuses it
-    need(not supplied_plan(run, plan, pictures), '\n'.join(supplied_plan(run, plan, pictures)))   # release 3 (F15)
-    need(not no_clip_plan(session, plan), '\n'.join(no_clip_plan(session, plan)))   # SK, 23 Nov 2026 (V3, V9): as the check refuses it
+    upright = _validate_plan_gates(run, session, plan, pictures)   # design/226 R2: shared hard gates with check()
+    need(not upright, '\n'.join(upright))
     need(session.get('treatment'), 'Record the treatment first (`vw visuals treatment`).')   # design/65 B6
-    departed = _ways_departed(session, plan)   # a route that departs from the recorded treatment needs a new treatment, with the reason
-    need(not departed, '\n'.join(departed))
-    warnings = warnings + carried_warnings(session, run, plan, outputs)   # design/207: the same as the check returns
+    warnings = warnings + carried_warnings(session, run, plan, outputs)   # design/207 + design/226 R3 (route_departed warning)
     warnings = warnings + palette_due(session, plan)   # design/218 B
     new = guarded(lambda: new_version(store, run, session, plan, user, warnings, answers))
     version, identity = new['version'], new['plan_digest']
@@ -1899,8 +1931,8 @@ def treatment(store, user, run, outputs, document, quote, accept=(), send_back=(
     (direction, G1, ...); the draft is recorded when every line is accepted."""
     session = session_of(store, run, outputs)
     alone = isinstance(document, dict) and not document.get('gaps') and not str(quote or '').strip() and not (accept or send_back)
-    if not (accept or send_back or alone):
-        need_motion_style(run)   # design/179 S3; design/205: asked on the page beside the Direction, so only the whole treatment waits for it
+    if not (accept or send_back or alone) and str(quote or '').strip():
+        need_motion_style(run)   # design/226 R4: drafts with Direction + gaps may be saved before motion_style; recording still enforces it
     if alone:
         return _direction_alone(store, user, run, session, document)
     if accept or send_back:
@@ -1962,6 +1994,7 @@ def treatment(store, user, run, outputs, document, quote, accept=(), send_back=(
     totals['still_seconds'], totals['moving_seconds'] = round(still_s, 2), round(moving_s, 2)   # design/202: how much of the film stands still
     if round(unsplit_s, 2) > 0:
         totals['unsplit_seconds'] = round(unsplit_s, 2)   # seconds whose way is not told shot by shot: counted as neither
+    totals['client_photo_share'] = client_photo_share(session, outputs)   # design/226 R1: reported separately from AI stills
     film = film_frames(outputs)   # design/89 B4: the expected frozen share, shown before approval
     if film:
         limit = float(settings().VISUALS_STILL_SHARE)
@@ -2018,13 +2051,24 @@ def _direction_alone(store, user, run, session, document):
 
 # ---------- design/124 Change 6: a state per line of the treatment ----------
 
+def _norm_treatment_gap(value):
+    """design/226 R5: normalize whitespace and drop empty/None optional fields so trivial formatting tweaks do not invalidate accepted Treatment lines."""
+    if isinstance(value, str):
+        return ' '.join(value.split())
+    if isinstance(value, list):
+        return [_norm_treatment_gap(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _norm_treatment_gap(v) for k, v in value.items() if v not in (None, '', [], {})}
+    return value
+
+
 def _line_digests(record):
     """The Direction and each gap entry, each a line the operator accepts or sends back on its own."""
     second = _one_line((record.get('direction_alternative') or {}).get('text'))   # design/203: a second Direction beside the first is part of the line the operator answers
     look = [[x['period'], x['look']] for x in (record.get('direction_look') or []) + ((record.get('direction_alternative') or {}).get('look') or [])]   # a film with no camera footage: the look is part of the line
     out = ({'direction': digest([_one_line(record['direction']), second, look]) if look else
             digest([_one_line(record['direction']), second]) if second else digest(' '.join(record['direction'].split()))}) if record.get('direction') else {}
-    out.update({e['gap_id']: digest(e) for e in record.get('gaps') or []})
+    out.update({e['gap_id']: digest(_norm_treatment_gap(e)) for e in record.get('gaps') or []})
     return out
 
 
@@ -2065,6 +2109,7 @@ def _carry_lines(session, record):
 
 
 def _record_lines(store, run, session):
+    need_motion_style(run)   # design/226 R4: enforce motion_style when finalizing/recording Treatment
     draft = session.pop('treatment_draft')
     quotes = list(dict.fromkeys(v['quote'] for v in draft['lines'].values() if v.get('quote')))
     session['treatment'] = {**draft, 'quote': ' / '.join(quotes)}
@@ -2084,7 +2129,7 @@ def _treatment_lines(store, user, run, session, accept, send_back, notes, quote,
     unknown = [x for x in accept + send_back if x not in lines]
     need(not unknown, f"Not a line of the treatment draft: {', '.join(unknown)}; its lines are {', '.join(lines)}.")
     need(not set(accept) & set(send_back), 'A line is accepted or sent back, not both.')
-    need(not send_back or str(notes or '').strip(), 'Say what to change in the line sent back (notes).')
+    # design/226 R5: notes are optional on send_back (operator may have already explained in chat)
     at = datetime.now(timezone.utc).isoformat()
     seen_gaps = {e.get('gap_id'): e for e in draft.get('gaps') or []}
     for k in accept:

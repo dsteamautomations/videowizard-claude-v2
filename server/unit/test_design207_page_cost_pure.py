@@ -206,13 +206,14 @@ def test_a_plan_text_too_long_once_the_direction_is_placed_is_refused_plainly_on
 # ---------- 5. the check reports a way the treatment did not name ----------
 
 def test_the_check_reports_a_way_the_treatment_did_not_name_and_the_proposal_still_refuses_it():
+    # design/226 R3: route departure is now a visible route_departed warning on that gap's Plan card (not a hard block)
     store = with_treatment(TREATMENT['direction'])
     departed = plan_doc([shot('IM1', 0, 500, 'image')], [shot('VS1', 900, 1150, 'video')])   # G1 planned as a still, the treatment said a sequence
     c = VS.check(store, RUN, [], departed)
-    fault = "gap G1: the plan uses ['still'] but the treatment says ['graphic_sequence']; record a new treatment with the reason, or change the plan."
-    assert c['status'] == 'rejected' and c['errors'] == [fault] and c['error'] == fault
-    with pytest.raises(Problem, match='gap G1: the plan uses'):
-        g(lambda: VS.propose(FakeConn(), store, USER, RUN, [], departed))
+    assert c['status'] == 'valid'
+    assert any(w['kind'] == 'route_departed' and w['gap_id'] == 'G1' for w in c['warnings'])
+    p = VS.propose(FakeConn(), store, USER, RUN, [], departed)
+    assert any(w['kind'] == 'route_departed' and w['gap_id'] == 'G1' for w in p['warnings'])
     assert VS.check(store, RUN, [], doc_of())['status'] == 'valid'
 
 

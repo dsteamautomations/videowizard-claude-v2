@@ -125,7 +125,7 @@ def test_treatment_is_recorded_with_the_words_totals_and_estimate(monkeypatch):
     sess = saved(store)
     assert sess['treatment']['quote'] == 'Yes, this treatment.' and sess['treatment']['by'] == 'u1' and sess['treatment']['digest']
     assert out['totals'] == {'gaps': 2, 'images': 4, 'routes': {'graphic_sequence': 1, 'video': 1}, 'seconds': {'graphic_sequence': 20.0, 'video': 10.0}, 'frozen_seconds': 0.0,
-                             'still_seconds': 0.0, 'moving_seconds': 30.0}   # design/202: how much moves and how much stands still
+                             'still_seconds': 0.0, 'moving_seconds': 30.0, 'client_photo_share': 0.0}   # design/202 + design/226 R1
     assert out['estimate_inr'] == 4 * 20.0 + 10 * (8.0 + 8.0) and sess['treatment']['estimate_inr'] == out['estimate_inr']
 
 
@@ -164,11 +164,13 @@ def test_propose_is_refused_without_a_treatment_and_when_a_route_departs_from_it
     out = VS.propose(FakeConn(), store, USER, RUN, [], doc)
     assert out['version'] == 1 and out['routes']['graphic_sequence'] == 1 and out['routes']['video'] == 1
     departed = plan_doc([shot('IM1', 0, 500, 'image')], [shot('VS1', 900, 1150, 'video')])   # G1 planned as a still, the treatment said a sequence
-    with pytest.raises(Problem, match="gap G1: the plan uses \\['still'\\] but the treatment says \\['graphic_sequence'\\]"):
-        g(lambda: VS.propose(FakeConn(), store, USER, RUN, [], departed))
-    # footage in the treatment allows a still in the plan (a frame shown as a still)
+    # design/226 R3: route departure warns (route_departed) instead of refusing the proposal
+    out_dep = VS.propose(FakeConn(), store, USER, RUN, [], departed)
+    assert any(w['kind'] == 'route_departed' and w['gap_id'] == 'G1' for w in out_dep['warnings'])
+    # footage in the treatment allows a still in the plan (a frame shown as a still) with no route_departed warning
     VS.treatment(store, USER, RUN, [], {**TREATMENT, 'gaps': [{**TREATMENT['gaps'][0], 'routes': ['footage']}, TREATMENT['gaps'][1]]}, 'yes again')
-    assert VS.propose(FakeConn(), store, USER, RUN, [], departed)['version'] == 2
+    out_ft = VS.propose(FakeConn(), store, USER, RUN, [], departed)
+    assert out_ft['version'] == 3 and not [w for w in out_ft['warnings'] if w['kind'] == 'route_departed']
 
 
 # ---------- the cap (B7) ----------

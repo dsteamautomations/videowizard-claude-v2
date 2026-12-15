@@ -75,8 +75,8 @@ def test_one_gap_sent_back_while_the_rest_stay_accepted_and_the_record_waits_for
     assert lines(store) == {'direction': 'to_accept', 'G1': 'to_accept', 'G2': 'to_accept'}
     out = VS.treatment(store, USER, RUN, [], None, 'Yes to these.', accept=['direction', 'G1'])
     assert not out.get('recorded') and lines(store) == {'direction': 'accepted', 'G1': 'accepted', 'G2': 'to_accept'} and 'treatment' not in saved(store)
-    with pytest.raises(Problem, match='notes'):
-        g(lambda: VS.treatment(store, USER, RUN, [], None, '', send_back=['G2']))
+    # design/226 R5: notes are optional on send_back
+    assert VS.treatment(store, USER, RUN, [], None, '', send_back=['G2'])['lines']['G2'] == 'sent_back'
     VS.treatment(store, USER, RUN, [], None, '', send_back=['G2'], notes='show the water on the wall, not the yard')
     l = saved(store)['treatment_draft']['lines']
     assert l['G2']['state'] == 'sent_back' and l['G2']['note'] == 'show the water on the wall, not the yard' and l['G1']['state'] == 'accepted'

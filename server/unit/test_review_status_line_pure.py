@@ -51,4 +51,4 @@ def test_the_count_and_the_red_scene_line_show_together_the_count_first_and_the_
     assert "red='<div class=\"st err\">'+bal.slice(0,3).map(b=>go(String(b.scene),b.text)).join(' ')" in PAGE
     assert "' Fix it under the scene before the master film.</div>'" in PAGE
     assert "' scenes do not add up after a trim.'" not in PAGE                                               # retired: each scene is named
-    assert "else if(d.of&&d.answered>=d.of&&!bal.length){st='All '+d.of+' answered. The assistant builds the master film next.';}" in PAGE   # never "build" while a scene does not add up
+    assert "else if(d.of&&d.answered>=d.of&&!bal.length&&!rep.length){st='All '+d.of+' answered. The assistant builds the master film next.';}" in PAGE   # never "build" while a scene does not add up or a repeat conflict exists (design/225)
