@@ -18,6 +18,7 @@ VideoWizard is built for **every category of video**: documentaries and explaine
 ## Working rules
 
 - Requirements before code. Write down what will change and why; wait for SK's approval before coding.
+- **End-to-end impact analysis (SK, 15 Dec 2026).** Before writing requirements or code for any defect fix or change request, trace every upstream and downstream stage, data contract, validator, renderer, page and existing feature that reads or depends on the touched data. Document and handle all impacts (and any backwards-compatibility guards for live runs) up front; anything deliberately deferred must be explicitly listed under "Not covered" and proven not to silently break.
 - Tests first. Then the change. Keep a "not covered" list with every piece of work and say what it leaves unverified.
 - Minimal. No enterprise guardrails, no frameworks, no extra abstractions.
 - Tell SK before restarting anything (server, workers, the operator's Claude Code). A worker restart drains running jobs first, up to 40 minutes.

@@ -9,10 +9,14 @@ from .slides import NOTE_KINDS
 
 ROLL_SPEAKER = 'ELIGIBLE_A_ROLL_SPEAKER'
 NEUTRAL = ('Toward_Lens', 'Away', 'Neutral')
+IMAGE_MOTIONS = ('push_in', 'push_out', 'pan', 'static')
+IMAGE_MIN_HOLD_S = 1.5
 
 
 def _tl_frames(ev, row, timeline_fps):
-    """Source frames → timeline frames: exact when the fps ratio is integer, else nearest frame (design/17 A46)."""
+    """Source frames → timeline frames: exact when the fps ratio is integer, else nearest frame (design/17 A46). For images, timeline_frames is given directly."""
+    if row.get('media_kind') == 'image':
+        return int(ev.get('timeline_frames') or 0), Fraction(1)
     ratio = Fraction(str(timeline_fps)) / Fraction(row['source_fps'])
     n = ev['source_out_frame'] - ev['source_in_frame']
     return int(round(n * ratio)), ratio
@@ -41,6 +45,23 @@ def _piece(tag, ev, row, policy, refusals, flags=None, short=None):
         refusals.append(f'{tag}: match (direct, b_roll or library) and evidence (the log fields that show it matches the words) are required')
     if ev.get('match') == 'library' and not row.get('library'):
         refusals.append(f'{tag}: match library is for a clip of the client\'s library (`vw options library`), not this batch')
+    if row.get('media_kind') == 'image':
+        motion = ev.get('motion') or 'push_in'
+        if motion not in IMAGE_MOTIONS:
+            refusals.append(f"{tag}: image motion must be one of {', '.join(IMAGE_MOTIONS)}")
+            return False
+        if row.get('has_readable_text') and motion == 'pan':
+            refusals.append(f'{tag}: image carries readable text: no pan across words (design/112 K4); use push_in or static')
+        k = ev.get('timeline_frames')
+        fps_ = Fraction(str(row.get('source_fps') or 25))
+        min_hold = float(row.get('min_hold_s') or IMAGE_MIN_HOLD_S)
+        min_frames = max(1, int(round(min_hold * float(fps_))))
+        if not isinstance(k, int) or k <= 0:
+            refusals.append(f'{tag}: image shot needs positive timeline_frames')
+            return False
+        if k < min_frames:
+            refusals.append(f'{tag}: G3 image shorter than min_comprehension_hold_s {min_hold} ({k} < {min_frames} frames)')
+        return {'short': None, 'alone': False, 'action': None, 'move': None, 'why': '', 'least': min_frames}
     a, z = ev.get('source_in_frame'), ev.get('source_out_frame')
     if not (isinstance(a, int) and isinstance(z, int) and row['in_frame'] <= a < z <= row['out_frame']):
         refusals.append(f"{tag}: G1 source frames {a}-{z} must lie inside the usable window {row['in_frame']}-{row['out_frame']}")
@@ -179,30 +200,31 @@ def validate_options(doc, package, policy):
             if how['alone']:
                 alone.append(tag)
             cut_short.append(bool(how['short']))
-            a, z = ev['source_in_frame'], ev['source_out_frame']
-            src_fps = Fraction(row['source_fps'])
-            hold_s = row['min_hold_s'] + (1.0 if row['effective_shot_size'] in ('WS', 'EWS') else 0.0) - (0.5 if row['effective_shot_size'] in ('CU', 'ECU') else 0.0)
-            hold_s = max(hold_s, row['min_hold_s'])
-            if row['min_hold_s'] <= (z - a) / src_fps < hold_s:
-                flags.append(f"{tag}: R5 hold under {hold_s:.1f} s for a {row['effective_shot_size']}")
-            if ev.get('hold_last_frame') and not row['still_eligible']:
-                refusals.append(f'{tag}: G16 hold_last_frame only on still_frame_dynamic_zoom_eligible sub-clips')
-            if ev.get('crop') == 'hands_only' and row['eligibility'] != 'ELIGIBLE_WITH_CROP':
-                flags.append(f'{tag}: G17 hands-only crop requested; flagged for Smart Reframe / Magic Mask if it clips the action')
-            for c in row['pairing_constraints']:
-                if c.upper().startswith('MUTUALLY_EXCLUSIVE_WITH'):
-                    other = c.split(':', 1)[-1].strip()
-                    if any(e2.get('sub_clip_id') == other for e2 in events):
-                        refusals.append(f'{tag}: G4 pairing constraint {c}')
-            for iv in ev.get('a2_intervals') or []:
-                if not any(ns['in_frame'] <= iv['in_frame'] < iv['out_frame'] <= ns['out_frame'] for ns in row['nat_sound']):
-                    refusals.append(f"{tag}: Q6 A2 interval {iv['in_frame']}-{iv['out_frame']} is not inside a clean_nat_sound_interval")
-            if row['handles']['video_handle_frames_before'] == 0 and a == row['in_frame'] and ev.get('transition_in'):
-                refusals.append(f'{tag}: G9 no transition into a zero-handle edge')
-            if natural_cut_missed(a, row['natural_cut_frames'], Fraction(row['source_fps']) / Fraction(str(tl_fps))) and a != row['in_frame']:   # design/142 R5
-                flags.append(f'{tag}: R1 a natural cut point was within reach of the in-point and was not used')
-            if row['accent_frames'] and all(f > z or f < a for f in row['accent_frames']):
-                flags.append(f'{tag}: R1 no accent event inside the shot')
+            if row.get('media_kind') != 'image':
+                a, z = ev['source_in_frame'], ev['source_out_frame']
+                src_fps = Fraction(row['source_fps'])
+                hold_s = row['min_hold_s'] + (1.0 if row['effective_shot_size'] in ('WS', 'EWS') else 0.0) - (0.5 if row['effective_shot_size'] in ('CU', 'ECU') else 0.0)
+                hold_s = max(hold_s, row['min_hold_s'])
+                if row['min_hold_s'] <= (z - a) / src_fps < hold_s:
+                    flags.append(f"{tag}: R5 hold under {hold_s:.1f} s for a {row['effective_shot_size']}")
+                if ev.get('hold_last_frame') and not row['still_eligible']:
+                    refusals.append(f'{tag}: G16 hold_last_frame only on still_frame_dynamic_zoom_eligible sub-clips')
+                if ev.get('crop') == 'hands_only' and row['eligibility'] != 'ELIGIBLE_WITH_CROP':
+                    flags.append(f'{tag}: G17 hands-only crop requested; flagged for Smart Reframe / Magic Mask if it clips the action')
+                for c in row['pairing_constraints']:
+                    if c.upper().startswith('MUTUALLY_EXCLUSIVE_WITH'):
+                        other = c.split(':', 1)[-1].strip()
+                        if any(e2.get('sub_clip_id') == other for e2 in events):
+                            refusals.append(f'{tag}: G4 pairing constraint {c}')
+                for iv in ev.get('a2_intervals') or []:
+                    if not any(ns['in_frame'] <= iv['in_frame'] < iv['out_frame'] <= ns['out_frame'] for ns in row['nat_sound']):
+                        refusals.append(f"{tag}: Q6 A2 interval {iv['in_frame']}-{iv['out_frame']} is not inside a clean_nat_sound_interval")
+                if row['handles']['video_handle_frames_before'] == 0 and a == row['in_frame'] and ev.get('transition_in'):
+                    refusals.append(f'{tag}: G9 no transition into a zero-handle edge')
+                if natural_cut_missed(a, row['natural_cut_frames'], Fraction(row['source_fps']) / Fraction(str(tl_fps))) and a != row['in_frame']:   # design/142 R5
+                    flags.append(f'{tag}: R1 a natural cut point was within reach of the in-point and was not used')
+                if row['accent_frames'] and all(f > z or f < a for f in row['accent_frames']):
+                    flags.append(f'{tag}: R1 no accent event inside the shot')
             n_tl, ratio = _tl_frames(ev, row, tl_fps)
             ev['_timeline_frames'] = n_tl
             ev['_fps_ratio'] = str(ratio)
@@ -453,19 +475,26 @@ def answer_flags(flags):
 
 
 def validate_master(master, package):
-    """Q4 zero duplicate sub-clips (design/125 O7: a later, non-overlapping part of one sub-clip in the same scene is not one); Q5 runtime equals the
-    sum of beats with no gaps or 1-frame cuts; events ripple from zero."""
+    """Q4 zero duplicate sub-clips or images (design/125 O7: a later, non-overlapping part of one video sub-clip in the same scene is not one;
+    for images a repeat is always blocked); Q5 runtime equals the sum of beats with no gaps or 1-frame cuts; events ripple from zero."""
     refusals, flags = [], []
+    rows = {r['sub_clip_id']: r for r in package.get('sub_clips') or []}
     seen = {}
     cursor = 0
     for ev in master['events']:
         if ev.get('kind') == 'gap':
             cursor += ev['timeline_frames']
             continue
+        row = rows.get(ev['sub_clip_id']) or {}
+        is_image = ev.get('media_kind') == 'image' or row.get('media_kind') == 'image'
+        label = ev.get('shot') or f"option #{ev['approved_from_option']}"
         prev = seen.get(ev['sub_clip_id'])
-        if prev and not ev.get('reuse_approved') and not (prev[1] and prev[1] == ev.get('beat_id') and isinstance(prev[2], int) and prev[2] <= (ev.get('source_in_frame') or 0)):
-            refusals.append(f"Q4: {ev['sub_clip_id']} appears twice in the master (options #{prev[0]} and #{ev['approved_from_option']})")
-        seen[ev['sub_clip_id']] = (ev['approved_from_option'], ev.get('beat_id'), ev.get('source_out_frame'))
+        same_beat_later = (not is_image and prev and prev[1] and prev[1] == ev.get('beat_id')
+                           and isinstance(prev[2], int) and prev[2] <= (ev.get('source_in_frame') or 0))
+        if prev and not ev.get('reuse_approved') and not same_beat_later:
+            name = row.get('clip_name') or ev['sub_clip_id']
+            refusals.append(f"Q4: {name} ({ev['sub_clip_id']}) appears twice in the master ({prev[3]} and {label})")
+        seen[ev['sub_clip_id']] = (ev['approved_from_option'], ev.get('beat_id'), ev.get('source_out_frame'), label)
         if ev['timeline_frames'] <= 1:
             refusals.append(f"Q5: 1-frame cut in option #{ev['approved_from_option']}")
         if ev['timeline_in_frame'] != cursor:

@@ -158,7 +158,8 @@ function row(s,can){
     (s.words?'<div class="words">'+lb('Words')+'“'+esc(s.words)+'”</div>':'')+(s.type==='alternative'?'<div class="ds">the same words as '+esc(s.of)+'</div>':'')
       +(s.type==='ai'&&s.intent?'<div class="ds">'+lb('For AI')+esc(s.intent)+'</div>':''),
     (s.flags&&s.flags.length?'<div class="q">'+lb('Has')+esc(s.flags.join('; '))+'</div>':'')+(s.note&&s.note.question?'<div class="q">'+lb('Question')+esc(s.note.question)+'</div>':'')
-      +(s.marker_reasons?'<div class="q">'+lb('Timing')+esc(Object.values(s.marker_reasons).join('; '))+'</div>':'')];
+      +(s.marker_reasons?'<div class="q">'+lb('Timing')+esc(Object.values(s.marker_reasons).join('; '))+'</div>':'')
+      +(s.repeats&&s.repeats.length?'<div class="q err">'+lb('Repeat')+esc(s.repeats.map(r=>r.text).join('; '))+'</div>':'')];
   const info='<div class="info"><div class="t">'+(s.b_roll?'<span class="broll">B-roll</span>':'')+(s.library?'<span class="broll">library · from '+esc(s.library)+'</span>':'')+esc(s.title)+(s.type==='ai'?' · made with AI':'')+'</div>'
     +parts.filter(Boolean).map(p=>'<div class="part">'+p+'</div>').join('')+'<div class="ds">'+esc(s.hint||'')+' · '+fmt(s.seconds)+(c?' · at '+fmt(c[0]):'')+'</div></div>';
   let btns='', under='';
@@ -179,7 +180,7 @@ function draw(){
     film.hidden=true;no.hidden=false;no.textContent=$('line').textContent;$('slides').innerHTML='';$('action').innerHTML='';return;
   }
   // SK, 15 Nov 2026: one line the reviewer must read, large; the record of the version, the approval and the second look sits behind Details
-  let st, red=''; const bal=d.master_built?[]:(d.balance||[]);   // SK, 23 Nov 2026: the scenes a trim left short or long; "all answered" waits for them
+  let st, red=''; const bal=d.master_built?[]:(d.balance||[]); const rep=d.master_built?[]:(d.repeats||[]);   // SK, 23 Nov 2026: balance; 15 Dec 2026: repeated clips/images
   // SK, 25 Nov 2026 (VW-25 issue 4): the rows still to answer are named by their titles, each a link to its row (three, then how many more); a scene
   // that does not add up is a link to the scene, on its own red line under the count. `st` is HTML from here on: every value in it is escaped.
   // Older ways retired: the bare "1 left"; the red line in place of the count; "N scenes do not add up" without their names; "waiting: 2.1" under Details.
@@ -191,9 +192,10 @@ function draw(){
   if(!d.accepted&&stage()==='options'){st=d.film?'Answer each shot. Your first answer approves these options.'+(wait.length?' '+left:''):'The review film is not ready yet.';}
   else if(!d.accepted){st='This version is not the recorded one. The assistant proposes or records in chat.';}
   else if(d.master_built){st='Answers closed. The master film is built.';}
-  else if(d.of&&d.answered>=d.of&&!bal.length){st='All '+d.of+' answered. The assistant builds the master film next.';}
+  else if(d.of&&d.answered>=d.of&&!bal.length&&!rep.length){st='All '+d.of+' answered. The assistant builds the master film next.';}
   else{st=esc(d.answered)+' of '+esc(d.of)+' answered.'+(wait.length?' '+left:'');}
   if(d.accepted&&bal.length){red='<div class="st err">'+bal.slice(0,3).map(b=>go(String(b.scene),b.text)).join(' ')+(bal.length>3?' and '+(bal.length-3)+' more scenes.':'')+' Fix it under the scene before the master film.</div>';}
+  if(d.accepted&&rep.length){red+='<div class="st err">Repeated clip/image: '+rep.slice(0,3).map(r=>esc(r.clip)+' ('+r.slides.map((sl,i)=>go(sl,r.titles[i]||('#'+sl))).join(', ')+')').join('; ')+(rep.length>3?' and '+(rep.length-3)+' more.':'')+' Change one before the master film.</div>';}
   let det='<div>Version '+esc(d.version)+(d.accepted&&d.approved_by&&d.approved_by.slide?' · Options approved by your first answer (#'+esc(d.approved_by.slide)+', '+esc(String(d.approved_by.at||'').slice(11,16))+')':'')   // design/98 D6
     +(d.accepted&&!d.master_built&&wait.length?' · waiting: '+names(wait,wait.length):'')+'</div>';
   const sl=d.second_look;   // design/129 P4: whether the second look ran on this version, and what it changed
@@ -251,6 +253,7 @@ function draw(){
     +'Other clips: put a different clip on this shot. B-roll is marked in dark red: it is fine to reject. An alternative (dashed) is another clip for the same words: it opens when you reject its shot. Keep AI / Find footage: for a scene made only with AI.';
   if(!d.accepted&&stage()==='options'){$('action').innerHTML='<span>'+esc(help)+' Your first answer approves these options.</span>';}   // design/98 D1
   else if(d.accepted&&bal.length){$('action').innerHTML='<span class="err">'+esc(bal.map(b=>b.text).join(' '))+' The master film cannot be built until each scene adds up: use the buttons under the scene.</span>';}
+  else if(d.accepted&&rep.length){$('action').innerHTML='<span class="err">Repeated clip or image selected ('+esc(rep.map(r=>r.text).join('; '))+'). The master film cannot be built until each repeated shot is changed.</span>';}
   else if(d.accepted&&stage()==='master'&&d.of&&d.answered>=d.of){$('action').innerHTML='<span>All '+d.of+' answered. Tell the assistant to build the master film (vw master build); an answer can still be changed here until then.</span>';}
   else if(d.accepted&&stage()==='master'){$('action').innerHTML='<span>Click a row to see it in the film. '+esc(help)+'</span>';}
   else{$('action').innerHTML='<span>'+esc(d.run&&d.run.stage?('The run is at '+d.run.stage+'.'):'')+'</span>';}

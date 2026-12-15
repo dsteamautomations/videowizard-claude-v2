@@ -27,9 +27,11 @@ def srt_time(seconds):
 
 
 def all_clips(media_o, pk):
-    """design/147 L3: this film's own clips, and the library clips offered to it (they carry key and library_from). `pk` is the first-cut record's
+    """design/147 L3: this film's own clips (and Lane 2 client images), and the library clips offered to it (they carry key and library_from). `pk` is the first-cut record's
     `package` (its `clips`), not the package file, which holds no clips (defect 59: the library clips were never found)."""
     own = {c['id']: c for c in media_o['summary']['clips']}
+    for img in media_o['summary'].get('images') or []:
+        own.setdefault(img['id'], img)
     return {**own, **{cid: c for cid, c in ((pk or {}).get('clips') or {}).items() if c.get('library_from') and cid not in own}}   # a clip this film holds itself keeps its own row
 
 
@@ -620,6 +622,13 @@ def resolve_events(assembly, pk, master, clips=None):
             info = shot_info(ev, r, master)
             said = {'shot': info, 'hold_last_frame': info['hold_last_frame']}
             mark = lambda lead: {'name': ev['sub_clip_id'], 'title': info['name'] or ev['sub_clip_id'], 'note': '; '.join(x for x in (lead, shot_note(info)) if x), 'colour': 'Blue'}
+            if ev.get('media_kind') == 'image' or r.get('media_kind') == 'image':
+                out.append({'file': layout('original', r['clip_name']), 'kind': 'still', 'clip_id': r['clip_id'], 'source_in_frame': 0, 'source_out_frame': ev['timeline_frames'],
+                            'record_in_frame': ev['timeline_in_frame'], 'record_out_frame': ev['timeline_out_frame'], 'source_fps': str(pk['timeline']['fps']),
+                            'zoom': 1.0, 'pan': 0.0, 'tilt': 0.0, 'rotation': 0.0, 'color_group': r.get('color_group'),
+                            'marker': mark(f"option #{ev.get('approved_from_option')}, client image"), **said,
+                            'a2': [], 'stabilized': False, 'source_frames': ev['timeline_frames']})
+                continue
             if ev.get('stabilize'):   # the stabilised render is the source; crop and zoom are already applied in it
                 out.append({'file': layout('normalised', f"{ev['sub_clip_id'].replace(':', '-')}-{ev['timeline_in_frame']}.mp4"), 'kind': 'camera', 'clip_id': r['clip_id'], 'source_in_frame': 0, 'source_out_frame': ev['timeline_frames'],
                             'record_in_frame': ev['timeline_in_frame'], 'record_out_frame': ev['timeline_out_frame'], 'source_fps': str(pk['timeline']['fps']), 'zoom': 1.0, 'pan': 0.0, 'tilt': 0.0,

@@ -1030,10 +1030,17 @@ def shot_picture(session, shot_id):
 
 def footage(session, gap):
     """Your footage before and after the shot's gap: an approved footage picture of the clip just before and just after it (none at the film's
-    start or end). ponytail: a picture of the neighbouring clip, not the exact frame at the cut; the master's in and out points if that matters."""
+    start or end), or the client image directly when the neighbour is a master-placed client image (Lane 2, design/225 §3.5)."""
     beside = (session.get('gap_neighbours') or {}).get((gap or {}).get('gap_id')) or {}
-    frames = [r for r in session['references'].values() if r.get('kind') == 'frame' and r.get('status') == 'approved' and r.get('key')]
-    pick = lambda clip: next((r for r in frames if clip and (r.get('source') or {}).get('media_id') == clip), None)
+    frames = [r for r in (session.get('references') or {}).values() if r.get('kind') == 'frame' and r.get('status') == 'approved' and r.get('key')]
+    client_imgs = session.get('client_images') or {}
+    def pick(clip):
+        if not clip:
+            return None
+        if clip in client_imgs and client_imgs[clip].get('key'):
+            ci = client_imgs[clip]
+            return {'key': ci['key'], 'sha256': ci.get('sha256') or '', 'name': ci.get('name') or clip, 'kind': 'client_image'}
+        return next((r for r in frames if (r.get('source') or {}).get('media_id') == clip), None)
     return pick(beside.get('before')), pick(beside.get('after'))
 
 

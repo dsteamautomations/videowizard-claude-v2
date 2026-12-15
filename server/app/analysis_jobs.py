@@ -144,7 +144,8 @@ def start(conn, user, run, outputs, policy, again):
     procedure = core._stage(core.stage_table(run['procedure_version']), analysis.STAGE)
     excluded = set(policy.get('exclude') or [])
     clips = [c for c in media['summary']['clips'] if c['id'] not in excluded and c['name'] not in excluded]
-    if not again and not {o['unit'] for o in outputs if o['stage'] == 'analysis'}:   # design/147 L2: repeats caught before the first paid request
+    images = [i for i in (media['summary'].get('images') or []) if i['id'] not in excluded and i['name'] not in excluded]
+    if not again and not {o['unit'] for o in outputs if o['stage'] == 'analysis'} and clips:   # design/147 L2: repeats caught before the first paid request
         from . import brandlib
         found = brandlib.repeats(conn, storage(), run, clips, settings().FFMPEG_EXECUTABLE)
         skipped = brandlib.duplicates_decision(found, policy.get('duplicates'))
@@ -170,10 +171,11 @@ def start(conn, user, run, outputs, policy, again):
         for cid in sorted(library - have):
             core.output(conn, user, run, {'stage': 'analysis', 'unit': cid, 'files': [],
                                           'summary': {'excluded': True, 'library_skipped': True, 'note': "already in the client's library: skipped on the operator's word, offered from the library instead"}})
-        if not clips:
+        if not clips and not images:
             return {'created': [], 'reused': [], 'excluded': sorted(excluded), 'clips': 0, 'library_skipped': len(library),
                     'next': "Every clip of this film is already in the client's library: nothing to analyse; they are offered from the library."}
-    if not clips:
+    items_to_analyse = clips + images
+    if not items_to_analyse:
         raise Problem(422, 'ANALYSIS_POLICY', 'Every clip is excluded; nothing to analyse.')
     open_jobs = conn.execute("select unit from vw2_jobs where run_id=%s and stage='analysis' and status in ('queued','running','submission_unknown','storage_pending')",
                              (run['id'],)).fetchall()
@@ -182,8 +184,8 @@ def start(conn, user, run, outputs, policy, again):
     done = {o['unit'] for o in outputs if o['stage'] == 'analysis'}
     store = storage()
     created, reused, puts = [], [], []
-    for clip in clips:
-        policy_clip = {**policy, 'collection': [{'id': c['id'], 'sha256': c['sha256']} for c in clips]}
+    for clip in items_to_analyse:
+        policy_clip = {**policy, 'collection': [{'id': c['id'], 'sha256': c['sha256']} for c in items_to_analyse]}
         req = analysis.build_request(run, procedure, brief, script, clip, policy_clip, generation=(datetime.now(timezone.utc).isoformat() if again else None))
         existing = conn.execute("select id, status from vw2_jobs where run_id=%s and stage='analysis' and unit=%s and request->>'analysis_key'=%s order by created_at desc limit 1",
                                 (run['id'], clip['id'], req['analysis_key'])).fetchone()
@@ -484,42 +486,47 @@ def process(job):
             durable(paths['response.json'], json.dumps({'raw': raw, 'metadata': {'reused_from': req_meta['reuse_response_key']}, 'received_at': datetime.now(timezone.utc).isoformat()}, ensure_ascii=False).encode('utf-8'))
         if not paths['response.json'].exists():
             renew(jid, 'download')
+            is_image = request.get('contract_version') == 'image-log-v1' or request.get('media_kind') == 'image'
             with tempfile.TemporaryDirectory(prefix='vw2-analysis-') as directory:
-                original = Path(directory) / 'original.mp4'
                 data = store.get(f"{job['run_id']}/media/{clip['name']}")
                 if hashlib.sha256(data).hexdigest() != clip['sha256']:
-                    raise Problem(409, 'ANALYSIS_SOURCE', 'Stored clip hash differs from the media record.')
-                original.write_bytes(data)
-                try:   # design/142 R5: the clip's look, measured while the worker holds it; never fails the analysis
-                    from .stage2 import looks
-                    look = looks.measure(original, clip.get('duration_s'), directory, settings().FFMPEG_EXECUTABLE,
-                                         log='log' in str(clip.get('color_transfer') or '').lower() or clip.get('color_transfer') == 'arib-std-b67')
-                    durable(SPOOL / f'{jid}.look.json', json.dumps(look).encode('utf-8'))
-                except Exception:   # noqa: BLE001
-                    pass
-                attachment = original if request['identity']['understand_audio'] else silent_copy(original, directory)
-                sha = hashlib.sha256(attachment.read_bytes()).hexdigest()
+                    raise Problem(409, 'ANALYSIS_SOURCE', 'Stored media hash differs from the media record.')
                 k_idx, k_key = _key()
                 transport = transport_factory(k_key, request['identity']['model'],
                                               terminal_deadline_seconds=settings().ANALYSIS_DEADLINE_SECONDS, initial_soft_wait_seconds=60,
-                                              on_update=lambda e: None, capture_answer_deltas=False, allow_agentic_video=True)
-                renew(jid, 'upload')
-                try:
-                    uploaded = transport.upload(attachment, request['mime'], sha, existing_receipt=_receipt(read_json(paths['upload.json']), k_idx))
-                except GeminiTransportError as exc:   # defect 51: nothing was sent to the model; hand the clip back now, never hold a slot for the lease
-                    _cool(exc, k_idx)
-                    meta = exc.metadata or {}
-                    print(f"analysis upload failed ({exc.code}, HTTP {exc.http_status}): {provider_reason(meta.get('provider_error'))}", flush=True)
-                    if exc.code == 'http_error':
-                        return ('rejected', {'failure': exc.code, 'http_status': exc.http_status, 'category': classify_failure(exc)['category'], 'key_index': k_idx,
-                                             'provider_error': meta.get('provider_error'), 'phase': 'upload'}, rejected_error('upload', exc.http_status, meta.get('provider_error')), None, None)
-                    return 'failed', ({'failure': exc.code} if exc.code.startswith(('upload_', 'source_')) else {'failure': 'upload', 'detail': exc.code}), str(exc), None, None
-                durable(paths['upload.json'], json.dumps({**uploaded, 'key_index': k_idx}).encode('utf-8'))
-                mode = request['identity']['settings']['processing_mode']
+                                              on_update=lambda e: None, capture_answer_deltas=False, allow_agentic_video=not is_image)
+                if is_image:
+                    import base64
+                    parts = [{'inlineData': {'mimeType': request['mime'], 'data': base64.b64encode(data).decode()}}, {'text': request['prompt']}]
+                else:
+                    original = Path(directory) / 'original.mp4'
+                    original.write_bytes(data)
+                    try:   # design/142 R5: the clip's look, measured while the worker holds it; never fails the analysis
+                        from .stage2 import looks
+                        look = looks.measure(original, clip.get('duration_s'), directory, settings().FFMPEG_EXECUTABLE,
+                                             log='log' in str(clip.get('color_transfer') or '').lower() or clip.get('color_transfer') == 'arib-std-b67')
+                        durable(SPOOL / f'{jid}.look.json', json.dumps(look).encode('utf-8'))
+                    except Exception:   # noqa: BLE001
+                        pass
+                    attachment = original if request['identity']['understand_audio'] else silent_copy(original, directory)
+                    sha = hashlib.sha256(attachment.read_bytes()).hexdigest()
+                    renew(jid, 'upload')
+                    try:
+                        uploaded = transport.upload(attachment, request['mime'], sha, existing_receipt=_receipt(read_json(paths['upload.json']), k_idx))
+                    except GeminiTransportError as exc:   # defect 51: nothing was sent to the model; hand the clip back now, never hold a slot for the lease
+                        _cool(exc, k_idx)
+                        meta = exc.metadata or {}
+                        print(f"analysis upload failed ({exc.code}, HTTP {exc.http_status}): {provider_reason(meta.get('provider_error'))}", flush=True)
+                        if exc.code == 'http_error':
+                            return ('rejected', {'failure': exc.code, 'http_status': exc.http_status, 'category': classify_failure(exc)['category'], 'key_index': k_idx,
+                                                 'provider_error': meta.get('provider_error'), 'phase': 'upload'}, rejected_error('upload', exc.http_status, meta.get('provider_error')), None, None)
+                        return 'failed', ({'failure': exc.code} if exc.code.startswith(('upload_', 'source_')) else {'failure': 'upload', 'detail': exc.code}), str(exc), None, None
+                    durable(paths['upload.json'], json.dumps({**uploaded, 'key_index': k_idx}).encode('utf-8'))
+                    mode = request['identity']['settings']['processing_mode']
+                    parts = [{'fileData': {'fileUri': uploaded['uri'], 'mimeType': uploaded['mimeType']}}, {'text': request['prompt']}]
+                    if mode == 'AGENTIC':
+                        parts[0]['mediaProcessing'] = 'AGENTIC'
                 wire_schema = request['wire_schema']
-                parts = [{'fileData': {'fileUri': uploaded['uri'], 'mimeType': uploaded['mimeType']}}, {'text': request['prompt']}]
-                if mode == 'AGENTIC':
-                    parts[0]['mediaProcessing'] = 'AGENTIC'
                 payload = {'contents': [{'role': 'user', 'parts': parts}],
                            'generationConfig': {'responseMimeType': 'application/json', 'responseJsonSchema': wire_schema,
                                                 'thinkingConfig': {'thinkingLevel': request['identity']['settings']['thinking_level']},
@@ -560,8 +567,12 @@ def process(job):
         result = {'response_key': base + '.response.json', 'response_sha256': hashlib.sha256(raw_bytes).hexdigest(), 'response_bytes': len(raw_bytes),
                   'finish_reason': (saved.get('metadata') or {}).get('finish_reason'), 'summary': {**analysis.summary_of(reviewed, clip), 'look': read_json(SPOOL / f'{jid}.look.json') or (req_meta.get('reused_from') or {}).get('look'), **({'plain_fallback': True} if saved.get('plain_fallback') else {})}}
         if reviewed['status'] == 'retained':
-            from .clip_log import gate
-            ev = json.dumps(gate.evidence_document(reviewed, request, clip), ensure_ascii=False).encode('utf-8')
+            if request.get('contract_version') == 'image-log-v1' or request.get('media_kind') == 'image':
+                from .clip_log import image_log
+                ev = json.dumps(image_log.evidence_document(reviewed, request, clip), ensure_ascii=False).encode('utf-8')
+            else:
+                from .clip_log import gate
+                ev = json.dumps(gate.evidence_document(reviewed, request, clip), ensure_ascii=False).encode('utf-8')
             store.put(base + '.evidence.json', ev, 'application/json')
             if store.get(base + '.evidence.json') != ev:
                 raise Problem(502, 'STORAGE', 'Evidence read-back failed.')

@@ -23,8 +23,9 @@ def test_prepare_needs_no_clip_and_asks_for_the_shape(ws):
 
 
 def test_photographs_in_the_folder_are_left_for_the_visuals_step(ws):
-    (ws / 'in' / 'factory.jpg').write_bytes(b'x')
-    (ws / 'in' / 'logo.png').write_bytes(b'x')
+    # Lane 2 (design/225): .jpg/.png/.webp are now prepared at media; non-image picture files (.pdf/.svg) are left for visuals
+    (ws / 'in' / 'brochure.pdf').write_bytes(b'x')
+    (ws / 'in' / 'logo.svg').write_bytes(b'x')
     out = media_prepare(ws, PROC, None, has_footage='none')
     assert out['clips'] == [] and out['pictures_seen'] == 2 and 'visuals' in out['message']
 

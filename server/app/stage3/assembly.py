@@ -374,6 +374,9 @@ def build(conn, store, user, run, outputs):
     for ev in plan['events']:
         if ev['kind'] == 'event':
             row = rows[ev['sub_clip_id']]
+            if ev.get('media_kind') == 'image' or row.get('media_kind') == 'image':
+                events.append({**ev, 'media_kind': 'image', 'source': 'client_image', 'stabilize': False, 'cumulative_zoom': 1.0})
+                continue
             stab = session['stabilize'].get(ev['sub_clip_id']) or {}
             zoom = (row.get('zoom') or 1.0) if ev.get('crop') in ('solver', 'hands_only') else 1.0
             apply_stab = stab.get('choice') == 'ffmpeg'
@@ -468,6 +471,15 @@ def render(conn, store, user, run):
     items = []
     for ev in assembly['events']:
         if ev['kind'] == 'event':
+            row = rows[ev['sub_clip_id']]
+            if ev.get('media_kind') == 'image' or row.get('media_kind') == 'image':
+                raw_m = ev.get('motion') or 'push_in'
+                items.append({'kind': 'still', 'file': {'name': row['clip_name'], 'key': f"{run['id']}/media/{row['clip_name']}", 'sha256': row.get('sha256') or ''},
+                              'timeline_frames': ev['timeline_frames'], 'normalised_key': key(run, f"normalised/{ev['sub_clip_id'].replace(':', '-')}-{ev['timeline_in_frame']}.mp4"),
+                              'motion': 'none' if raw_m == 'static' else raw_m, 'graphic': False, 'name': row['clip_name'],
+                              'dissolve_into_next': ev.get('dissolve_into_next') or 0,
+                              **({'push_to': ev['focus_point']} if ev.get('focus_point') else {})})
+                continue
             it = S2._event_items(s2, pk, [ev], rows)[0]
             it['stabilize'] = ev.get('stabilize', False)
             it['dissolve_into_next'] = ev.get('dissolve_into_next') or 0   # design/91 N16: footage into a graphic

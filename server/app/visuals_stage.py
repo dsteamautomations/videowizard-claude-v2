@@ -229,6 +229,7 @@ def prepare(conn, store, user, run, outputs):
     session['footage'] = FM.apply_correction(session['footage_measured'], session.get('footage_correction'))
     session['gap_neighbours'] = gap_neighbours(store, outputs)   # F3: the clip before and after each gap
     session['first_cut_events'] = first_cut_events(store, outputs)   # design/89 H1, finding 9: read once here, not on every placement
+    session['client_images'] = client_images_for_visuals(outputs, run)   # Lane 2 (design/225 §3.5): ready client images for Treatment, Plan, References, and neighbour continuity
     for gid, timing in gap_timing(store, run, session['source']['gaps'], session['source'].get('fps') or 25).items():   # design/89 A1
         session['source']['gaps'][gid]['timing'] = timing
     save_session(store, run, session)
@@ -301,15 +302,25 @@ def film_frames(outputs):
 
 
 def first_cut_events(store, outputs):
-    """The master's picture events, the fields the ledger needs."""
+    """The master's picture events, the fields the ledger needs (including Lane 2 client image events)."""
     master = next((o for o in outputs if o['stage'] == 'master' and o['unit'] is None), None)
     ref = next((f for f in (master or {}).get('files') or [] if f['name'].endswith('.json')), None)
     try:
         events = load_json(store, ref['key']).get('events') or [] if ref else []
     except Problem:
         return []
-    keys = ('sub_clip_id', 'source_in_frame', 'source_out_frame', 'timeline_in_frame', 'timeline_out_frame')
-    return [{k: ev[k] for k in keys} for ev in events if ev.get('kind') == 'event' and all(k in ev for k in keys)]
+    vid_keys = ('sub_clip_id', 'source_in_frame', 'source_out_frame', 'timeline_in_frame', 'timeline_out_frame')
+    img_keys = ('sub_clip_id', 'timeline_in_frame', 'timeline_out_frame')
+    out = []
+    for ev in events:
+        if ev.get('kind') != 'event':
+            continue
+        if ev.get('media_kind') == 'image' and all(k in ev for k in img_keys):
+            out.append({k: ev[k] for k in img_keys} | {'media_kind': 'image', 'image_id': ev.get('image_id') or str(ev['sub_clip_id']).rsplit(':', 1)[0],
+                                                       'motion': ev.get('motion') or 'push_in', 'shot': ev.get('shot') or ''})
+        elif all(k in ev for k in vid_keys):
+            out.append({k: ev[k] for k in vid_keys})
+    return out
 
 
 def script_claims(script):
@@ -625,9 +636,45 @@ OVER_LIMIT = ("The estimate for this film's pictures and AI video, with the take
 
 
 def no_real_clip(session):
-    """SK, 23 Nov 2026: True for a film with no clip at all: none of its own (nothing was measured at prepare) and no library clip in its first
-    cut. False for every other film, and for a session not prepared yet (not known, so nothing changes)."""
-    return 'footage_measured' in (session or {}) and not (session['footage_measured'] or {}).get('per_clip') and not session.get('first_cut_events')
+    """SK, 23 Nov 2026: True for a film with no video clip at all (none of its own and no library video clip in its first cut).
+    Lane 2 (design/225 §3.5): client still images in first_cut_events do NOT flip this to False."""
+    video_events = [e for e in (session.get('first_cut_events') or []) if e.get('media_kind') != 'image']
+    return 'footage_measured' in (session or {}) and not (session['footage_measured'] or {}).get('per_clip') and not video_events
+
+
+def client_photo_share(session, outputs):
+    """Lane 2 (design/225 §3.5): share of film duration filled by master-placed client photos (reported separately; 10% warning applies only to AI stills)."""
+    total = film_frames(outputs)
+    if not total:
+        return 0.0
+    img_frames = sum(max(0, int(e['timeline_out_frame']) - int(e['timeline_in_frame']))
+                     for e in (session.get('first_cut_events') or []) if e.get('media_kind') == 'image')
+    return round(img_frames / total, 4)
+
+
+def media_images(outputs):
+    """Lane 2 (design/225): client images uploaded at the media stage, by id."""
+    media = next((o for o in outputs if o['stage'] == 'media' and o['unit'] is None), None)
+    return {i['id']: i for i in ((media or {}).get('summary') or {}).get('images') or []}
+
+
+def client_images_for_visuals(outputs, run):
+    """Lane 2 (design/225 §3.5): ready client images (FILM_SHOT & REFERENCE_ONLY) for Plan & Step 1 References without re-uploading."""
+    imgs = media_images(outputs)
+    if not imgs:
+        return {}
+    by_unit = {o['unit']: o.get('summary') or {} for o in outputs if o['stage'] == 'analysis' and o['unit'] and (o.get('summary') or {}).get('media_kind') == 'image'}
+    out = {}
+    for iid, img in imgs.items():
+        s = by_unit.get(iid) or {}
+        out[iid] = {
+            'id': iid, 'name': img['name'], 'key': f"{run['id']}/media/{img['name']}", 'sha256': img.get('sha256') or '',
+            'width': img.get('width'), 'height': img.get('height'),
+            'eligibility': s.get('eligibility') or 'ELIGIBLE_IMAGE',
+            'descriptive_name': s.get('descriptive_name') or img['name'],
+            'risk_flags': s.get('risk_flags') or [],
+        }
+    return out
 
 
 def no_clip_routes(session, gap_id, routes_, run=None):
@@ -9300,6 +9347,11 @@ def ledger(store, session, outputs):
     for ev in events:
         if ev.get('kind', 'event') == 'event':
             cid = str(ev['sub_clip_id']).rsplit(':', 1)[0]
+            if ev.get('media_kind') == 'image':
+                out.append({'where': 'first cut', 'shot_id': ev['sub_clip_id'], 'clip_id': cid, 'media_kind': 'image',
+                            'moving': (ev.get('motion') or 'push_in') != 'static',
+                            'film_in_s': _sec(ev['timeline_in_frame'], fps), 'film_out_s': _sec(ev['timeline_out_frame'], fps)})
+                continue
             cf = (clips.get(cid) or {}).get('fps') or fps
             out.append({'where': 'first cut', 'shot_id': ev['sub_clip_id'], 'clip_id': cid, 'moving': True, 'src_in_s': _sec(ev['source_in_frame'], cf), 'src_out_s': _sec(ev['source_out_frame'], cf),
                         'film_in_s': _sec(ev['timeline_in_frame'], fps), 'film_out_s': _sec(ev['timeline_out_frame'], fps)})

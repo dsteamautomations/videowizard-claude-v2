@@ -12,6 +12,7 @@ from pathlib import Path
 from stages_text import Refused, digest, read_proposal, stamp, stamps
 
 VIDEO_SUFFIXES = ('.mp4', '.mov', '.m4v', '.mkv', '.webm', '.avi', '.mpg', '.mpeg')
+IMAGE_SUFFIXES = ('.jpg', '.jpeg', '.png', '.webp')
 MAX_MEDIA_BYTES = 200 * 1024 * 1024
 HASH_CHUNK = 1024 * 1024
 
@@ -160,30 +161,126 @@ def _inspect(p):
     return {'path': p, 'size': st.st_size, 'mtime': st.st_mtime, 'sha': file_sha256(p), 'meta': probe(p)}
 
 
+def probe_image(path):
+    """Lane 2 (design/225): inspect a client image (.jpg/.jpeg/.png/.webp) with Pillow (EXIF-aware), falling back to ffprobe."""
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            im.load()
+            w, h = im.size
+            fmt = (im.format or path.suffix.lstrip('.')).lower()
+            make, model = None, None
+            exif = im.getexif() if hasattr(im, 'getexif') else {}
+            if exif:
+                if exif.get(274) in (5, 6, 7, 8):
+                    w, h = h, w
+                make = str(exif.get(271) or '').strip() or None
+                model = str(exif.get(272) or '').strip() or None
+        if not w or not h:
+            raise ValueError('empty dimensions')
+        return {'width': int(w), 'height': int(h), 'format': fmt, 'make': make, 'model': model}
+    except ImportError:
+        pass
+    except Exception:
+        raise Refused(f'{path.name} could not be read as an image.')
+    try:
+        out = subprocess.run(['ffprobe', '-v', 'error', '-show_streams', '-of', 'json', str(path)], capture_output=True, check=True, timeout=30).stdout
+        streams = [s for s in json.loads(out).get('streams', []) if s.get('codec_type') == 'video']
+        if not streams or not streams[0].get('width') or not streams[0].get('height'):
+            raise ValueError('no image stream')
+        s0 = streams[0]
+        return {'width': int(s0['width']), 'height': int(s0['height']), 'format': path.suffix.lstrip('.').lower(), 'make': None, 'model': None}
+    except Exception:
+        raise Refused(f'{path.name} could not be read as an image.')
+
+
+def _inspect_image(p):
+    st = p.stat()
+    if st.st_size > MAX_MEDIA_BYTES:
+        raise Refused(f'{p.name} is {st.st_size / 1e6:.0f} MB; the limit is 200 MB per file.')
+    return {'path': p, 'size': st.st_size, 'mtime': st.st_mtime, 'sha': file_sha256(p), 'meta': probe_image(p)}
+
+
+def _prepare_images(ws):
+    """Scan in/ for accepted client images (.jpg/.jpeg/.png/.webp), deduplicate by sha256, and write work/media-images.json."""
+    folder = ws / 'in'
+    files = sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_SUFFIXES) if folder.is_dir() else []
+    detail_path = ws / 'work' / 'media-images.json'
+    if not files:
+        if detail_path.exists():
+            detail_path.unlink()
+        return [], 0, [], []
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        inspected = list(pool.map(_inspect_image, files))
+    images, seen = [], {}
+    for info in inspected:
+        p, sha = info['path'], info['sha']
+        if sha in seen:
+            continue
+        seen[sha] = p.name
+        images.append({'id': sha[:16], 'name': p.name, 'path': str(p.relative_to(ws).as_posix()), 'sha256': sha, 'bytes': info['size'],
+                       'source_bytes': info['size'], 'source_mtime': info['mtime'], 'media_kind': 'image', **info['meta']})
+    detail_path.parent.mkdir(parents=True, exist_ok=True)
+    detail_path.write_text(json.dumps(images, indent=1), encoding='utf-8')
+    skipped = len(files) - len(images)
+    shown = [{'name': i['name'], 'width': i['width'], 'height': i['height'], 'mb': round(i['bytes'] / 1e6, 2)} for i in images]
+    lines = [f"{i['name']} · {i['width']}x{i['height']} · {round(i['bytes'] / 1e6, 2)} MB · image" for i in images]
+    return images, skipped, shown, lines
+
+
+def _record_images(ws, upload):
+    detail_path = ws / 'work' / 'media-images.json'
+    if not detail_path.is_file():
+        return [], []
+    images = json.loads(detail_path.read_text(encoding='utf-8'))
+    changed = []
+    for i in images:
+        src = ws / 'in' / i['name']
+        if not src.is_file() or src.stat().st_size != i['source_bytes'] or src.stat().st_mtime != i['source_mtime']:
+            changed.append(i['name'])
+    if changed:
+        raise Refused(f"The images changed since prepare ({', '.join(changed)}); run `vw stage media prepare` again.")
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        refs = list(pool.map(lambda i: upload('media', ws / i['path'], i['sha256'], i['bytes']), images))
+    summary = [{k: i.get(k) for k in ('id', 'name', 'sha256', 'bytes', 'width', 'height', 'format', 'make', 'model', 'media_kind')} for i in images]
+    return images, refs, summary
+
+
 PICTURE_SUFFIXES = ('.jpg', '.jpeg', '.png', '.webp', '.tif', '.tiff', '.svg', '.pdf')
 
 
 def no_footage_files(ws):
     """SK, 23 Nov 2026: on a film recorded as having no camera footage of its own, a video file in in/ is refused by name (footage that arrives
-    after the answer is not handled: the builder decides). Returns how many pictures in/ holds: they are taken in at visuals, not here."""
+    after the answer is not handled: the builder decides). Returns how many non-image picture files (.tif/.svg/.pdf) in/ holds."""
     folder = ws / 'in'
     files = sorted(p for p in folder.iterdir() if p.is_file()) if folder.is_dir() else []
     videos = [p.name for p in files if p.suffix.lower() in VIDEO_SUFFIXES]
     if videos:
         raise Refused(f"This film was recorded as having no camera footage of its own, but in/ holds {len(videos)} video file(s): {', '.join(videos[:8])}. "
                       'Take them out of in/ if they are not for this film. If the film has camera footage after all, stop and tell the builder: the footage answer was given with the title and is not changed here.')
-    return sum(1 for p in files if p.suffix.lower() in PICTURE_SUFFIXES)
+    return sum(1 for p in files if p.suffix.lower() in PICTURE_SUFFIXES and p.suffix.lower() not in IMAGE_SUFFIXES)
 
 
 def media_prepare(ws, procedure, prior, known=None, has_footage='own'):   # known: design/147 L2, the server's lookup of files the client's library holds
-    if has_footage == 'none':   # SK, 23 Nov 2026: nothing to list, probe or upload
+    if has_footage == 'none':   # SK, 23 Nov 2026: no video clips to probe; Lane 2 (design/225): accepted client images in in/ are prepared here
         pictures = no_footage_files(ws)
+        images, img_skipped, img_shown, img_lines = _prepare_images(ws)
+        extra = {}
+        if images:
+            extra = {'images': img_shown, 'images_duplicates_skipped': img_skipped, 'images_detail_file': 'work/media-images.json',
+                     'listing': '\n'.join(img_lines + [f'{len(images)} image(s)' + (f' · {img_skipped} duplicate skipped' if img_skipped else '')])}
+        msg = 'This film has no camera footage of its own: there is nothing to list or upload. Show the operator `vw shape`, ask the shape and the rate, record them, then record this step.'
+        if images:
+            msg = f"This film has no camera footage of its own, and in/ holds {len(images)} image(s) to upload and analyse. Show the operator `vw shape`, confirm the images, record the shape, then record this step."
+        if pictures:
+            msg += f' in/ also holds {pictures} other picture file(s) (.pdf/.svg/.tif): leave them for visuals.'
         return {'prompt': procedure.get('prompt') or '', 'steps': procedure.get('steps') or [], 'clips': [], 'footage': 'none', 'pictures_seen': pictures, 'prepared_at': stamp(ws, 'media'),
-                'output_file': 'out/media.json',
-                'message': 'This film has no camera footage of its own: there is nothing to list or upload. Show the operator `vw shape`, ask the shape and the rate, record them, then record this step.'
-                           + (f' in/ holds {pictures} picture(s): they are taken in at visuals, when its steps ask; leave them where they are.' if pictures else '')}
+                'output_file': 'out/media.json', **extra, 'message': msg}
     files = sorted(p for p in (ws / 'in').iterdir() if p.is_file() and p.suffix.lower() in VIDEO_SUFFIXES)
-    if not files:
+    images, img_skipped, img_shown, img_lines = _prepare_images(ws)
+    if not files and not images:
         raise Refused(f"Put the source clips in {ws / 'in'} (mp4/mov/mkv/webm…), then run prepare again.")
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=3) as pool:   # design/41 5.3: three clips hashed and probed at a time; a Refused re-raises here
@@ -212,32 +309,43 @@ def media_prepare(ws, procedure, prior, known=None, has_footage='own'):   # know
     with ThreadPoolExecutor(max_workers=2) as pool:   # ffmpeg uses several cores itself: two conversions at a time
         list(pool.map(convert, to_convert))
     (ws / 'work' / 'media-clips.json').write_text(json.dumps(clips, indent=1), encoding='utf-8')
-    total_bytes = sum(c['bytes'] for c in clips)
+    total_bytes = sum(c['bytes'] for c in clips) + sum(i['bytes'] for i in images)
     skipped = len(files) - len(clips)
     shown = [{'name': c['name'], 'duration_s': c['duration_s'], 'mb': round(c['bytes'] / 1e6, 1), 'sound': bool(c['has_audio']),
               **({'transcoded_from_vfr': True} if c.get('transcoded_from_vfr') else {})} for c in clips]   # design/57: what the operator confirms; the probe stays in the work file
     lines = [f"{c['name']} · {c['duration_s']:.1f} s · {c['mb']:.1f} MB · {'sound' if c['sound'] else 'no sound'}" + (' · converted from variable frame rate' if c.get('transcoded_from_vfr') else '')
-             for c in shown]
+             for c in shown] + img_lines
     total_s = sum(c['duration_s'] for c in clips)
-    lines.append(f"{len(clips)} clips · {int(total_s // 60)} min {round(total_s % 60)} s" + (f' · {skipped} duplicate skipped' if skipped else '') + f' · {round(total_bytes / 1e6)} MB')
-    return {'prompt': procedure.get('prompt') or '', 'clips': shown, 'listing': '\n'.join(lines), 'detail_file': 'work/media-clips.json',
+    summary_parts = [f"{len(clips)} clips · {int(total_s // 60)} min {round(total_s % 60)} s"]
+    if skipped:
+        summary_parts.append(f'{skipped} duplicate skipped')
+    if images:
+        summary_parts.append(f"{len(images)} image(s)" + (f' ({img_skipped} duplicate skipped)' if img_skipped else ''))
+    summary_parts.append(f'{round(total_bytes / 1e6)} MB')
+    lines.append(' · '.join(summary_parts))
+    img_extra = {'images': img_shown, 'images_duplicates_skipped': img_skipped, 'images_detail_file': 'work/media-images.json'} if images else {}
+    return {'prompt': procedure.get('prompt') or '', 'clips': shown, **img_extra, 'listing': '\n'.join(lines), 'detail_file': 'work/media-clips.json',
             'duplicates_skipped': skipped, 'prepared_at': stamp(ws, 'media'), 'total_bytes': total_bytes, 'total_mb': round(total_bytes / 1e6),
             'output_file': 'out/media.json', 'steps': procedure.get('steps') or [], 'copies_note': copies_note(clips),   # design/107 §6
             'camera_unknown_note': camera_unknown_note(clips),   # design/146 (the count is in the note; the answer stays under the size cap)
             'repeats': library_repeats(clips, known),   # design/147 L2: files the client's library already holds, exactly
-            'message': f'{len(clips)} clips, {round(total_bytes / 1e6)} MB; show the operator the listing and confirm it, then ask the camera sound, then record. Do not ask what the footage is: it is measured at visuals. The upload reports when it is done.'}
+            'message': f"{len(clips)} clips" + (f", {len(images)} images" if images else '') + f", {round(total_bytes / 1e6)} MB; show the operator the listing and confirm it, then ask the camera sound, then record. Do not ask what the footage is: it is measured at visuals. The upload reports when it is done."}
 
 
 def media_record(ws, procedure, prior, upload, camera_audio=None, note=None, progress=None, copies=None, shot_on=None, has_footage='own', shape=None):   # `footage` stays a retired word here (design/126 ME1)   # design/126 ME1: the footage is measured at visuals, not answered here
-    if has_footage == 'none':   # SK, 23 Nov 2026: an empty clip list, so the analysis has no unit; no camera question exists for such a film
+    if has_footage == 'none':   # SK, 23 Nov 2026: no video clips; Lane 2 (design/225): any prepared images in in/ are uploaded and queued for analysis
         no_footage_files(ws)
         if not shape:
             raise Refused('Record the film\'s shape first: show the operator `vw shape`, ask, then `vw shape <horizontal|vertical> --video <horizontal|vertical> --fps <n> --quote "<their words>"`; then record this step.')
+        rec_img = _record_images(ws, upload)
+        images, img_refs, img_summary = rec_img if len(rec_img) == 3 else ([], [], [])
         (ws / 'out').mkdir(parents=True, exist_ok=True)
-        (ws / 'out' / 'media.json').write_text(json.dumps({'clips': []}, indent=1), encoding='utf-8')
-        return {'files': ['out/media.json'], 'stored': [], 'retain': True, 'upload': True,
-                'summary': {'clips': [], 'units': {'analysis': []}, 'total_duration_s': 0, 'footage': 'none', 'camera_audio': 'excluded', 'camera_audio_note': 'no camera footage',
-                            'copies': None, 'shot_on': None, **stamps(ws, 'media')}}
+        out_doc = {'clips': [], **({'images': images} if images else {})}
+        (ws / 'out' / 'media.json').write_text(json.dumps(out_doc, indent=1), encoding='utf-8')
+        summary = {'clips': [], **({'images': img_summary} if img_summary else {}), 'units': {'analysis': [i['id'] for i in images]},
+                   'total_duration_s': 0, 'footage': 'none', 'camera_audio': 'excluded', 'camera_audio_note': 'no camera footage',
+                   'copies': None, 'shot_on': None, **stamps(ws, 'media')}
+        return {'files': ['out/media.json'], 'stored': img_refs, 'retain': True, 'upload': True, 'summary': summary}
     if copies not in ('originals', 'copies'):   # design/107 §6: asked once, recorded
         raise Refused('Ask the operator once: are these the camera originals or copies made by an editor? Then `--copies originals` or `--copies copies`.')
     if camera_audio not in ('allowed', 'excluded'):   # design/125 M1: asked once, recorded, like the copies answer
@@ -257,6 +365,8 @@ def media_record(ws, procedure, prior, upload, camera_audio=None, note=None, pro
             changed.append(c['name'])
     if changed:
         raise Refused(f"The clips changed since prepare ({', '.join(changed)}); run `vw stage media prepare` again.")
+    rec_img = _record_images(ws, upload)
+    images, img_refs, img_summary = rec_img if len(rec_img) == 3 else ([], [], [])
     import itertools
     import threading
     counter, lock = itertools.count(1), threading.Lock()
@@ -270,12 +380,14 @@ def media_record(ws, procedure, prior, upload, camera_audio=None, note=None, pro
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=3) as pool:   # design/19 C2: three uploads at a time; each keeps its own retry
         refs = list(pool.map(up, clips))
-    (ws / 'out' / 'media.json').write_text(json.dumps({'clips': clips}, indent=1), encoding='utf-8')
+    out_doc = {'clips': clips, **({'images': images} if images else {})}
+    (ws / 'out' / 'media.json').write_text(json.dumps(out_doc, indent=1), encoding='utf-8')
     summary = {'clips': [{k: c.get(k) for k in ('id', 'name', 'sha256', 'bytes', 'duration_s', 'has_audio', 'width', 'height', 'fps', 'rotation_deg', 'audio_channels', 'audio_sample_rate_hz', 'color_transfer', 'creation_time', 'transcoded_from_vfr',
                                                 'codec', 'pix_fmt', 'bit_rate', 'make', 'model', 'encoder', 'start_timecode', 'reel', 'original_name')} for c in clips],   # design/88 F1; design/107 §6; design/146
-               'units': {'analysis': [c['id'] for c in clips]}, 'total_duration_s': round(sum(c['duration_s'] for c in clips), 1),
+               **({'images': img_summary} if img_summary else {}),
+               'units': {'analysis': [c['id'] for c in clips] + [i['id'] for i in images]}, 'total_duration_s': round(sum(c['duration_s'] for c in clips), 1),
                'camera_audio': camera_audio, 'camera_audio_note': note or '', 'copies': copies, 'shot_on': shot_on_words(shot_on) or None, **stamps(ws, 'media')}   # design/41 5.1; design/146
-    return {'files': ['out/media.json'], 'stored': refs, 'summary': summary, 'retain': True, 'upload': True}
+    return {'files': ['out/media.json'], 'stored': refs + img_refs, 'summary': summary, 'retain': True, 'upload': True}
 
 
 # ---------- voice ----------

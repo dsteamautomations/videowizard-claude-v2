@@ -124,19 +124,57 @@ def tc_of(frames, fps):
     return f'{h:02d}:{m:02d}:{s:02d}:{ff:02d}'
 
 
+def build_request_image_log(run, procedure, brief, script, image, policy, *, generation=None):
+    """Lane 2 (design/225): build one frozen Gemini request for a client still image."""
+    from .clip_log import image_log as IL
+    TIMELINE = film.timeline(run)
+    sentences = sentence_beats(script) if procedure['settings'].get('fit_unit') == 'sentence' else []
+    beats = sentences or [{'beat_id': b['beat_id'], 'text': b['text']} for b in (script.get('beats') or [])] or \
+        [{'beat_id': f'BEAT_{i + 1:02d}', 'text': t} for i, t in enumerate(passages_of(script) and [p['text'] for p in passages_of(script)])]
+    production = brief.get('production') or {}
+    image_tag = image['id'].upper()[:12]
+    project_config = {'project_id': run.get('code') or str(run['id']), 'client_name': run.get('client') or 'unspecified',
+                      'video_purpose': brief.get('purpose', ''), 'target_audience': brief.get('audience', ''), 'tone_and_mood': brief.get('tone', ''), 'intended_takeaway': brief.get('message', ''),
+                      'target_aspect_ratio': TIMELINE['aspect_ratio'], 'timeline_resolution_width': TIMELINE['width'], 'timeline_resolution_height': TIMELINE['height'], 'timeline_fps': TIMELINE['fps'],
+                      'script_beats': beats, 'process_stages': production.get('process_stages') or [],
+                      'brand_and_safety_rules': production.get('brand_and_safety_rules') or [], 'learned_client_rules': production.get('learned_client_rules') or [],
+                      'client_profile': client_profile(brief.get('client_card') or {})}
+    image_meta = {'image_id': image_tag, 'filename': image['name'], 'width': image.get('width'), 'height': image.get('height'), 'format': image.get('format')}
+    text = IL.build_prompt(project_config, image_meta, beats, image_tag, by_sentence=bool(sentences))
+    schema = IL.build_schema(image_tag, image['name'])
+    mime = IL.mime_for(image)
+    identity = {'contract_version': IL.IMAGE_CONTRACT, 'media_kind': 'image', 'run_id': str(run['id']), 'source_id': image['id'], 'clip_tag': image_tag,
+                'source_sha256': image['sha256'], 'script_digest': script['content_digest'], 'brief_digest': brief.get('content_digest'),
+                'prompt_digest': digest(text), 'schema_digest': digest(schema), 'model': procedure['model'],
+                'settings': {**procedure['settings'], 'processing_mode': 'STATIC'}, 'timeline': TIMELINE,
+                **({'fit_unit': 'sentence', 'sentences': len(sentences)} if sentences else {}),
+                **({'generation': str(generation)} if generation else {})}
+    return {'contract_version': IL.IMAGE_CONTRACT, 'media_kind': 'image', 'identity': identity, 'analysis_key': digest(identity),
+            'prompt': text, 'schema': schema, 'wire_schema': IL.wire_schema(schema), 'clip': image, 'mime': mime,
+            'timeline': TIMELINE, 'project_config': project_config}
+
+
 def build_request(run, procedure, brief, script, clip, policy, *, generation=None):
     if procedure.get('contract_version') != 'clip-log-v1':   # design/35 Old ways 2: the version-1 evidence contract is gone
         raise Problem(409, 'RETIRED', 'The version-1 evidence contract is retired; analysis uses the clip log (clip-log-v1) of procedure version 3.')
+    if clip.get('media_kind') == 'image':
+        return build_request_image_log(run, procedure, brief, script, clip, policy, generation=generation)
     if policy.get('camera_audio') not in ('allowed', 'excluded'):
         raise Problem(422, 'ANALYSIS_POLICY', 'camera_audio must be allowed or excluded.')
     return build_request_clip_log(run, procedure, brief, script, clip, policy, generation=generation)
 
 
 def review_response(raw, request):
+    if request.get('contract_version') == 'image-log-v1' or request.get('media_kind') == 'image':
+        from .clip_log import image_log
+        return image_log.review(raw, request)
     from .clip_log import gate
     return gate.review(raw, request)
 
 
 def summary_of(reviewed, clip):
+    if clip.get('media_kind') == 'image' or (reviewed.get('log') and 'image_id' in reviewed['log']):
+        from .clip_log import image_log
+        return image_log.summary_of(reviewed, clip)
     from .clip_log import gate
     return gate.summary_of(reviewed, clip)

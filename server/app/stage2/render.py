@@ -295,7 +295,21 @@ class Renderer:
 
     def segment(self, src_path, src_sha, src_fps, ev, n_tl, crop_rect=None, rotation_deg=0.0, hdr=False, label=None, name=None):
         """One picture event: source frames [in,out) at src_fps → exactly n_tl timeline frames. hold_last_frame pads with the last frame.
+        Lane 2 (design/225): when ev['media_kind'] == 'image', renders the still with its chosen motion (push_in/push_out/pan/static → none).
         label: the review film's strip (design/127: {label, words, b_roll, colour}) burned in at the bottom, so the operator knows which shot is playing."""
+        if ev.get('media_kind') == 'image':
+            raw_motion = ev.get('motion') or 'push_in'
+            motion = 'none' if raw_motion == 'static' else raw_motion
+            base = self.still(src_path, src_sha, n_tl, motion=motion, text=bool(ev.get('has_readable_text')), name=name, push_to=ev.get('focus_point'))
+            if not label:
+                return base
+            key = digest({'base': base.name, 'label': label, 'tl': self.tl})
+            out = self.cache / f'seg-img-{key[:16]}.mp4'
+            if not out.exists():
+                png = strip_png(label, self.W, self.H, self.cache / f'strip-{key[:16]}.png')
+                run([ffmpeg(), '-y', '-v', 'error', '-i', str(base), '-i', str(png),
+                     '-filter_complex', '[0:v][1:v]overlay=0:H-h,format=yuv420p[v]', '-map', '[v]', *self.video_args(), str(out)])
+            return out
         if src_path not in self._sizes:   # design/91 N15: the source's shape decides fill or bars
             try:
                 self._sizes[src_path] = frame_size(src_path)

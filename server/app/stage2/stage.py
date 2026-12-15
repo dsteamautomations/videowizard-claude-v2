@@ -185,17 +185,32 @@ def prepare(conn, store, user, run, outputs):
     session = session_of(store, run, create=True)
     words = timing['words']
     clips = {c['id']: c for c in media_o['summary']['clips']}
+    images = {i['id']: i for i in (media_o['summary'].get('images') or [])}
     cards, rows, landmarks, entities, policy, identities, other_count = [], [], set(), [], None, [], []
     from ..analysis import sentence_beats
     spoken_script = [b['text'] for b in sentence_beats(script)]   # the sentences the clip study numbered
     for o in outputs:
         if o['stage'] != 'analysis' or o['unit'] is None or o['summary'].get('excluded'):
             continue
-        if o['summary'].get('contract_version') != 'clip-log-v1':
-            raise Problem(409, 'NOT_ALLOWED', 'Options need clip-log-v1 analysis (procedure version 2).')
+        cv = o['summary'].get('contract_version')
+        if cv not in ('clip-log-v1', 'image-log-v1'):
+            raise Problem(409, 'NOT_ALLOWED', 'Options need clip-log-v1 or image-log-v1 analysis (procedure version 3).')
         ref = next((f for f in o['files'] if f['name'].endswith('.evidence.json')), None)
         doc = load_json(store, ref['key'])
-        log, clip = doc['log'], clips.get(o['unit'])
+        log = doc['log']
+        if cv == 'image-log-v1':
+            img = images.get(o['unit'])
+            if not img:
+                continue
+            identities.append(doc['identity'])
+            by_sentence = P.study_sentences(doc['identity'], len(spoken_script))
+            if doc['identity'].get('fit_unit') == 'sentence' and not by_sentence:
+                other_count.append(img['name'])
+            cards.append({'clip_id': img['id'], 'clip_name': img['name'], 'media_kind': 'image', 'descriptive_name': log.get('descriptive_name'), 'lines': log.get('summary_card_lines') or []})
+            rows.append(P.image_sub_clip_row(img, log, doc.get('solved') or {}, timeline(run)['fps'], by_sentence))
+            landmarks.update((log.get('continuity_and_story') or {}).get('world_landmarks_and_props') or [])
+            continue
+        clip = clips.get(o['unit'])
         if not clip:
             continue
         if log.get('sub_clips'):   # SK, 23 Nov 2026 (VW-25): which pieces are allowed is the server's own rule and costs nothing; a stored study is judged by today's rule, under the policy it was studied with
@@ -949,6 +964,50 @@ def _cues_for(store, run, entry):
     return _CUES[k]
 
 
+def repeat_conflicts(sl, decisions):
+    """Lane 2 (design/225 §3.6): live duplicate check across currently selected shots, alternatives, and swaps.
+    Returns (conflicts_list, by_slide_map) so both /review/data and `vw master decide` surface repeats immediately."""
+    def _dec(key):
+        return decisions.get(key) or decisions.get(key.upper()) or {}
+
+    selected = []
+    for s in sl:
+        lab = str(s['no'])
+        t = s.get('type')
+        d = _dec(lab)
+        act = d.get('action')
+        if t == 'shot':
+            if act in ('KEEP', 'TRIM') and s.get('sub_clip_id'):
+                selected.append((lab, s['title'], s['sub_clip_id'], s.get('clip') or s['sub_clip_id']))
+            elif act == 'SWAP' and (d.get('swap') or {}).get('sub_clip_id'):
+                sw = d['swap']
+                selected.append((lab, s['title'], sw['sub_clip_id'], sw.get('clip') or sw['sub_clip_id']))
+        elif t == 'alternative':
+            parent = str(s.get('of') or '')
+            if _dec(parent).get('action') == 'REJECT' and act == 'KEEP' and s.get('sub_clip_id'):
+                selected.append((lab, s['title'], s['sub_clip_id'], s.get('clip') or s['sub_clip_id']))
+        elif t == 'ai' and act == 'SWAP' and (d.get('swap') or {}).get('sub_clip_id'):
+            sw = d['swap']
+            selected.append((lab, s['title'], sw['sub_clip_id'], sw.get('clip') or sw['sub_clip_id']))
+    by_sub = {}
+    for item in selected:
+        by_sub.setdefault(item[2], []).append(item)
+    conflicts, by_slide = [], {}
+    for sid, group in by_sub.items():
+        if len(group) < 2:
+            continue
+        clip_name = group[0][3]
+        slides = [g[0] for g in group]
+        titles = [g[1] for g in group]
+        conflicts.append({'sub_clip_id': sid, 'clip': clip_name, 'slides': slides, 'titles': titles,
+                          'text': f"{clip_name} repeats across {' and '.join(titles)}"})
+        for lab, title, _, _ in group:
+            others_ = [(o_lab, o_title) for o_lab, o_title, _, _ in group if o_lab != lab]
+            for o_lab, o_title in others_:
+                by_slide.setdefault(lab, []).append({'other_slide': o_lab, 'other_title': o_title, 'text': f'Repeats with {o_title}'})
+    return conflicts, by_slide
+
+
 def review_view(conn, store, run):
     """design/62: what the review page shows. The current version's rows with their answers and lines, the review film of that version
     when it is rendered (with every row's start and end), the render state otherwise, and whether the options are recorded.
@@ -966,6 +1025,10 @@ def review_view(conn, store, run):
         return {'state': 'old_form', 'message': e.message}
     _refresh(conn, store, run, session)
     rows = _slide_rows(sl, session.get('decisions') or {}, timeline(run)['fps'])
+    conflicts, by_slide = repeat_conflicts(sl, session.get('decisions') or {})
+    for row in rows:
+        if by_slide.get(row['slide']):
+            row['repeats'] = by_slide[row['slide']]
     r = session['renders'].get('review') or {}
     film, cues = None, {}
     is_current = bool(r) and r.get('digest') == entry['digest']
@@ -976,7 +1039,7 @@ def review_view(conn, store, run):
     return {'state': 'prepared', 'version': entry['version'], 'digest': entry['digest'], 'slides': rows, **_progress(rows), 'film': film, 'cues': cues,
             'render': ({'status': r.get('status'), 'error': r.get('error'), 'current': is_current} if r else None),
             'accepted': bool(accepted) and accepted.get('digest') == entry['digest'], 'approved_by': accepted.get('approved_by'), 'master_built': bool(session.get('master')),
-            'second_look': entry.get('second_look'), 'balance': _balance(store, run, session, None, sl)}   # design/129 P4
+            'second_look': entry.get('second_look'), 'balance': _balance(store, run, session, None, sl), 'repeats': conflicts}   # design/129 P4; design/225 §3.6
 
 
 def master_state(master, render, exists):
@@ -1069,7 +1132,9 @@ def decide(conn, store, user, run, slide_no, action, note, edit, sub_clip_id=Non
     session['master'] = None
     save_session(store, run, session)
     progress = _progress(_slide_rows(sl, session['decisions'], timeline(run)['fps']))
+    conflicts, _ = repeat_conflicts(sl, session['decisions'])
     return {'slide': lab, 'type': s['type'], 'action': action, 'decided': progress['answered'], 'of': progress['of'], **more,
+            **({'repeats': conflicts} if conflicts else {}),
             **({'options_approved': True} if approved_now else {})}
 
 
@@ -1248,7 +1313,16 @@ def build_master(conn, store, user, run):
                 gaps.append({'shot_id': gid, 'start_frame': cursor, 'end_frame': cursor + n, 'passage_ids': passages, 'reason': f"{ev.get('intent', '')} | narration: {spoken(cursor, cursor + n)}"})
                 cursor += n
                 continue
-            events.append({'kind': 'event', 'beat_id': b['beat_id'], 'approved_from_option': o['option_number'], **{k2: ev[k2] for k2 in ('sub_clip_id', 'source_in_frame', 'source_out_frame', 'timeline_frames')},
+            row_meta = rows.get(ev['sub_clip_id']) or {}
+            is_img = row_meta.get('media_kind') == 'image'
+            base_fields = {'sub_clip_id': ev['sub_clip_id'], 'timeline_frames': ev['timeline_frames']}
+            if is_img:
+                base_fields.update({'media_kind': 'image', 'image_id': row_meta.get('image_id') or row_meta.get('clip_id'),
+                                    'motion': ev.get('motion') or 'push_in', 'focus_point': row_meta.get('focus_point') or [0.5, 0.5],
+                                    'has_readable_text': bool(row_meta.get('has_readable_text'))})
+            else:
+                base_fields.update({'source_in_frame': ev['source_in_frame'], 'source_out_frame': ev['source_out_frame']})
+            events.append({'kind': 'event', 'beat_id': b['beat_id'], 'approved_from_option': o['option_number'], **base_fields,
                            'crop': ev.get('crop', 'full'), 'hold_last_frame': bool(ev.get('hold_last_frame')), 'a2_intervals': ev.get('a2_intervals') or [], 'marker': ev.get('marker'),
                            'timeline_in_frame': cursor, 'timeline_out_frame': cursor + n, 'edited': ev.get('edited'), 'reuse_approved': bool(ev.get('reuse_approved')),
                            **({'from_alternative': ev['from_alternative']} if ev.get('from_alternative') else {}),

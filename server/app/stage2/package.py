@@ -269,6 +269,44 @@ def sub_clip_row(clip, log, sub, timeline_fps, n_sentences=0):
             'editorial_ideas': sub.get('editorial_ideas') or [], **own_lines(sub, n_sentences)}   # design/193 R3
 
 
+def image_sub_clip_row(image, log, solved, timeline_fps, n_sentences=0):
+    """Lane 2 (design/225): options-package candidate row for an analysed client still image."""
+    cam = log.get('camera_and_optics') or {}
+    comp = log.get('composition') or {}
+    story = log.get('continuity_and_story') or {}
+    sub_like = {'continuity_and_story': story}
+    eye = comp.get('eye_grid') or 'Mid_Center'
+    return {
+        'sub_clip_id': f"{image['id']}:IMG", 'log_sub_clip_id': 'IMG', 'clip_id': image['id'], 'clip_name': image['name'],
+        'media_kind': 'image', 'image_id': image['id'], 'source_fps': str(timeline_fps),
+        'source_width': image.get('width'), 'source_height': image.get('height'),
+        'in_frame': 0, 'out_frame': 0, 'in_s': 0.0, 'out_s': 0.0, 'duration_s': 0.0,
+        'handles': {'video_handle_frames_before': 0, 'video_handle_frames_after': 0},
+        'grade': log.get('usability_grade') or 'A', 'shot_role': log.get('shot_role') or 'ESTABLISHING',
+        'client_safe': solved.get('client_safe', True), 'risk_flags': list(solved.get('risk_flags') or []), 'risk_flags_waived': [],
+        'has_readable_text': bool(solved.get('has_readable_text')), 'focus_point': list(solved.get('focus_point') or [0.5, 0.5]),
+        'max_safe_zoom': float(solved.get('max_safe_zoom') or 1.0),
+        'native_shot_size': cam.get('native_shot_size') or 'WS', 'effective_shot_size': cam.get('native_shot_size') or 'WS',
+        'camera_moves': [], 'eligibility': solved.get('eligibility') or 'ELIGIBLE_IMAGE',
+        'ruled_out_reason': solved.get('ruled_out_reason') or '', 'crop_rect': None, 'zoom': None, 'position': None,
+        'ui_path': None, 'still_eligible': True, 'entry_eye_grid': eye, 'exit_eye_grid': eye,
+        'screen_direction': 'Neutral', 'lighting': lighting_class(cam.get('lighting_and_weather')),
+        'color_group': cam.get('color_match_group_id'), 'energy': 3, 'min_hold_s': 1.5,
+        'action_peak': None, 'pairing_constraints': [], 'natural_cut_frames': [], 'accent_frames': [],
+        'primary_fits': story.get('primary_fit_for_beats') or [], 'secondary_fits': story.get('secondary_fit_for_beats') or [],
+        'beat_fit_basis': story.get('beat_fit_basis'), 'beat_fit_limits': story.get('beat_fit_limits'),
+        'landmarks': story.get('world_landmarks_and_props') or [], 'process_stage': story.get('process_stage'),
+        'outcome_state': '', 'action_completeness': 'STATIC_ENVIRONMENT', 'nat_sound': [], 'sfx_cues': [],
+        'speech': False, 'facts_match_visual': False, 'tc_confidence': 'HIGH', 'confidence': 1.0,
+        'stabilization_needed': False, 'horizon_rotation_deg': 0.0,
+        'editorial_ideas': log.get('editorial_ideas') or [],
+        'descriptive_name': log.get('descriptive_name') or image['name'],
+        'visual_observed': log.get('visual_observed') or log.get('overview') or '',
+        'lighting_and_weather': cam.get('lighting_and_weather') or '',
+        **own_lines(sub_like, n_sentences),
+    }
+
+
 def scene_fits(rows, windows, paragraphs):
     """design/125 P8: after the scenes are approved, a row fits a scene directly when the clip study put it in primary for a paragraph whose words
     fall inside that scene, related when in secondary, and by chapter when its process_stage is the scene's chapter. paragraphs: the script beat id
