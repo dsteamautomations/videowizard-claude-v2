@@ -4,6 +4,8 @@ cut of a new film waits for the answer (films started before this release skip i
 library round (stage2), and its repeats caught before the paid study (L2). Unmark and re-mark by any team member on the client, with their words."""
 import json
 import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from fractions import Fraction
 from pathlib import Path
@@ -105,10 +107,13 @@ def mark(conn, store, user, run, outputs, generic_names, quote, ffmpeg='ffmpeg')
     if run.get('client_id'):
         media = next(o for o in outputs if o['stage'] == 'media' and o['unit'] is None)
         clips = {c['id']: c for c in media['summary']['clips']}
+        if store is not None and len(rows) > 1:
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                descs = dict(zip([r['clip_id'] for r in rows], pool.map(lambda r: _description(store, r), rows)))
+        else:
+            descs = {r['clip_id']: _description(store, r) for r in rows}
         for r in rows:
             c = clips[r['clip_id']]
-            prior = conn.execute('select fingerprint from vw2_library where client_id=%s and sha256=%s', (run['client_id'], c['sha256'])).fetchone()
-            fp = prior['fingerprint'] if prior and prior['fingerprint'] else fingerprint(store, run, c, ffmpeg)
             conn.execute('''insert into vw2_library(client_id, sha256, name, generic, films, description, media_key, evidence_key, contract, clip, fingerprint, marked)
                             values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                             on conflict (client_id, sha256) do update set generic = vw2_library.generic or excluded.generic, name = excluded.name,
@@ -116,15 +121,58 @@ def mark(conn, store, user, run, outputs, generic_names, quote, ffmpeg='ffmpeg')
                               description = excluded.description, evidence_key = coalesce(excluded.evidence_key, vw2_library.evidence_key), contract = excluded.contract,
                               fingerprint = coalesce(vw2_library.fingerprint, excluded.fingerprint), marked = case when excluded.generic then excluded.marked else vw2_library.marked end,
                               updated_at = now()''',
-                         (run['client_id'], c['sha256'], c['name'], r['name'] in wanted, Json([run.get('code') or str(run['id'])]), Json(_description(store, r)),
+                         (run['client_id'], c['sha256'], c['name'], r['name'] in wanted, Json([run.get('code') or str(run['id'])]), Json(descs[r['clip_id']]),
                           f"{run['id']}/media/{c['name']}", r.get('evidence_key'), r.get('contract'),
                           Json({k: c.get(k) for k in ('duration_s', 'width', 'height', 'fps', 'rotation_deg', 'has_audio', 'bytes', 'color_transfer', 'codec', 'pix_fmt', 'bit_rate')}),
-                          Json(fp) if fp else None, Json({'by': answer['by'], 'quote': quote, 'at': answer['at']}) if r['name'] in wanted else None))
+                          None, Json({'by': answer['by'], 'quote': quote, 'at': answer['at']}) if r['name'] in wanted else None))
             stored += 1
     else:
         answer['skipped'] = 'no client on this run: nothing stored'
     conn.execute("update vw2_runs set film = coalesce(film, '{}'::jsonb) || jsonb_build_object('library', %s::jsonb) where id=%s", (Json(answer), run['id']))
     return {'stored': stored, 'generic': wanted, 'skipped': answer.get('skipped')}
+
+
+def backfill_fingerprints(conn, store, run, clips, ffmpeg='ffmpeg'):
+    """Defect 104: compute missing clip frame fingerprints outside the HTTP mark() transaction."""
+    if not run.get('client_id') or not clips:
+        return 0
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        fps = list(pool.map(lambda c: (c, fingerprint(store, run, c, ffmpeg)), clips))
+    updated = 0
+    for c, fp in fps:
+        if not fp:
+            continue
+        conn.execute('update vw2_library set fingerprint=%s, updated_at=now() where client_id=%s and sha256=%s and fingerprint is null',
+                     (Json(fp), run['client_id'], c['sha256']))
+        updated += 1
+    return updated
+
+
+def backfill_fingerprints_async(store, run, outputs, ffmpeg='ffmpeg'):
+    """Defect 104: run fingerprint backfill in a background daemon thread so `vw library mark` never times out."""
+    if not run.get('client_id'):
+        return
+    media = next((o for o in outputs if o['stage'] == 'media' and o['unit'] is None), None)
+    clips = list(((media or {}).get('summary') or {}).get('clips') or [])
+    if not clips:
+        return
+
+    def _work():
+        try:
+            from .db import connect
+            with connect() as conn:
+                missing = {r['sha256'] for r in conn.execute(
+                    'select sha256 from vw2_library where client_id=%s and sha256 = any(%s) and fingerprint is null',
+                    (run['client_id'], [c['sha256'] for c in clips])).fetchall()}
+            todo = [c for c in clips if c['sha256'] in missing]
+            if not todo:
+                return
+            with connect() as conn:
+                backfill_fingerprints(conn, store, run, todo, ffmpeg)
+        except Exception as exc:   # noqa: BLE001
+            print(f'brandlib fingerprint backfill failed: {exc}', flush=True)
+
+    threading.Thread(target=_work, daemon=True, name=f"brandlib-fp-{run.get('code', run['id'])}").start()
 
 
 def unmark(conn, user, run, name, quote, generic=False):

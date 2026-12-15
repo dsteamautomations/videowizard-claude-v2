@@ -1228,7 +1228,10 @@ def post_library_known(run_id: UUID, body: Shas, user=User, conn=DB):
 def post_library_mark(run_id: UUID, body: LibraryMark, user=User, conn=DB):
     run = core.load_run(conn, user, run_id, lock=True)
     outputs = core.current_outputs(conn, run['id'])
-    status, resp = core.with_receipt(conn, user, body_dict(body), lambda: (200, brandlib.mark(conn, storage(), user, run, outputs, body.generic, body.quote, settings().FFMPEG_EXECUTABLE)))
+    store = storage()
+    status, resp = core.with_receipt(conn, user, body_dict(body), lambda: (200, brandlib.mark(conn, store, user, run, outputs, body.generic, body.quote, settings().FFMPEG_EXECUTABLE)))
+    if status == 200 and run.get('client_id'):
+        brandlib.backfill_fingerprints_async(store, run, outputs, settings().FFMPEG_EXECUTABLE)
     return Response(resp, status_code=status)
 
 
