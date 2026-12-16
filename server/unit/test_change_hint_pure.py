@@ -32,7 +32,7 @@ def full():
                 guides={'B02_SH2': {'stills': [{'id': 'st1', 'status': 'approved'}, {'id': 'st0', 'status': 'superseded'}]}},
                 spec_approvals={'B02_SH3': {'digest': 'x'}}, selections={'B02_SH2': {'job_id': 'job-4'}})
     jobs = [job(1, 'ref1', 'openai'), job(2, 'ref2', 'openai', status='rejected'), job(3, 'B02_SH2', 'video', at=10, duration_seconds=5, resolution='360p'),
-            job(4, 'B02_SH2', 'video', at=20, duration_seconds=5, resolution='720p'), job(5, 'B02_SH2', 'guide-still'), job(6, 'B02_SH3', 'motion', minutes=6),
+            job(4, 'B02_SH2', 'video', at=20, duration_seconds=5, resolution='720p'), job(5, 'B02_SH2', 'guide-still'), job(6, 'B02_SH3', 'drawn', minutes=6),
             job(7, 'B06_SH1', 'video', duration_seconds=4, resolution='720p'), job(8, 'mascot-1', 'mascot'), job(9, 'B02_SH2', 'video', mascot=True, duration_seconds=3)]
     return s, jobs
 

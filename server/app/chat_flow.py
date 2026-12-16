@@ -1998,6 +1998,8 @@ def _waiting_cards(ctx):
     items, specs = [], None
     for n, w in enumerate(rows, 1):
         kind, group, it = w['kind'], w['group'], w['item']
+        if ctx.get('only') and str(it) not in ctx['only'] and str(group) not in ctx['only']:   # defect 111: an answer from the page needs its own card, not every card that waits
+            continue
         where = f'{n} of {len(rows)} waiting'
         ref = session['references'].get(it)
         if kind == 'question to answer':
