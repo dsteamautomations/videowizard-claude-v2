@@ -46,14 +46,18 @@ def _shot_of(session, job):
 
 def _made(session, jobs, shots, after=None, kinds=None):
     """The live jobs of these shots: (how many by kind, their money, the minutes they took). `after`: only jobs ordered later than this one."""
-    pr, count, money, seconds = V.prices(), {}, 0.0, 0.0
-    for j in jobs:
+    pr, count, money, seconds, drawn = V.prices(), {}, 0.0, 0.0, set()
+    for j in sorted(jobs, key=lambda j: str(j.get('created_at') or ''), reverse=True):   # the newest first: a drawing counts once, with its last render
         kind = ('picture' if j['provider'] in V.IMAGE_JOB_PROVIDERS + ('guide-still',) else 'take' if j['provider'] == 'video'
-                else 'drawing' if j['provider'] in ('drawn', 'motion') else None)
+                else 'drawing' if j['provider'] == 'drawn' else None)   # 'motion' is a check or a snapshot of a drawing, never a drawing (VW-40, 16 Dec 2026)
         if not kind or j['status'] in DEAD or _shot_of(session, j) not in shots or (kinds and kind not in kinds):
             continue
         if after is not None and not (j.get('created_at') and after.get('created_at') and j['created_at'] > after['created_at']):
             continue
+        if kind == 'drawing':
+            if _shot_of(session, j) in drawn:
+                continue
+            drawn.add(_shot_of(session, j))
         count[kind] = count.get(kind, 0) + 1
         req = j.get('request') or {}
         money += (V.image_cost_inr(j.get('cost'), pr) if kind == 'picture'

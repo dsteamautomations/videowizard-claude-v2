@@ -8,6 +8,7 @@ import json
 from datetime import datetime
 from uuid import UUID
 
+from psycopg.errors import QueryCanceled
 from psycopg.types.json import Json
 
 from .config import settings
@@ -239,12 +240,19 @@ def try_lock(conn, run_id):
     return bool(row and row['got'])
 
 
+RUN_BUSY = ('The server is still saving an earlier request for this film (a Send with many answers can take a few minutes), so this one was not done. '
+            'Nothing is lost and this is not a defect: wait a minute, then do the same thing again.')   # defect 106
+
+
 def load_run(conn, user, run_id, lock=False, stage=None, shots=()):
     row = conn.execute('select * from vw2_runs where id = %s', (run_id,)).fetchone()
     if not row:   # SK, 23 Nov 2026: every signed-in member of the application opens every film (sign-in admits members only); before, its owner and Admins
         raise Problem(404, 'NOT_FOUND', 'Run not found.')
     if lock:
-        conn.execute('select pg_advisory_xact_lock(hashtextextended(%s, 0))', ('run:' + str(run_id),))
+        try:
+            conn.execute('select pg_advisory_xact_lock(hashtextextended(%s, 0))', ('run:' + str(run_id),))
+        except QueryCanceled:   # defect 106: the database stops a wait at its statement timeout (2 minutes); nothing of this call was done
+            raise Problem(409, 'RUN_BUSY', RUN_BUSY) from None
         need_free(open_defect_rows(conn, run_id), stage, shots)   # design/48 O.2; release 3, C6: a write waits for the builder only when an open defect holds it
     return row
 

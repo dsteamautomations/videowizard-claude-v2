@@ -1110,7 +1110,9 @@ def _pictures_answer(ctx, a, choice, words):
     that content (stale). A choice not on the line, or words missing where the button needs them, is refused with the line's own sentence."""
     # design/221: an answer on the page that opened is taken while a redo is made. The critic's point 2: the id carries the check as shown; an id of
     # a round written before the mark (0.118.0) is taken only while nothing of the item goes against its check, else it is stale and asked again
-    item = next((i for i in CF._waiting_items({**ctx, 'page': True}) if i.get('_line') and (i['id'] == a.get('item') or (i.get('_bare') == a.get('item') and not i.get('_against')))), None)
+    # defect 111 (VW-40, 16 Dec 2026): first the card of this answer alone (`only`), then, when it is not found, every card, as before. Every card for every answer took 12 minutes for 77 answers
+    mine = lambda **only: next((i for i in CF._waiting_items({**ctx, 'page': True, **only}) if i.get('_line') and (i['id'] == a.get('item') or (i.get('_bare') == a.get('item') and not i.get('_against')))), None)
+    item = mine(only=str(a.get('item') or '')) or mine()
     if not item:
         return None
     buttons = item['_line']['buttons']
