@@ -426,8 +426,8 @@ class PushPlace(Write):   # 9 Dec 2026: where a still's strong push-in ends, in 
     quote: str = Field(default='', max_length=600)
 
 
-class RoundStart(Write):   # design/79 Q1
-    elements: list[dict[str, Any]] = Field(min_length=1, max_length=80)
+class RoundStart(Write):   # design/79 Q1; defect 105 (0.147.4): raised 80 -> 120 for longer 7+ min films
+    elements: list[dict[str, Any]] = Field(min_length=1, max_length=120)
 
 
 class RoundDone(Write):
@@ -1669,7 +1669,7 @@ class PageAnswer(Strict):   # design/204: one answer the operator gave on the ar
 
 
 class PageAnswers(Write):
-    answers: list[PageAnswer] = Field(default_factory=list, max_length=80)
+    answers: list[PageAnswer] = Field(default_factory=list, max_length=120)
 
 
 @app.post('/api/runs/{run_id}/visuals/page')
@@ -2017,7 +2017,7 @@ class TrialFrames(Write):
 
 class Looks(Write):
     by: str = Field(max_length=20)
-    things: list[dict[str, Any]] = Field(min_length=1, max_length=80)
+    things: list[dict[str, Any]] = Field(min_length=1, max_length=120)
 
 
 @app.get('/api/runs/{run_id}/visuals/digest')
@@ -2098,7 +2098,7 @@ from . import ref_sets   # here, not in the import line at the top: the block of
 
 class RoundLooks(Write):   # `vw visuals round --looks <file>`
     by: str = 'assistant'
-    sets: list[dict[str, Any]] = Field(min_length=1, max_length=80)
+    sets: list[dict[str, Any]] = Field(min_length=1, max_length=120)
 
 
 class RoundRest(Write):   # `vw visuals round --rest --quote "<their words>"`
@@ -2106,7 +2106,7 @@ class RoundRest(Write):   # `vw visuals round --rest --quote "<their words>"`
 
 
 class RoundRewrite(Write):   # `vw visuals round --rewrite out/round-rewrites.json`
-    rows: list[dict[str, Any]] = Field(min_length=1, max_length=80)
+    rows: list[dict[str, Any]] = Field(min_length=1, max_length=120)
 
 
 @app.get('/api/runs/{run_id}/visuals/round/looks')
@@ -2151,7 +2151,7 @@ def visuals_round_rest(run_id: UUID, body: RoundRest, user=User, conn=DB):
 
 
 class RoundThings(Write):   # design/216b: `vw visuals round --things work/visuals/things.json`
-    rows: list[dict[str, Any]] = Field(min_length=1, max_length=80)
+    rows: list[dict[str, Any]] = Field(min_length=1, max_length=120)
 
 
 @app.get('/api/runs/{run_id}/visuals/round/things')
