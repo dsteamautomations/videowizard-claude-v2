@@ -1,6 +1,6 @@
 # Lane 2 Requirements: Client Images in Media Upload, Analysis & Options
 
-**Status:** Draft — waiting for SK's approval before any code or tests are written.  
+**Status:** Implemented for release `0.148.0` / tool `0.126.0` (peer-review fixes applied 16 Dec 2026; awaiting final deploy sign-off).  
 **Lane / Branch:** Lane 2 (`vw2-images`, branch `lane/images`, target release `0.148.0` / tool `0.126.0`).  
 **Date:** 15 Dec 2026.
 

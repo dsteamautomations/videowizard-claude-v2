@@ -474,9 +474,11 @@ def render(conn, store, user, run):
             row = rows[ev['sub_clip_id']]
             if ev.get('media_kind') == 'image' or row.get('media_kind') == 'image':
                 raw_m = ev.get('motion') or 'push_in'
-                items.append({'kind': 'still', 'file': {'name': row['clip_name'], 'key': f"{run['id']}/media/{row['clip_name']}", 'sha256': row.get('sha256') or ''},
+                clip_meta = (s2.get('package') or {}).get('clips', {}).get(row['clip_id']) or {}
+                img_sha = row.get('sha256') or clip_meta.get('sha256') or ''
+                items.append({'kind': 'still', 'file': {'name': row['clip_name'], 'key': clip_meta.get('key') or f"{run['id']}/media/{row['clip_name']}", 'sha256': img_sha},
                               'timeline_frames': ev['timeline_frames'], 'normalised_key': key(run, f"normalised/{ev['sub_clip_id'].replace(':', '-')}-{ev['timeline_in_frame']}.mp4"),
-                              'motion': 'none' if raw_m == 'static' else raw_m, 'graphic': False, 'name': row['clip_name'],
+                              'motion': 'none' if raw_m == 'static' else raw_m, 'graphic': False, 'text': bool(row.get('has_readable_text')), 'name': row['clip_name'],
                               'dissolve_into_next': ev.get('dissolve_into_next') or 0,
                               **({'push_to': ev['focus_point']} if ev.get('focus_point') else {})})
                 continue

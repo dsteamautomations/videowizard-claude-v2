@@ -167,7 +167,8 @@ def balance(options, decisions, sl, rows, targets, tl_fps):
         for i, ev in enumerate(o['events']):
             s = shot.get((o['option_number'], i))
             d = (decisions.get(str(s['no'])) if s else None) or {}
-            if not s or ev.get('blank') or d.get('action') in ('REJECT', 'SWAP') or ev.get('sub_clip_id') not in rows:
+            if (not s or ev.get('blank') or ev.get('media_kind') == 'image' or d.get('action') in ('REJECT', 'SWAP')
+                    or ev.get('sub_clip_id') not in rows or rows[ev['sub_clip_id']].get('media_kind') == 'image'):
                 total += ev['timeline_frames']
                 continue
             row = rows[ev['sub_clip_id']]

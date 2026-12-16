@@ -3164,12 +3164,14 @@ def options_package(m):
 
 
 def event_frames(ev, rows, fps):
-    """An event's length on the timeline: a blank's timeline_frames; a real shot's source frames at the timeline's rate (as the server counts).
+    """An event's length on the timeline: a blank's or client image's timeline_frames; a real video shot's source frames at the timeline's rate (as the server counts).
     KeyError for a piece the package does not hold."""
     from fractions import Fraction
     if ev.get('blank'):
         return int(ev.get('timeline_frames') or 0)
     row = rows[ev.get('sub_clip_id')]
+    if ev.get('media_kind') == 'image' or row.get('media_kind') == 'image':
+        return int(ev.get('timeline_frames') or 0)
     return int(round((int(ev['source_out_frame']) - int(ev['source_in_frame'])) * Fraction(str(fps)) / Fraction(str(row['source_fps']))))
 
 

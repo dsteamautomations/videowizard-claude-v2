@@ -1,6 +1,6 @@
 # 226 · Treatment & Plan — Media Images Wiring, Deduplication, and Operator Leeway (15 Dec 2026)
 
-Status: Draft for SK approval (Lane 2, `vw2-images` / `lane/images`).
+Status: Implemented for release `0.148.0` / tool `0.126.0` (peer-review fixes applied 16 Dec 2026; awaiting final deploy sign-off).
 Builds on `design/225-images-in-media-analysis-options-requirements-15-dec.md`.
 
 ---

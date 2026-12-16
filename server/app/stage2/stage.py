@@ -266,7 +266,8 @@ def prepare(conn, store, user, run, outputs):
     pk = P.build(run, production, windows, cards, rows, landmarks, entities, rules, timeline(run), policy or {}, procedure.get('prompt') or '', narration)
     saved = save_json(store, key(run, 'package.json'), pk)
     session['package'] = {**saved, 'digest': digest({k: pk[k] for k in ('beats', 'sub_clips', 'timeline', 'policy', 'narration')}), 'beats': windows, 'timeline': timeline(run), 'policy': policy or {},
-                          'narration_key': next(f['key'] for f in voice_o['files'] if f['name'] == 'narration.mp3'), 'clips': {c['id']: c for c in media_o['summary']['clips']},
+                          'narration_key': next(f['key'] for f in voice_o['files'] if f['name'] == 'narration.mp3'),
+                          'clips': {c['id']: c for c in list(media_o['summary'].get('clips') or []) + list(media_o['summary'].get('images') or [])},
                           'narration': {k: plan[k] for k in ('pieces', 'total_frames', 'fps', 'cuts')}}
     save_session(store, run, session)
     eligible = sum(1 for r in rows if r['eligibility'].startswith('ELIGIBLE'))
@@ -619,7 +620,18 @@ def _event_items(session, pk, events, rows):
     items = []
     for ev in events:
         row = rows[ev['sub_clip_id']]
-        clip = session['package']['clips'][row['clip_id']]
+        clip = session['package']['clips'].get(row['clip_id']) or {'id': row['clip_id'], 'name': row['clip_name'], 'sha256': row.get('sha256') or ''}
+        if ev.get('media_kind') == 'image' or row.get('media_kind') == 'image':
+            items.append({
+                'kind': 'event', 'media_kind': 'image', 'sub_clip_id': ev['sub_clip_id'],
+                'clip': {'id': clip['id'], 'name': clip['name'], 'sha256': clip.get('sha256') or row.get('sha256') or '',
+                         'fps': row['source_fps'], **({'key': clip['key']} if clip.get('key') else {})},
+                'timeline_frames': ev['timeline_frames'],
+                'motion': ev.get('motion') or 'push_in',
+                'focus_point': ev.get('focus_point') or row.get('focus_point') or [0.5, 0.5],
+                'has_readable_text': bool(row.get('has_readable_text')),
+            })
+            continue
         crop = row['crop_rect'] if ev.get('crop') in ('solver', 'hands_only') else None
         items.append({'kind': 'event', 'sub_clip_id': ev['sub_clip_id'], 'clip': {'id': clip['id'], 'name': clip['name'], 'sha256': clip['sha256'], 'fps': row['source_fps'],
                                                                                    'rotation_deg': row.get('horizon_rotation_deg') or 0.0, 'hdr': str(clip.get('color_transfer') or '').lower() in ('arib-std-b67', 'smpte2084'),
@@ -900,7 +912,10 @@ def trim_room(store, run, slide_no):
     if not s or s['type'] != 'shot':
         fail(f'A trim is for a footage shot; #{lab} is not one.')
     ev = _shot_event(doc, s)
-    return {'slide': lab, 'text': RV.room_text(ev['source_in_frame'], ev['source_out_frame'], _row(store, session, ev['sub_clip_id'])[1],
+    row = _row(store, session, ev['sub_clip_id'])[1]
+    if ev.get('media_kind') == 'image' or row.get('media_kind') == 'image':
+        fail(f'#{lab} is a client image and has no source frames to trim; change its hold duration in the options.')
+    return {'slide': lab, 'text': RV.room_text(ev['source_in_frame'], ev['source_out_frame'], row,
                                                ev.get('short'), bool(ev.get('hold_last_frame')), ev.get('match'))}
 
 
@@ -964,9 +979,12 @@ def _cues_for(store, run, entry):
     return _CUES[k]
 
 
-def repeat_conflicts(sl, decisions):
-    """Lane 2 (design/225 §3.6): live duplicate check across currently selected shots, alternatives, and swaps.
-    Returns (conflicts_list, by_slide_map) so both /review/data and `vw master decide` surface repeats immediately."""
+def repeat_conflicts(sl, decisions, doc=None, doc_loader=None):
+    """Lane 2 (design/225 §3.6): live duplicate check across currently selected shots, alternatives, and swaps,
+    using the exact same Q4 / design/125 O7 rule as `validator.validate_master`: a later, non-overlapping part
+    of the same video sub-clip in the same scene (beat) is NOT a repeat, and approved reuse is allowed.
+    `doc_loader` is called lazily ONLY when two selected rows actually share a sub-clip, so normal page loads
+    skip reading the version document."""
     def _dec(key):
         return decisions.get(key) or decisions.get(key.upper()) or {}
 
@@ -978,31 +996,84 @@ def repeat_conflicts(sl, decisions):
         act = d.get('action')
         if t == 'shot':
             if act in ('KEEP', 'TRIM') and s.get('sub_clip_id'):
-                selected.append((lab, s['title'], s['sub_clip_id'], s.get('clip') or s['sub_clip_id']))
+                selected.append((lab, s['title'], s['sub_clip_id'], s.get('clip') or s['sub_clip_id'], s, d, None))
             elif act == 'SWAP' and (d.get('swap') or {}).get('sub_clip_id'):
                 sw = d['swap']
-                selected.append((lab, s['title'], sw['sub_clip_id'], sw.get('clip') or sw['sub_clip_id']))
+                selected.append((lab, s['title'], sw['sub_clip_id'], sw.get('clip') or sw['sub_clip_id'], s, d, sw))
         elif t == 'alternative':
             parent = str(s.get('of') or '')
             if _dec(parent).get('action') == 'REJECT' and act == 'KEEP' and s.get('sub_clip_id'):
-                selected.append((lab, s['title'], s['sub_clip_id'], s.get('clip') or s['sub_clip_id']))
+                selected.append((lab, s['title'], s['sub_clip_id'], s.get('clip') or s['sub_clip_id'], s, d, None))
         elif t == 'ai' and act == 'SWAP' and (d.get('swap') or {}).get('sub_clip_id'):
             sw = d['swap']
-            selected.append((lab, s['title'], sw['sub_clip_id'], sw.get('clip') or sw['sub_clip_id']))
+            selected.append((lab, s['title'], sw['sub_clip_id'], sw.get('clip') or sw['sub_clip_id'], s, d, sw))
     by_sub = {}
     for item in selected:
         by_sub.setdefault(item[2], []).append(item)
+    if not any(len(g) >= 2 for g in by_sub.values()):
+        return [], {}
+    if doc is None and doc_loader is not None:
+        doc = doc_loader()
+    opts_by_no = {o['option_number']: o for o in (doc or {}).get('options') or []}
+
+    def _ev_info(s, d, sw=None):
+        o = opts_by_no.get(s.get('option_number')) if opts_by_no else None
+        beat_id = (o or {}).get('beat_id') or s.get('beat_id')
+        if sw:
+            return beat_id, sw.get('source_in_frame'), sw.get('source_out_frame'), False, sw.get('media_kind') == 'image' or str(sw.get('sub_clip_id') or '').endswith(':IMG')
+        ev = None
+        if o and s.get('event_index') is not None:
+            evs = o.get('events') or []
+            if 0 <= s['event_index'] < len(evs):
+                base = evs[s['event_index']]
+                if s.get('type') == 'alternative':
+                    alts = base.get('alternatives') or []
+                    ai = s.get('alt_index')
+                    if isinstance(ai, int) and 0 <= ai < len(alts):
+                        ev = alts[ai]
+                    else:
+                        ev = next((a for a in alts if a.get('sub_clip_id') == s.get('sub_clip_id')), None)
+                else:
+                    ev = base
+        ev = ev or {}
+        src_in = ev.get('source_in_frame') if ev else s.get('source_in_frame')
+        src_out = ev.get('source_out_frame') if ev else s.get('source_out_frame')
+        if d.get('action') == 'TRIM' and d.get('edit') and isinstance(src_in, int) and isinstance(src_out, int):
+            try:
+                e = RV.parse_edit(d['edit'])
+                src_in, src_out = src_in + e['in'], src_out + e['out']
+            except Exception:
+                pass
+        reuse_ok = bool(ev.get('reuse_approved') or s.get('reuse_approved') or (isinstance(ev.get('note'), dict) and ev['note'].get('kind') == 'reuse'))
+        is_img = bool(ev.get('media_kind') == 'image' or s.get('media_kind') == 'image' or str(s.get('sub_clip_id') or '').endswith(':IMG'))
+        return beat_id, src_in, src_out, reuse_ok, is_img
+
     conflicts, by_slide = [], {}
-    for sid, group in by_sub.items():
-        if len(group) < 2:
+    for sid, raw_group in by_sub.items():
+        if len(raw_group) < 2:
             continue
-        clip_name = group[0][3]
-        slides = [g[0] for g in group]
-        titles = [g[1] for g in group]
+        group = [(lab, title, sub_id, cname, *_ev_info(s, d, sw)) for lab, title, sub_id, cname, s, d, sw in raw_group]
+        bad = []
+        seen_prev = None
+        for cur in group:
+            # cur = (lab, title, sid, clip_name, beat_id, src_in, src_out, reuse_ok, is_img)
+            if seen_prev is not None:
+                same_beat_later = (not cur[8] and seen_prev[4] and seen_prev[4] == cur[4]
+                                   and isinstance(seen_prev[6], int) and isinstance(cur[5], int) and seen_prev[6] <= cur[5])
+                if not cur[7] and not same_beat_later:
+                    if seen_prev not in bad:
+                        bad.append(seen_prev)
+                    bad.append(cur)
+            seen_prev = cur
+        if len(bad) < 2:
+            continue
+        clip_name = bad[0][3]
+        slides = [g[0] for g in bad]
+        titles = [g[1] for g in bad]
         conflicts.append({'sub_clip_id': sid, 'clip': clip_name, 'slides': slides, 'titles': titles,
                           'text': f"{clip_name} repeats across {' and '.join(titles)}"})
-        for lab, title, _, _ in group:
-            others_ = [(o_lab, o_title) for o_lab, o_title, _, _ in group if o_lab != lab]
+        for lab, title, *_ in bad:
+            others_ = [(o_lab, o_title) for o_lab, o_title, *_ in bad if o_lab != lab]
             for o_lab, o_title in others_:
                 by_slide.setdefault(lab, []).append({'other_slide': o_lab, 'other_title': o_title, 'text': f'Repeats with {o_title}'})
     return conflicts, by_slide
@@ -1025,7 +1096,7 @@ def review_view(conn, store, run):
         return {'state': 'old_form', 'message': e.message}
     _refresh(conn, store, run, session)
     rows = _slide_rows(sl, session.get('decisions') or {}, timeline(run)['fps'])
-    conflicts, by_slide = repeat_conflicts(sl, session.get('decisions') or {})
+    conflicts, by_slide = repeat_conflicts(sl, session.get('decisions') or {}, doc_loader=lambda: load_json(store, entry['file']['key']))
     for row in rows:
         if by_slide.get(row['slide']):
             row['repeats'] = by_slide[row['slide']]
@@ -1132,7 +1203,7 @@ def decide(conn, store, user, run, slide_no, action, note, edit, sub_clip_id=Non
     session['master'] = None
     save_session(store, run, session)
     progress = _progress(_slide_rows(sl, session['decisions'], timeline(run)['fps']))
-    conflicts, _ = repeat_conflicts(sl, session['decisions'])
+    conflicts, _ = repeat_conflicts(sl, session['decisions'], doc)
     return {'slide': lab, 'type': s['type'], 'action': action, 'decided': progress['answered'], 'of': progress['of'], **more,
             **({'repeats': conflicts} if conflicts else {}),
             **({'options_approved': True} if approved_now else {})}
@@ -1155,6 +1226,8 @@ def _trim(ev, edit, row, tl_fps, title):
     SK, 25 Nov 2026 (VW-25 issue 3b): the limits are the one rule in review.limits, so a shot marked `short` may go down to 1.0 s, and a
     normal shot has the two exceptions of the proposal's check (a still frame held at the end, a cut that ends where a reported camera move
     starts). Older way retired: the rule written out here, without those two exceptions."""
+    if ev.get('media_kind') == 'image' or row.get('media_kind') == 'image':
+        fail(f"{title} is a client image and has no source frames to trim; change its hold duration in the options.")
     e = RV.parse_edit(edit)
     short, held, match = ev.get('short'), bool(ev.get('hold_last_frame')), ev.get('match')
     room = '. ' + RV.room_text(ev['source_in_frame'], ev['source_out_frame'], row, short, held, match)   # SK, 23 Nov 2026: a refused trim says what the shot can lose and gain

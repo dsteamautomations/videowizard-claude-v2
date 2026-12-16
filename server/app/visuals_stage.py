@@ -766,19 +766,24 @@ def supplied_plan(run, plan, pictures, session=None):
     as already placed in the film so they are not falsely flagged as unused."""
     if pictures is None or core.footage_of(run) != 'none' or 'still' not in film.routes(run):   # SK, 2 Dec 2026: on a film without stills a picture of theirs has no shot to fill
         return []
-    client_imgs = (session or {}).get('client_images') or []
+    raw_client = (session or {}).get('client_images') or {}
+    client_imgs = list(raw_client.values()) if isinstance(raw_client, dict) else list(raw_client)
     have = {str(p).lower() for p in pictures}
     for ci in client_imgs:
-        for key_name in (ci.get('filename'), ci.get('image_id')):
+        if not isinstance(ci, dict):
+            continue
+        for key_name in (ci.get('filename'), ci.get('name'), ci.get('image_id'), ci.get('id')):
             if key_name:
                 have.add(str(key_name).lower())
                 have.add(Path(str(key_name)).name.lower())
     master_ids = {str(e.get('image_id') or '').lower() for e in (session or {}).get('first_cut_events') or [] if e.get('media_kind') == 'image' and e.get('image_id')}
     in_master = set(master_ids)
     for ci in client_imgs:
-        cid = str(ci.get('image_id') or '').lower()
+        if not isinstance(ci, dict):
+            continue
+        cid = str(ci.get('image_id') or ci.get('id') or '').lower()
         if ci.get('in_master') or (cid and cid in master_ids):
-            for key_name in (ci.get('filename'), ci.get('image_id')):
+            for key_name in (ci.get('filename'), ci.get('name'), ci.get('image_id'), ci.get('id')):
                 if key_name:
                     in_master.add(str(key_name).lower())
                     in_master.add(Path(str(key_name)).name.lower())

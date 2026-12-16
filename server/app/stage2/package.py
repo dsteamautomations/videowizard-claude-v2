@@ -278,6 +278,7 @@ def image_sub_clip_row(image, log, solved, timeline_fps, n_sentences=0):
     eye = comp.get('eye_grid') or 'Mid_Center'
     return {
         'sub_clip_id': f"{image['id']}:IMG", 'log_sub_clip_id': 'IMG', 'clip_id': image['id'], 'clip_name': image['name'],
+        'sha256': image.get('sha256') or '',
         'media_kind': 'image', 'image_id': image['id'], 'source_fps': str(timeline_fps),
         'source_width': image.get('width'), 'source_height': image.get('height'),
         'in_frame': 0, 'out_frame': 0, 'in_s': 0.0, 'out_s': 0.0, 'duration_s': 0.0,
@@ -430,7 +431,10 @@ def build(run, production, beats, cards, rows, landmarks, entities, learned_rule
                                                                                          {'blank': True, 'timeline_frames': 75, 'intent': 'what the AI video or animation must show',
                                                                                           'considered': [{'sub_clip_id': '', 'why': 'wrong action|wrong object|already used|claim or number|too short|unusable crop|contradicts the words|other',
                                                                                                           'words': 'only for other'}],
-                                                                                          'none_fit': 'instead of considered, when no eligible piece fits these sentences at all'}],
+                                                                                          'none_fit': 'instead of considered, when no eligible piece fits these sentences at all'},
+                                                                                         {'sub_clip_id': '<image_id>:IMG', 'media_kind': 'image', 'timeline_frames': 75,
+                                                                                          'motion': 'push_in|push_out|pan|static (never pan when has_readable_text is true)',
+                                                                                          'match': 'direct|b_roll', 'evidence': 'the image log fields showing this photo fits the words; hold at least 1.5 s'}],
                                                                               'reasoning': 'why these sub-clips, which log fields drove it', 'log_fields_cited': ['SUB_x.primary_fit_for_beats'],
                                                                               'best_unchosen': {'sub_clip_id': '', 'rule': 'the rule that excluded it'},
                                                                               'steps': [{'step_id': 'BEAT_01.S1', 'event': 1, 'why': 'the logged action, process_stage or outcome_state that shows this step',

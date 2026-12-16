@@ -270,10 +270,10 @@ def media_prepare(ws, procedure, prior, known=None, has_footage='own'):   # know
         extra = {}
         if images:
             extra = {'images': img_shown, 'images_duplicates_skipped': img_skipped, 'images_detail_file': 'work/media-images.json',
-                     'listing': '\n'.join(img_lines + [f'{len(images)} image(s)' + (f' · {img_skipped} duplicate skipped' if img_skipped else '')])}
+                     'listing': '\n'.join(img_lines + [f'{len(images)} image(s) (will be uploaded and sent for paid analysis)' + (f' · {img_skipped} duplicate skipped' if img_skipped else '')])}
         msg = 'This film has no camera footage of its own: there is nothing to list or upload. Show the operator `vw shape`, ask the shape and the rate, record them, then record this step.'
         if images:
-            msg = f"This film has no camera footage of its own, and in/ holds {len(images)} image(s) to upload and analyse. Show the operator `vw shape`, confirm the images, record the shape, then record this step."
+            msg = f"This film has no camera footage of its own, and in/ holds {len(images)} image(s) that will be uploaded and sent for paid analysis. Show the operator `vw shape`, confirm the images (including that they will be uploaded and analysed), record the shape, then record this step."
         if pictures:
             msg += f' in/ also holds {pictures} other picture file(s) (.pdf/.svg/.tif): leave them for visuals.'
         return {'prompt': procedure.get('prompt') or '', 'steps': procedure.get('steps') or [], 'clips': [], 'footage': 'none', 'pictures_seen': pictures, 'prepared_at': stamp(ws, 'media'),
@@ -320,7 +320,7 @@ def media_prepare(ws, procedure, prior, known=None, has_footage='own'):   # know
     if skipped:
         summary_parts.append(f'{skipped} duplicate skipped')
     if images:
-        summary_parts.append(f"{len(images)} image(s)" + (f' ({img_skipped} duplicate skipped)' if img_skipped else ''))
+        summary_parts.append(f"{len(images)} image(s) (will be uploaded and sent for paid analysis)" + (f' ({img_skipped} duplicate skipped)' if img_skipped else ''))
     summary_parts.append(f'{round(total_bytes / 1e6)} MB')
     lines.append(' · '.join(summary_parts))
     img_extra = {'images': img_shown, 'images_duplicates_skipped': img_skipped, 'images_detail_file': 'work/media-images.json'} if images else {}
@@ -329,7 +329,7 @@ def media_prepare(ws, procedure, prior, known=None, has_footage='own'):   # know
             'output_file': 'out/media.json', 'steps': procedure.get('steps') or [], 'copies_note': copies_note(clips),   # design/107 §6
             'camera_unknown_note': camera_unknown_note(clips),   # design/146 (the count is in the note; the answer stays under the size cap)
             'repeats': library_repeats(clips, known),   # design/147 L2: files the client's library already holds, exactly
-            'message': f"{len(clips)} clips" + (f", {len(images)} images" if images else '') + f", {round(total_bytes / 1e6)} MB; show the operator the listing and confirm it, then ask the camera sound, then record. Do not ask what the footage is: it is measured at visuals. The upload reports when it is done."}
+            'message': f"{len(clips)} clips" + (f", {len(images)} images (will be uploaded and sent for paid analysis)" if images else '') + f", {round(total_bytes / 1e6)} MB; show the operator the listing and confirm it, then ask the camera sound, then record. Do not ask what the footage is: it is measured at visuals. The upload reports when it is done."}
 
 
 def media_record(ws, procedure, prior, upload, camera_audio=None, note=None, progress=None, copies=None, shot_on=None, has_footage='own', shape=None):   # `footage` stays a retired word here (design/126 ME1)   # design/126 ME1: the footage is measured at visuals, not answered here

@@ -151,7 +151,7 @@ def motion_vf(motion, n, W, H, fps, per_frame, push=None, push_to=None):
                 f":d={1 if per_frame else int(n)}:s={W}x{H}:fps={fps}")
     z = 1 + MOTION_SHARE
     zoom = {'push_in': f'1+{MOTION_SHARE}*on/{m}', 'push_out': f'{z}-{MOTION_SHARE}*on/{m}'}.get(motion, f'{z}')
-    x = {'pan_left': f'(iw-iw/zoom)*(1-on/{m})', 'pan_right': f'(iw-iw/zoom)*on/{m}'}.get(motion, 'iw/2-(iw/zoom/2)')
+    x = {'pan_left': f'(iw-iw/zoom)*(1-on/{m})', 'pan_right': f'(iw-iw/zoom)*on/{m}', 'pan': f'(iw-iw/zoom)*on/{m}'}.get(motion, 'iw/2-(iw/zoom/2)')
     return f"zoompan=z='{zoom}':x='{x}':y='ih/2-(ih/zoom/2)':d={1 if per_frame else int(n)}:s={W}x{H}:fps={fps}"
 
 
