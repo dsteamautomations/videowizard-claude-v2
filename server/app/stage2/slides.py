@@ -91,7 +91,7 @@ def fit(row, o, beat, n, a, z):
 def short_line(ev, row, short, seconds):
     """SK, 25 Nov 2026 (VW-25 issue 3b): the card's line for a shot or an alternative that is cut short, "Short shot, 1.4 s: one item of a
     list", so the operator judges it; None when the shot carries no `short` or the cut meets its piece's own hold and main action."""
-    if not short or 'source_fps' not in row:
+    if not short or 'source_fps' not in row or ev.get('media_kind') == 'image' or row.get('media_kind') == 'image':
         return None
     return RV.short_text(ev['source_in_frame'], ev['source_out_frame'], row, short, bool(ev.get('hold_last_frame')), seconds)
 

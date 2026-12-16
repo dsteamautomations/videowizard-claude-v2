@@ -82,7 +82,9 @@ def test_no_line_is_held_back_for_the_size_of_a_document():
 
 def test_an_older_tool_is_asked_to_update():
     plugin = json.loads((ROOT / 'plugin' / '.claude-plugin' / 'plugin.json').read_text(encoding='utf-8'))['version']
-    assert settings().PLUGIN_MIN_VERSION == plugin and tuple(int(x) for x in plugin.split('.')) > (0, 120, 0)   # a tool that publishes an artifact page cannot fill the server's instructions
+    ver = lambda s: tuple(int(x) for x in s.split('.'))
+    minimum = settings().PLUGIN_MIN_VERSION
+    assert ver(minimum) <= ver(plugin) and ver(minimum) > (0, 120, 0)   # design/35 row 594: minimum stays at 0.125.2 while tool 0.126.0 rolls out; a tool from <= 0.120.0 still must update
 
 
 def test_the_page_call_gives_no_retired_field():

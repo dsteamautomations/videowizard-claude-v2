@@ -134,7 +134,7 @@ def test_review_view_with_photo_clip_and_trim_skips_doc_read_and_does_not_crash(
     """Peer review #2: review_view must work for every film (no NameError on `doc`), skip reading the version doc
     when no sub-clip repeats, and survive `review.balance` after a video trim when the cut also holds a photo."""
     import json
-    from app.stage2 import review as RV
+    from app.stage2 import review as RV, slides as SL
 
     class _MemStore:
         def __init__(self, files):
@@ -148,51 +148,48 @@ def test_review_view_with_photo_clip_and_trim_skips_doc_read_and_does_not_crash(
         def exists(self, k):
             return k in self.files
 
-    run = {'id': 'r1', 'code': 'VW-99', 'film': {'shape': {'fps': 25}}}
+    run = {'id': 'r1', 'code': 'VW-99', 'film': {'shape': {'value': 'horizontal', 'fps': 25}}}
     img_row = PK.image_sub_clip_row(
         {'id': 'img01', 'name': 'arch.jpg', 'sha256': 'a' * 64, 'width': 1920, 'height': 1080, 'media_kind': 'image'},
         {'usability_grade': 'A', 'shot_role': 'DETAIL'}, {'eligibility': 'ELIGIBLE_IMAGE'}, 25,
     )
     vid_row = {'sub_clip_id': 'c1:S1', 'clip_id': 'c1', 'clip_name': 'clip1.mp4', 'source_fps': '25',
                'in_frame': 0, 'out_frame': 250, 'min_hold_s': 1.5, 'handles': {'video_handle_frames_before': 0, 'video_handle_frames_after': 0}}
-    pk = {'beats': [{'beat_id': 'B1', 'target_beat_frames': 200}], 'sub_clips': [vid_row, img_row], 'timeline': {'fps': 25}}
+    pk = {'beats': [{'beat_id': 'B1', 'title': 'Opening', 'timeline_start_frame': 0, 'target_beat_frames': 200}],
+          'sub_clips': [vid_row, img_row], 'timeline': {'fps': 25}, 'cards': [], 'narration': {'words': []}}
     doc = {'options': [{'option_number': 1, 'beat_id': 'B1', 'events': [
         {'sub_clip_id': 'c1:S1', 'source_in_frame': 10, 'source_out_frame': 110, 'timeline_frames': 100, 'match': 'direct'},
         {'sub_clip_id': 'img01:IMG', 'media_kind': 'image', 'timeline_frames': 100, 'motion': 'push_in', 'match': 'direct'},
     ]}]}
-    sl = [
-        {'no': '1', 'type': 'scene', 'title': 'Scene 1', 'number': 1, 'frames': 200},
-        {'no': '1.1', 'type': 'shot', 'title': 'Scene 1 · Shot 1', 'number': 1, 'option_number': 1, 'event_index': 0, 'sub_clip_id': 'c1:S1', 'clip': 'clip1.mp4', 'frames': 100},
-        {'no': '1.2', 'type': 'shot', 'title': 'Scene 1 · Shot 2', 'number': 1, 'option_number': 1, 'event_index': 1, 'sub_clip_id': 'img01:IMG', 'clip': 'arch.jpg', 'frames': 100, 'media_kind': 'image'},
-    ]
+    sl = SL.slides(doc, pk, 25)
     sess = {
         'current': 'd1',
         'package': {'key': 'r1/stage2/package.json', 'beats': pk['beats'], 'timeline': {'fps': 25}},
         'versions': [{'version': 1, 'digest': 'd1', 'file': {'key': 'r1/stage2/options-v1.json'}, 'slides': sl}],
         'decisions': {'1.1': {'action': 'TRIM', 'edit': 'in:0,out:-10'}, '1.2': {'action': 'KEEP'}},
-        'renders': {},
+        'renders': {}, 'inspections': {},
     }
     store = _MemStore({
         'r1/stage2/session.json': json.dumps(sess).encode(),
         'r1/stage2/package.json': json.dumps(pk).encode(),
-        'r1/stage2/options-v1.json': json.dumps(doc).encode(),
+        'r1/stage2/options-v1.json': json.dumps({'document': doc}).encode(),
     })
 
     # balance() handles a trimmed video shot alongside a photo shot without KeyError
     bal = RV.balance(doc['options'], sess['decisions'], sl, {'c1:S1': vid_row, 'img01:IMG': img_row}, {'B1': 200}, 25)
-    assert len(bal) == 1 and bal[0]['off'] == -10
+    assert len(bal) == 1 and bal[0]['beat_id'] == 'B1' and bal[0]['short'] is True and bal[0]['seconds'] == '0.4'
 
     # review_view() runs cleanly with a trimmed video shot + photo shot and reports zero false repeats
     view = S2.review_view(None, store, run)
     assert view['state'] == 'prepared' and view['repeats'] == []
-    assert len(view['balance']) == 1
+    assert len(view['balance']) == 1 and view['balance'][0]['beat_id'] == 'B1'
 
     # When there are NO trims and NO duplicate sub_clip_ids, review_view skips reading options-v1.json completely
     sess_no_trim = {**sess, 'decisions': {'1.1': {'action': 'KEEP'}, '1.2': {'action': 'KEEP'}}}
     store2 = _MemStore({
         'r1/stage2/session.json': json.dumps(sess_no_trim).encode(),
         'r1/stage2/package.json': json.dumps(pk).encode(),
-        'r1/stage2/options-v1.json': json.dumps(doc).encode(),
+        'r1/stage2/options-v1.json': json.dumps({'document': doc}).encode(),
     })
     view2 = S2.review_view(None, store2, run)
     assert view2['state'] == 'prepared' and 'r1/stage2/options-v1.json' not in store2.reads
