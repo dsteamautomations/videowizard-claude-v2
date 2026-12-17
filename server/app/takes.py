@@ -60,7 +60,7 @@ W = {
     'say_failed': '{n} could not be made: they are listed apart.', 'say_failed_one': '1 could not be made: it is listed apart.',
     'summary': '{n} to answer.', 'note': 'Answer each video, then press Send my answers.', 'nothing': 'Nothing waits for you now.',
     'failed': 'It could not be made. Claude tells you in the chat what happens to it.',
-    'page_later': 'The page opens when every video is made; before that, on each half hour, with the videos made 30 minutes or more earlier.',   # top five, item 4: the 30 is pictures.STUCK_MINUTES
+    'page_later': 'The page opens when every video is made; before that, on each quarter hour, with the videos made 15 minutes or more earlier.',   # top five, item 4: the 15 is pictures.SHOW_MINUTES
     # item 2: the assistant is told it can order now (until then: "It is ordered when that is approved; no order is taken before.", `pictures.W['stills_wait']`, which still holds for the still pictures of step 6)
     'stills_early': '{n} still{s} ({ids}) wait{w} for the approved reference{r} of: {names}. Order {it} now (`vw guide still --shot S --file still.json`): the server keeps the order and makes the picture by itself when {that} approved. Name every picture it is made from by its id, also one that still waits for its approval.',
     'stills_kept': '{n} still{s} {is_} ordered and wait{w} for the approved reference{r} of: {names}. The server makes {it} by itself when {that} approved. Order nothing again for {it}.',   # top five, item 2
@@ -346,9 +346,9 @@ def expected(session, plan, take_rows, now=None):
         state, job, aside = _state(session, plan, sh, take_rows, now)
         js = jobs_of(take_rows, sh['id'])
         stuck = None if STATE[state] in COMPLETE or aside else P.stuck_of(session, sh['id'], STUCK[state], [], js, _busy((session.get('guides') or {}).get(sh['id']) or {}, js), now)
-        # top five, item 4 (SK, 10 Dec 2026): a video made STUCK_MINUTES or more before the clock's last half hour is given while the others are being
+        # top five, item 4 (SK, 10 Dec 2026): a video made SHOW_MINUTES or more before the clock's last quarter hour is given while the others are being
         # made, as a picture of step 6 is (`pictures.waited`, fix set 19.2). (Until then: every take at the end; design/222, the critic's S1.)
-        late = state in ('done', 'stale') and bool(P.stuck_of(session, sh['id'], '', [], js, False, P._half_hour(now or P._now())))
+        late = state in ('done', 'stale') and bool(P.stuck_of(session, sh['id'], '', [], js, False, P._show_mark(now or P._now()), P.SHOW_MINUTES))
         out.append({'kind': 'take', 'id': sh['id'], 'name': name_of(g, sh, n, of), 'state': STATE[state], **({'job': job} if job else {}), **({'aside': True} if aside else {}),
                     **({'stuck': stuck} if stuck else {}), **({'waited': True} if late else {})})
     return out

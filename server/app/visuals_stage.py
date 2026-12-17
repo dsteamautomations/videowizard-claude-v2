@@ -3980,7 +3980,7 @@ def waiting(session, plan, code, take_rows, budget=None, gate=True):
                 add(sh['start_frame'], f"Take · {j['unit']}{title(sh)}", 'takes', j['unit'], str(j['id']), 'take to select')
     six = pictures.expected(session, plan, take_rows, now) if gate and round_v2(session) else []
     if not pictures.complete(six):   # design/221 row 18: step 6 is shown at the end, on the page (gate False: an answer given on the page that opened)
-        late = pictures.waited(six)   # fix set, section 19.2: made and checked 30 minutes or more before the last half hour: given now, in one group
+        late = pictures.waited(six)   # fix set, section 19.2: made and checked 15 minutes or more before the last quarter hour: given now, in one group
         early = lambda i: (session['references'].get(i['item']) or {}).get('parent_wanted')   # fix set A2.2: a picture another picture is made from is an early decision: its card, by rule
         items = [(a, i) for a, i in items if i['group'] in late or not (i['kind'] == 'graphics to approve' or (i['kind'] == 'picture to answer' and i['step'] == 'pictures' and not early(i))
                                                    or (i['kind'] == 'take to select' and route_of(shots.get(i['group']) or {'visual_type': ''}) == 'drawn'))]
@@ -3990,7 +3990,7 @@ def waiting(session, plan, code, take_rows, budget=None, gate=True):
         by_id = {str(j['id']): j for j in take_rows}
         seven = takes.expected(session, plan, take_rows, now)
         if not takes.complete(seven) or not pictures.settled(pictures.expected(session, plan, take_rows, now)):
-            due = pictures.waited(seven)   # top five, item 4 (SK, 10 Dec 2026): the videos made 30 minutes or more before the last half hour are given now, in one group (until then: none; the critic's S1)
+            due = pictures.waited(seven)   # top five, item 4 (SK, 10 Dec 2026): the videos made 15 minutes or more before the last quarter hour are given now, in one group (until then: none; the critic's S1)
             items = [(a, i) for a, i in items if not video(i) or (i['group'] in due and takes.answerable(session, plan, take_rows, i['group'], by_id[i['item']], now))]
         else:   # the second critic's points 1, 9: the page is open: each take only with its check (a remake too), and none of a shot with an open question
             items = [(a, i) for a, i in items if not video(i) or takes.answerable(session, plan, take_rows, i['group'], by_id[i['item']], now)]   # design/223: the newest video of a shot that waits for an answer (a video the operator spoke of earlier stays on its line)
@@ -9015,7 +9015,7 @@ def motion_verdict(store, user, run, outputs, body, conn=None):
     na = [{'rule': r['rule'], 'why': ' '.join(str(r.get('why') or '').split())[:500]} for r in rules if r['pass'] == NA]   # release 1, A4: a note for the operator, never a failed must: it holds nothing, no frame is fetched, no round is counted
     rec = {'sha256': sha, 'round': rnd, 'stranger': [str(x)[:500] for x in body.get('stranger') or []][:20] or list((prev or {}).get('stranger') or []) * same,
            'rules': [{k: (str(r.get(k))[:500] if k not in ('pass', 'carried') else r[k]) for k in ('n', 'group', 'rule', 'pass', 'class', 'kind', 'where', 'fix', 'need', 'why', 'carried', 'with_png') if k in r}
-                     for r in rules][:80],
+                     for r in rules],   # hotfix 0.148.1 (VW-40, 17 Dec 2026): all of them. Until then the first 80: a "not seen" rule after them was lost, so its answer was a refused round 4
            **({'label_musts': labels} if labels else {}), 'answered': answered((session.get('motion_projects') or {}).get(sha)), 'brief_at': brief_at,   # the critic's A1: the rules and brief it answered
            **({'still': True, **({'frame_key': frame} if frame else {}), **({'unseen': sorted(unseen)} if unseen else {})} if still else {'round_said': sent}), 'by': user['id'], 'at': datetime.now(timezone.utc).isoformat()}
     session.setdefault('motion_checks', {}).setdefault(shot['id'], []).append(rec)

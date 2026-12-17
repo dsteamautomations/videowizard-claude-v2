@@ -983,11 +983,11 @@ def _plan_step(ctx, built=True):
         # page back to a finished earlier step, and the assistant to the chat
         rows = V.take_jobs(ctx['conn'], ctx['run'])
         six = P.expected(ctx['session'], ctx['plan'], rows)   # design/221 row 18: the page only when everything is made
-        lines = (_pictures_lines(ctx) if built else [i for i in six if i['state'] == P.STATE['done']]) if P.complete(six) or P.waited(six) else None   # fix set, section 19.2: or, on the half hour, with what was made 30 minutes or more earlier
+        lines = (_pictures_lines(ctx) if built else [i for i in six if i['state'] == P.STATE['done']]) if P.complete(six) or P.waited(six) else None   # fix set, section 19.2: or, on the quarter hour, with what was made 15 minutes or more earlier
         if lines == [] and not P.complete(six):
             lines = None   # nothing of what waited has a line (an early card of the chat): the page stays closed, with the line of counts
         seven = T.expected(ctx['session'], ctx['plan'], rows)   # design/222: step 7, AI video, once step 6 has nothing left to answer; a film with no AI video has none
-        due = bool(P.waited(seven))   # top five, item 4 (SK, 10 Dec 2026): on the half hour, the videos made 30 minutes or more earlier, also while step 6 is being made with nothing of its own to show
+        due = bool(P.waited(seven))   # top five, item 4 (SK, 10 Dec 2026): on the quarter hour, the videos made 15 minutes or more earlier, also while step 6 is being made with nothing of its own to show
         if seven and (lines == [] or (lines is None and (P.settled(six) or due))):   # phase 4 part D: nor when what is left of step 6 is stuck, with nothing to answer
             mine = _takes_lines(ctx) if built and (T.complete(seven) or due) else None
             if mine is not None and not T.complete(seven) and not any(l.get('state') == 'open' for l in mine):

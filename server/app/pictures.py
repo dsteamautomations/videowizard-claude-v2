@@ -116,9 +116,9 @@ W = {
     'help': ['Each line on the left needs one answer. Answer them in any order, then press Send my answers.',
              'A still is a picture that fills one shot of the film. A graphic in steps is shown as it plays: step 1, then step 2. A drawn graphic is a short video; its frames are one click away.',
              'Your footage before and after the shot is shown so you can judge whether the new picture fits between them. It needs no answer.',
-             'This page opens when everything of the step is made; before that, on each half hour, with what was made 30 minutes or more earlier. Claude checked each picture and drawing first.'],
+             'This page opens when everything of the step is made; before that, on each quarter hour, with what was made 15 minutes or more earlier. Claude checked each picture and drawing first.'],
     # design/221 phase 4 (rows 18, 19): what step 6 must make, each thing's state, the line of counts, the page at the end
-    'page_later': 'The page opens when everything of step 6 is made; before that, on each half hour, with what was made 30 minutes or more earlier.',   # fix set 19.2: the 30 is STUCK_MINUTES
+    'page_later': 'The page opens when everything of step 6 is made; before that, on each quarter hour, with what was made 15 minutes or more earlier.',   # fix set 19.2: the 15 is SHOW_MINUTES
     'page_now': ('Everything of step 6 is made: the operator answers it on the page, in one visit: run `vw visuals page` instead; ask here only where the page '
                  'cannot be shown. '),
     'shown': '{name}: made and checked, {notes}. You judge it on the page with the others.',
@@ -1429,9 +1429,9 @@ def expected(session, plan, take_rows, now=None):
             busy = any(r.get('status') == 'generating' for r in made) or any(j.get('unit') == sid and j.get('status') in JOB_OPEN for j in take_rows or [])
             stuck = stuck_of(session, sid, STUCK['supplied' if kind == 'still' and sh.get('supplied') and state == 'none' else 'refs' if held and state == 'none' else state], made,
                              [j for j in take_rows or [] if j.get('unit') == sid], busy, now)
-        else:   # fix set, section 19.2 (SK, 8 Dec 2026; VW-29: 36 ready cards behind six things): a thing made and checked STUCK_MINUTES before the clock's last half hour
+        else:   # fix set, section 19.2 (SK, 8 Dec 2026; VW-29: 36 ready cards behind six things): a thing made and checked SHOW_MINUTES before the clock's last quarter hour
             late = STATE[state] == STATE['done'] and bool(stuck_of(session, sid, '', [r for r in refs if V.made_for(session, r) == sid], [j for j in take_rows or [] if j.get('unit') == sid], False,
-                                                                   _half_hour(now or _now())))
+                                                                   _show_mark(now or _now()), SHOW_MINUTES))
         out.append({'kind': kind, 'id': sid, 'name': V.coded(names, sid), 'state': STATE[state], **({'job': job} if job else {}), **({'due': due} if due else {}), **({'stuck': stuck} if stuck else {}),
                     **({'waited': True} if late else {}),
                     **({'supplied': sh['supplied']} if kind == 'still' and sh.get('supplied') else {}),   # release 3 (N4): it waits for the operator's own picture
@@ -1453,6 +1453,7 @@ def expected(session, plan, take_rows, now=None):
 # ---------- release 1 of 27 Nov 2026, phase 4 part D (SK): a thing that is stuck does not keep the page closed ----------
 
 STUCK_MINUTES = 30   # one number (SK, 27 Nov 2026), for the page of step 7 and, by his second decision, the page of step 6
+SHOW_MINUTES = 15    # hotfix 0.148.1 (SK, 17 Dec 2026): how long a made thing waits for its card, and the clock's marks the cards come at. Until then: STUCK_MINUTES for both
 JOB_OPEN = ('queued', 'running', 'submitted', 'storage_pending', 'submission_unknown')
 STUCK = {   # what a stuck thing waits for, one sentence for each state that is not complete
     'none': 'Nothing has been ordered for it since {since}. Ask the assistant why.',
@@ -1484,9 +1485,9 @@ def _marks(o):
             yield from _marks(x)
 
 
-def stuck_of(session, ident, sentence, refs, rows, busy, now=None):
+def stuck_of(session, ident, sentence, refs, rows, busy, now=None, minutes=STUCK_MINUTES):
     """Part D, rule 1: the one test of "stuck", for a shot of step 7 and a thing of step 6: nothing is queued or running for it (`busy`, said by
-    the caller) and nothing has happened for it for STUCK_MINUTES. None, or {'since', 'waits'}: since when, and what it waits for in one
+    the caller) and nothing has happened for it for `minutes` (STUCK_MINUTES). None, or {'since', 'waits'}: since when, and what it waits for in one
     sentence. "Since when" is the newest time recorded on the thing: in its own records of the session (any record filed under its id), on its
     pictures (`refs`) and on its jobs (`rows`); a thing with no time at all counts from the plan's last version or acceptance.
     Why: on VW-25 eleven paid takes waited about 25 hours for one shot. Retired: one unfinished thing keeping the page closed with no time limit."""
@@ -1495,7 +1496,7 @@ def stuck_of(session, ident, sentence, refs, rows, busy, now=None):
     own = [v[ident] for v in session.values() if isinstance(v, dict) and ident in v]
     at = max(_marks([own, list(refs), [dict(j) for j in rows]]), default=None) or max(_marks([session.get('versions'), session.get('accepted')]), default=None)
     now = now or _now()
-    if at is None or now - at < timedelta(minutes=STUCK_MINUTES):
+    if at is None or now - at < timedelta(minutes=minutes):
         return None
     since = at.strftime('%H:%M UTC') if at.date() == now.date() else f"{at.day} {at.strftime('%b, %H:%M UTC')}"
     return {'since': at.isoformat(), 'waits': sentence.format(since=since)}
@@ -1512,15 +1513,15 @@ def complete(items):
     return settled(items) and (not any(i.get('stuck') for i in items) or any(i['state'] == STATE['done'] for i in items))
 
 
-def _half_hour(now):
-    """The clock's last STUCK_MINUTES mark (10:00, 10:30, ...)."""
-    return now - timedelta(minutes=now.minute % STUCK_MINUTES, seconds=now.second, microseconds=now.microsecond)
+def _show_mark(now):
+    """The clock's last SHOW_MINUTES mark (10:00, 10:15, ...)."""
+    return now - timedelta(minutes=now.minute % SHOW_MINUTES, seconds=now.second, microseconds=now.microsecond)
 
 
 def waited(items):
     """Fix set, section 19.2 (SK, 8 Dec 2026): the things whose card is given while the rest of step 6 is still being made (in the chat and on the
-    page): those made and checked STUCK_MINUTES or more before the clock's last half hour. So the cards come in groups, on the half hour, each
-    30 to 60 minutes after its thing was made; never one by one as each thing is made. Retired: nothing of step 6 was shown while anything of it
+    page): those made and checked SHOW_MINUTES or more before the clock's last quarter hour. So the cards come in groups, on the quarter hour, each
+    15 to 30 minutes after its thing was made; never one by one as each thing is made. Retired: nothing of step 6 was shown while anything of it
     was still being made and moving (design/221 row 18; VW-29, 7 Dec: 36 ready cards held by six things, and held again each time the assistant
     touched one)."""
     return {i['id'] for i in items if i.get('waited')}

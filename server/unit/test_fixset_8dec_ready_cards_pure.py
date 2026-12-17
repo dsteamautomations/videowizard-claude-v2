@@ -1,8 +1,9 @@
 """Fix set, section 19.2 (SK, 8 Dec 2026; K080): one slow thing of step 6 no longer holds every ready card. VW-29, 7 Dec: 36 ready cards (22 pictures,
 14 drawings) waited behind six things that were being made again; each time the assistant touched one of the six, the cards closed again. The rule: a
-thing made and checked 30 minutes (`pictures.STUCK_MINUTES`, SK's one number of 27 Nov) or more before the clock's last half hour has its card given,
+thing made and checked 30 minutes (then `pictures.STUCK_MINUTES`) or more before the clock's last half hour has its card given,
 in the chat and on the page, while the other things are still being made. So cards come in groups on the half hour, each 30 to 60 minutes after its
-thing was made, never one by one. When everything is made, everything is shown at once, as before. Without a database."""
+thing was made, never one by one. When everything is made, everything is shown at once, as before. Without a database.
+Hotfix 0.148.1 (SK, 17 Dec 2026): the clock's quarter hour and 15 minutes (`pictures.SHOW_MINUTES`), so each card comes 15 to 30 minutes after its thing was made."""
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -18,15 +19,15 @@ PICS = {'S1': ['k1'], 'S2': ['k2'], 'G1': ['g1', 'g2', 'g3'], 'S3': ['k3']}
 DRAWN = {'D1': 'j1', 'D2': 'j2'}
 
 
-HALF_HOUR = P._half_hour          # the server's own function, kept before the fixture below holds the clock still
+HALF_HOUR = P._show_mark          # the server's own function, kept before the fixture below holds the clock still
 MARK = {}
 
 
 @pytest.fixture(autouse=True)
 def mark(monkeypatch):
-    """The clock's last half-hour mark, held still for the test, so no test depends on the minute it runs in. `ago` counts back from the mark."""
+    """The clock's last quarter-hour mark, held still for the test, so no test depends on the minute it runs in. `ago` counts back from the mark."""
     MARK['at'] = HALF_HOUR(datetime.now(timezone.utc))
-    monkeypatch.setattr(P, '_half_hour', lambda now: MARK['at'])
+    monkeypatch.setattr(P, '_show_mark', lambda now: MARK['at'])
 
 
 def ago(minutes):
@@ -90,7 +91,7 @@ def test_the_page_says_how_many_are_on_it_and_names_the_one_that_is_not(server):
     pg = emit(server)
     assert pg['layout']['count'] == P.W['count'].format(n=7, m=8)           # six lines and S5, which could not be made and is listed apart; S4 is the one missing
     out = P.W['help'][-1]
-    assert str(P.STUCK_MINUTES) in out and str(P.STUCK_MINUTES) in P.W['page_later']
+    assert str(P.SHOW_MINUTES) in out and str(P.SHOW_MINUTES) in P.W['page_later'] and 'quarter hour' in out
 
 
 def test_the_assistant_touching_the_slow_thing_does_not_close_the_cards_again(server):
@@ -103,8 +104,8 @@ def test_the_assistant_touching_the_slow_thing_does_not_close_the_cards_again(se
     assert cards(server) == ['D1', 'D2', 'G1', 'S1', 'S2', 'S3'] and emit(server)['open']
 
 
-def test_cards_come_in_groups_on_the_half_hour_not_one_by_one(server):
-    """A film with nothing stuck, its things made ten minutes apart: the list of cards changes at the half hours only (the team's complaint was
+def test_cards_come_in_groups_on_the_quarter_hour_not_one_by_one(server):
+    """A film with nothing stuck, its things made ten minutes apart: the list of cards changes at the quarter hours only (the team's complaint was
     approvals arriving one at a time, at random)."""
     base = MARK['at']
     for n, sid in enumerate(('S1', 'S2', 'G1', 'D1', 'D2', 'S3')):
@@ -117,17 +118,31 @@ def test_cards_come_in_groups_on_the_half_hour_not_one_by_one(server):
         if now != seen:
             changes.append((minutes, now))
             seen = now
-    assert changes == [(0, []), (30, ['G1', 'S1', 'S2']), (60, ['D1', 'D2', 'G1', 'S1', 'S2', 'S3'])]
+    assert changes == [(0, ['S1', 'S2']), (15, ['G1', 'S1', 'S2']), (30, ['D1', 'D2', 'G1', 'S1', 'S2']), (45, ['D1', 'D2', 'G1', 'S1', 'S2', 'S3'])]
 
 
-def test_the_half_hour_is_the_clocks_own():
+def test_the_quarter_hour_is_the_clocks_own():
     at = datetime(2026, 12, 7, 5, 47, 31, 250, tzinfo=timezone.utc)
-    assert HALF_HOUR(at) == datetime(2026, 12, 7, 5, 30, tzinfo=timezone.utc) and HALF_HOUR(at.replace(minute=29)) == datetime(2026, 12, 7, 5, 0, tzinfo=timezone.utc)
+    assert HALF_HOUR(at) == datetime(2026, 12, 7, 5, 45, tzinfo=timezone.utc) and HALF_HOUR(at.replace(minute=29)) == datetime(2026, 12, 7, 5, 15, tzinfo=timezone.utc)
+    assert HALF_HOUR(at.replace(minute=14)) == datetime(2026, 12, 7, 5, 0, tzinfo=timezone.utc) and HALF_HOUR(at.replace(hour=0, minute=3)) == datetime(2026, 12, 7, 0, 0, tzinfo=timezone.utc)
     assert HALF_HOUR(at.replace(minute=30, second=0, microsecond=0)) == at.replace(minute=30, second=0, microsecond=0)
 
 
-def test_at_29_minutes_the_cards_wait_as_before(server):
-    made(server, 29)
+def test_at_15_minutes_the_cards_are_given(server):
+    made(server, 15)
+    slow(server)
+    assert cards(server) == ['D1', 'D2', 'G1', 'S1', 'S2', 'S3'] and emit(server)['open']
+
+
+def test_not_moving_is_still_said_after_30_minutes_not_15(server):
+    """The showing and the warning were one number until 17 Dec 2026; only the showing changed."""
+    assert P.STUCK_MINUTES == 30 and '30 minutes' in P.STUCK_LEAD
+    still = lambda minutes: P.stuck_of({}, 'S9', 'since {since}', [{'asked_at': real_ago(minutes)}], [], False)
+    assert still(16) is None and still(29) is None and still(31)
+
+
+def test_at_14_minutes_the_cards_wait_as_before(server):
+    made(server, 14)
     slow(server)
     assert cards(server) == []
     pg = emit(server)
