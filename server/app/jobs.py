@@ -121,6 +121,20 @@ def claim(conn, provider, kind=None):
                            returning *''', (provider, kind, kind)).fetchone()
 
 
+FREE_RENDERS = ('render', 'motion', 'drawn', 'guide')   # made on this server, no paid call: safe to make again
+
+
+def requeue_cut_off(conn):
+    """Hotfix 0.148.1 (VW-40, 17 Dec 2026): the workers were stopped by force in the middle of a film; its job stayed "running", nobody worked on it, and a
+    new render was refused as "already rendering". Called once, by the main worker as it starts, before its children: nothing is being made then, so a
+    free render that says "running" was cut off and goes back in the queue. The third time it is failed, so a render that brings the workers down cannot
+    do so for ever. A paid job is never touched. Returns the rows."""
+    return conn.execute("""update vw2_jobs set status = case when attempt < 3 then 'queued' else 'failed' end,
+                           error = case when attempt < 3 then null else 'The server was stopped three times while this was being made. Ask the builder.' end,
+                           lease_until = null, updated_at = now()
+                           where status='running' and provider = any(%s) returning id, provider, unit, status""", (list(FREE_RENDERS),)).fetchall()
+
+
 def finish(conn, job_id, status, *, result=None, error=None, cost=None, retry_in=None):
     row = conn.execute('''update vw2_jobs set status=%s, result=coalesce(%s, result), error=%s, cost=coalesce(%s, cost),
                     lease_until=%s, updated_at=now() where id=%s returning run_id, stage, unit, request''',
