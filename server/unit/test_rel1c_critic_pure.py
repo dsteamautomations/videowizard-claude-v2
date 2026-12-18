@@ -319,6 +319,7 @@ def test_2_a_drawing_that_became_held_after_the_page_was_drawn_is_asked_again(mo
 
 
 def test_2_a_step_7_still_shown_not_checked_whose_failing_look_arrives_gets_a_new_card(held, monkeypatch):
+    monkeypatch.setattr(P, 'AUTO_REMAKE', True)
     s, p = session(), plan(shot('S1', title='Mason'))
     s['guides']['S1'] = guide(still='candidate', prompt=False)
     s['guides']['S1']['stills'][0]['asked_at'] = (P._now() - timedelta(minutes=40)).isoformat()

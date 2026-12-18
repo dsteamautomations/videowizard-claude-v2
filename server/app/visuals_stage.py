@@ -6120,12 +6120,15 @@ def push_why_not(run, plan, ref, shot):
     """9 Dec 2026: '' when the film will push this still in strongly, else why not. The two places that decide it, in one: `still_push.why_not` (what the
     record carries) and the render's own condition (`stage2/render.Renderer.still`: only a picture that fills the film's frame)."""
     from .stage2.render import fit
-    why = still_push.why_not(film.category(run), plan['elements'], shot, _still_text(shot, ref), picture=ref or {})
-    if why:
-        return why
     try:
         t = film.timeline(run)
     except Problem:
+        t = None
+    secs = still_push.shot_seconds(shot, (t or {}).get('fps') or 25)
+    why = still_push.why_not(film.category(run), plan['elements'], shot, _still_text(shot, ref), picture=ref or {}, seconds=secs)
+    if why:
+        return why
+    if not t:
         return "the film's shape is not recorded yet"
     return '' if fit(ref['width'], ref['height'], t['width'], t['height'])[0] else "the picture keeps bars in this film's frame"
 
@@ -6137,10 +6140,11 @@ def push_view(run, plan, ref, shot):
     if not ref or not shot or push_why_not(run, plan, ref, shot):
         return None
     t = film.timeline(run)
+    sh = still_push.share(still_push.shot_seconds(shot, t.get('fps') or 25))
     a = (ref['width'] / ref['height']) / (t['width'] / t['height'])   # over 1: the picture is wider than the film and loses its sides; under 1: its top and bottom
     crop = [round(50 * (1 - 1 / a), 3), 0, round(100 / a, 3), 100] if a > 1 else [0, round(50 * (1 - a), 3), 100, round(100 * a, 3)]
     to = still_push.place(ref, shot)
-    return {'to': to or [50.0, 50.0], 'mine': bool(ref.get('push_to')), **still_push.frame(still_push.SHARE, to), 'crop': crop}
+    return {'to': to or [50.0, 50.0], 'mine': bool(ref.get('push_to')), **still_push.frame(sh, to), 'crop': crop}
 
 
 def _take_push_place(run, plan, row, shot, to, user, quote):
@@ -7526,7 +7530,7 @@ def set_motion(store, user, run, outputs, shot_id, name, content, rules_text='',
             missing.append(PARTS_USE_VIEW.format(shot=shot_id, thing=thing, view=shot['drawing_spec']['view'], ids=', '.join(mine[e])))
         elif views and not placed(views):   # no stated view: one of the thing's views is enough (defect 56's fix, kept)
             missing.append(PARTS_USE.format(shot=shot_id, thing=thing, id=views[0]) if len(views) == 1 else PARTS_USE_ONE.format(shot=shot_id, thing=thing, ids=', '.join(views)))
-    need(not missing, ' '.join(dict.fromkeys(m.replace(PARTS_AGAIN, '') for m in missing)) + PARTS_AGAIN)   # each part once, the next step once
+    need(not missing, parts_missing_message(session, shot_id, missing))   # each part once, the next step once
     from . import pictures   # design/217 (C6): the rules of the brief, held by the server per project, so a fact check answers every one of them
     notes = pictures.notes_in(rules_text)
     need(not notes, NOT_A_RULE.format(lines='; '.join(f'"{n}"' for n in notes[:12])))   # design/221 row 15
@@ -7767,6 +7771,20 @@ PARTS_REJECTED = ('The operator rejected the shared parts: "{words}". Give these
                   '(`vw motion parts --file work/motion/parts/parts.svg`).')
 PARTS_ONE = 'This film has one drawn graphic: it has no shared parts. Brief it directly (`vw motion brief --shot S`).'
 PARTS_AGAIN = ' Change the drawing, then upload it again: the same file is refused again.'   # fix set M6: each of these refusals ends with the next step
+PARTS_REMOVED_WAY = (' If the operator asked to remove this, it is not a fault of the tool. Take it out of the shot in the plan (`vw visuals propose`), '
+                     'and send the parts sheet again if no other drawing uses the part. Do not file a ticket.')
+
+
+def _shot_has_correction(session, shot_id):
+    return (any(f.get('owner') == shot_id and f.get('verdict') in ('reject', 'fix') for f in (session.get('feedback') or []))
+            or bool(((session.get('motion_stills') or {}).get(shot_id) or {}).get('rejected'))
+            or (((session.get('motion_held') or {}).get(shot_id) or {}).get('answer') == 'reject')
+            or shot_id in (session.get('spec_corrections') or {}))
+
+
+def parts_missing_message(session, shot_id, missing):
+    msg = ' '.join(dict.fromkeys(m.replace(PARTS_AGAIN, '') for m in missing)) + PARTS_AGAIN
+    return msg + PARTS_REMOVED_WAY if _shot_has_correction(session, shot_id) else msg
 PARTS_USE_ONE = ('{shot} shows {thing} but uses none of its shared parts: place the view this drawing shows, one of {ids}, with <use href="#part-…"> '
                  '(drawn once for the whole film; do not redraw it).' + PARTS_AGAIN)
 PARTS_USE = '{shot} shows {thing} but does not use its shared part: place {id} with <use href="#{id}"> (drawn once for the whole film; do not redraw it).' + PARTS_AGAIN
@@ -9209,11 +9227,11 @@ def spec_words(spec, known_only=False):
 
 
 def brief_pictures(session, shot):
-    """design/134 2, 16: the approved pictures a drawn shot may place: its own elements' sheets and components, their golden pictures, and the style picture."""
+    """design/134 2, 16; SK 18 Dec 2026 (tickets 107 to 110): the approved pictures a drawn shot may place: its own elements' sheets, components and own (`supplied`) pictures, their golden pictures, and the style picture."""
     els = set(shot.get('element_ids') or [])
     gold = {golden_of(session, e) for e in els} - {None}
     return [(rid, r) for rid, r in session['references'].items() if r.get('status') == 'approved' and r.get('key')
-            and (r.get('kind') == 'style' or rid in gold or (r.get('kind') in ('component', 'sheet') and r.get('element_id') in els))]
+            and (r.get('kind') == 'style' or rid in gold or (r.get('kind') in ('component', 'sheet', 'supplied') and r.get('element_id') in els))]
 
 
 def picture_file(store, run, session, rid):
@@ -9494,16 +9512,20 @@ FOOTAGE_ASKED = '{name} is a footage shot: its clip is asked of the operator on 
 
 
 def clip_named(store, run, outputs, word):
-    """(id, clip) of the clip a word names: its id, else its file name (this film's own clips first, then the client's library; defect 59).
-    An unknown word, or a file name two clips share, is refused with the film's clips, each with its name and id.
-    Retired: "Unknown clip C." with nothing more, and a file name refused."""
+    """(id, clip) of the clip a word names: its id, else its file name, else its file name without extension when unique (fix 9, 18 Dec 2026).
+    When several clips fit, lists only those; when none fits, lists at most 10 names and the total count."""
     clips = {**library_clips(store, run), **media_clips(outputs)}
     word = str(word or '').strip()
     if word in clips:
         return word, clips[word]
-    same = [cid for cid, c in clips.items() if str(c.get('name') or '').lower() == word.lower()]
-    listed = '; '.join(f"{c.get('name')} (id {cid})" for cid, c in clips.items()) or 'none'
-    need(same, f'No clip of this film is called {word!r}. Its clips: {listed}.')
+    low = word.lower()
+    same = [cid for cid, c in clips.items() if str(c.get('name') or '').lower() == low]
+    if not same:
+        same = [cid for cid, c in clips.items() if Path(str(c.get('name') or '')).stem.lower() == low]
+    items = list(clips.items())
+    shown = '; '.join(f"{c.get('name')} (id {cid})" for cid, c in items[:10]) or 'none'
+    extra = f' (10 of {len(items)} clips shown)' if len(items) > 10 else ''
+    need(same, f'No clip of this film is called {word!r}. Its clips: {shown}{extra}.')
     need(len(same) == 1, f"{len(same)} clips are called {word!r}: give the id. " + '; '.join(f"{clips[c].get('name')} (id {c})" for c in same) + '.')
     return same[0], clips[same[0]]
 
@@ -9887,7 +9909,7 @@ def record_gap(conn, store, user, run, outputs, gap_id, quote):
             shots.append({'shot_id': s['id'], 'source': 'asset', 'kind': asset['kind'], 'placement': asset['placement'],
                           **({'media': {'kind': 'still', 'motion': s.get('motion') or 'push_in', 'graphic': s['visual_type'] in ('diagram', 'animation'),
                                         'text': _still_text(s, session['references'].get(asset.get('reference_id'))),
-                                        **still_push.media(film.category(run), plan['elements'], s, _still_text(s, session['references'].get(asset.get('reference_id'))), picture=session['references'].get(asset.get('reference_id')) or {})}} if asset['kind'] == 'still' else {})})   # design/89 B2; design/112 K4; 2 Dec 2026: a strong push
+                                        **still_push.media(film.category(run), plan['elements'], s, _still_text(s, session['references'].get(asset.get('reference_id'))), seconds=still_push.shot_seconds(s, (session.get('source') or {}).get('fps') or 25), picture=session['references'].get(asset.get('reference_id')) or {})}} if asset['kind'] == 'still' else {})})   # design/89 B2; design/112 K4; 2 Dec 2026: a strong push; 18 Dec 2026: limited by speed
         binding = session['bindings'].get(s['id']) or {}
         for eid, rows in binding.get('references', {}).items():
             for b in rows:

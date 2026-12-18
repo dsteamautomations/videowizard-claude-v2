@@ -6,7 +6,9 @@ Kept as before: a still that carries words (push in 5 % or stay), a frozen still
 (Until 2 Dec 2026: every moving still moved 5 % across its shot, design/89 B2, and every picture was ordered at the configured size, 2K.)"""
 import re
 
-SHARE = 0.65                         # the end of the push is 1.65 times closer than its start
+SHARE = 0.65                         # the end of the push is at most 1.65 times closer than its start
+RATE = 0.08                          # SK, 18 Dec 2026 (VW-40 fix 14): the push grows by at most 8 % of the picture a second
+MIN_SHARE = 0.05                     # at or below the usual 5 % move, media() returns {} so the still keeps the 5 % move
 CATEGORY = 'documentary-explainer'   # SK, 2 Dec 2026: filed under this category; the other categories keep the 5 % move
 TIER = '4K'
 MIN_SIDE = 2100                      # the shorter side of a picture big enough for the strong push (4K: 2160 and more; the usual sizes: 864 to 1536)
@@ -31,13 +33,32 @@ def strong(category, elements, shot, text=False):
             and not text and not shot.get('carries_text') and not shows_people(elements, shot))
 
 
-def media(category, elements, shot, text=False, picture=None):
+def shot_seconds(shot, fps=25):
+    """The shot's length in seconds from its frames (`(end_frame - start_frame) / fps`), or None when timing is not on the shot yet."""
+    a, b = (shot or {}).get('start_frame'), (shot or {}).get('end_frame')
+    if a is None or b is None or not fps:
+        return None
+    return (b - a) / float(fps)
+
+
+def share(seconds=None):
+    """The strong push-in's share from the shot's seconds: min(0.65, 0.08 * seconds), or the full 0.65 when timing is not known yet."""
+    if seconds is None:
+        return SHARE
+    return round(min(SHARE, RATE * max(0.0, float(seconds))), 6)
+
+
+def media(category, elements, shot, text=False, picture=None, seconds=None):
     """What the still's record carries for the render: {} for a still that moves as before. `picture` is the picture's own record: one made at the usual
-    size (before this build, or from another picture) or of unknown size keeps the small move, since the end of a strong push on it would be soft."""
+    size (before this build, or from another picture) or of unknown size keeps the small move, since the end of a strong push on it would be soft.
+    SK, 18 Dec 2026 (fix 14): limited by speed (`RATE = 0.08` a second, at most `SHARE`); at `0.05` or less, `{}` keeps the usual 5 % move."""
     if not strong(category, elements, shot, text) or (picture is not None and min(picture.get('width') or 0, picture.get('height') or 0) < MIN_SIDE):
         return {}
+    sh = share(seconds)
+    if sh <= MIN_SHARE:
+        return {}
     to = place(picture, shot)
-    return {'push': SHARE, **({'push_to': to} if to else {})}
+    return {'push': sh, **({'push_to': to} if to else {})}
 
 
 def place(picture, shot):
@@ -57,7 +78,7 @@ def frame(push, to=None):
             'hold': [round(100 * (m - half) / (1 - 2 * half), 3) for m in mid], 'zoom': 1 + push}
 
 
-def why_not(category, elements, shot, text=False, picture=None):
+def why_not(category, elements, shot, text=False, picture=None, seconds=None):
     """'' for a still that pushes in strongly (`media` gives the push), else why not, in plain words for the operator. The same conditions as `strong`
     and `media`, in the same order; test_push_place_pure holds the two together."""
     if category != CATEGORY:
@@ -73,6 +94,8 @@ def why_not(category, elements, shot, text=False, picture=None):
         return 'it carries words, and a strong push-in would cut into them'
     if shows_people(elements, shot):
         return 'it shows people'
+    if seconds is not None and share(seconds) <= MIN_SHARE:
+        return 'the shot is too short for a strong push-in'
     if picture is not None and min(picture.get('width') or 0, picture.get('height') or 0) < MIN_SIDE:
         return f"the picture is too small for a strong push-in ({picture.get('width') or '?'} x {picture.get('height') or '?'}): its end would be soft"
     return ''

@@ -113,7 +113,7 @@ def test_the_view_gives_the_box_the_held_point_and_the_films_crop_of_the_picture
     tall = big('k1', width=3840, height=2400)                                                    # 16:10 in a 16:9 film: cropped top and bottom, within the cap
     box = held(session(tall), plan(still()))
     v = V.push_view(RUN, box['p'], tall, box['p']['gaps'][0]['scenes'][0]['shots'][0])
-    assert v['to'] == [50.0, 50.0] and v['mine'] is False and v['zoom'] == 1.65 and v['box'] == P.frame(P.SHARE)['box']
+    assert v['to'] == [50.0, 50.0] and v['mine'] is False and v['zoom'] == pytest.approx(1 + P.share(4.6)) and v['box'] == P.frame(P.share(4.6))['box']
     assert v['crop'] == pytest.approx([0, 5, 100, 90], abs=0.01)                                # the film shows the middle nine tenths of its height
     same = big('k2')
     assert V.push_view(RUN, box['p'], same, still())['crop'] == [0, 0, 100, 100]
@@ -188,8 +188,8 @@ def test_10_the_line_of_a_strong_still_carries_the_box_and_the_shots_length(held
     item = _item(box, monkeypatch)
     push = item['_line']['push']
     assert '- ' + push['say'] in item['text'].split(chr(10))                                       # the chat's card says it too: the assistant learns the command from the card
-    assert push['to'] == [70.0, 40.0] and push['box'] == P.frame(P.SHARE, [70, 40])['box'] and push['hold'] == P.frame(P.SHARE, [70, 40])['hold']
-    assert push['zoom'] == 1.65 and push['crop'] == [0, 0, 100, 100] and push['seconds'] == 4.6 and push['mine'] is False   # 115 frames at 25 a second
+    assert push['to'] == [70.0, 40.0] and push['box'] == P.frame(P.share(4.6), [70, 40])['box'] and push['hold'] == P.frame(P.share(4.6), [70, 40])['hold']
+    assert push['zoom'] == pytest.approx(1 + P.share(4.6)) and push['crop'] == [0, 0, 100, 100] and push['seconds'] == 4.6 and push['mine'] is False   # 115 frames at 25 a second
     assert push['say'].startswith('This picture pushes in') and 'vw visuals push --shot S1' in push['say']
     assert set(push['words']) == {'head', 'play', 'edge', 'mine', 'back', 'large', 'crop'}
 

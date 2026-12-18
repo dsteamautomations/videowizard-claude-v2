@@ -475,6 +475,24 @@ def _dark_distinct(things):
     return out
 
 
+def _same_time_right(pr, who, h):
+    """SK, 18 Dec 2026 (fix 11): True when `who`'s right hand holds `pr` across the whole stretch `[from, to]` that `h` holds it."""
+    rights = [r for r in (pr.get('held') or []) if r.get('by') == f'{who}.right' and r['from'] < h['to'] - 1e-6 and r['to'] > h['from'] + 1e-6]
+    if not rights:
+        return False
+    t = h['from']
+    for r in sorted(rights, key=lambda x: x['from']):
+        if r['from'] <= t + 1e-6:
+            t = max(t, r['to'])
+    return t >= h['to'] - 1e-6
+
+
+def has_two_hands(spec):
+    """True when the layout shows a thing held by both hands of the same person at the same time."""
+    return any(isinstance(h, dict) and str(h.get('by') or '').endswith('.left') and _same_time_right(pr, h['by'].split('.')[0], h)
+               for pr in (spec.get('props') or []) for h in (pr.get('held') or []))
+
+
 def checks(spec, subjects=None, flat=True):
     """Every check that can be made on a description that has no shape problems, as rows {check, level, message}.
     level: 'refuse' (the rule is proven or SK's decision and the consultant's film kept it in every shot), 'warn', or 'info'.
@@ -556,11 +574,16 @@ def checks(spec, subjects=None, flat=True):
     for pr in props:
         for h in pr.get('held') or []:
             who, side = h['by'].split('.')
-            if side == 'left':
+            both = _same_time_right(pr, who, h) if side == 'left' else any(
+                l.get('by') == f'{who}.left' and _same_time_right(pr, who, l) for l in (pr.get('held') or []))
+            if side == 'left' and not both:
                 rows.append(_row('right_hand', 'refuse', f"{pr['name']} is held in {by[who]['name']}'s left hand. The right hand holds what the job uses."))
+            if side == 'left' and both:
+                continue
             pos, yaw, _ = person_at(by[who], h['from'])
             start = prop_at(spec, pr, max(0.0, h['from'] - 1e-3))
-            if _dot(_sub(start, pos), right_of(yaw)) < -0.05:
+            pick = _sub(start, h.get('grip') or (0.0, 0.0, 0.0)) if both else start
+            if _dot(_sub(pick, pos), right_of(yaw)) < -0.05:
                 rows.append(_row('right_hand', 'refuse', f"{pr['name']} is picked up from {by[who]['name']}'s left side. Put it on the person's right, within reach."))
 
     # nobody passes through anything (rule 62); faster than 2.5 m/s (rule 45) is a run: a warning since design/207. A thing on a path has no speed limit.

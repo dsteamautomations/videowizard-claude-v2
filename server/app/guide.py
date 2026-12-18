@@ -50,6 +50,15 @@ DIAGRAM_WORDS = ('The drawings are diagrams. Use them only for which way each pe
 RIGHT_HAND_WORDS = ('Right-handed staging: each person works with the right hand, which is on the camera\'s side of the body and fully visible. What that hand uses is in front of the body, '
                     'within easy reach with the elbow bent. No arm reaches backward, across the body or behind the shoulders; the body, the head and the working hand point the same way. '
                     'The left hand does nothing: it rests.')
+TWO_HANDS_WORDS = RIGHT_HAND_WORDS.replace('The left hand does nothing: it rests.',
+                                           'The right hand leads and the left hand supports the same thing; neither arm crosses the body.')
+
+
+def hand_words(spec):
+    """SK, 18 Dec 2026 (fix 11): the hand staging sentence for `request_still`, or '' when no hand works in the layout."""
+    if not any(p.get('hands') for p in (spec or {}).get('people') or []):
+        return ''
+    return TWO_HANDS_WORDS if G.has_two_hands(spec) else RIGHT_HAND_WORDS
 LOOK_WORDS = ('Image {n} is a look reference. Keep its look in your picture: its real surface textures, its light, its true colours and the way it reads as an ordinary photograph. '
               'Take nothing else from it: not the positions, not the arrangement, not the state of any thing, not the people. Where it differs from Image 1 or from the facts, Image 1 and the facts win.')
 # A1 (SK, 25 Nov 2026: "checker decides"): the operator's Yes on each layout drawing before its still is retired; the check's pass is the approval.
@@ -521,7 +530,7 @@ def request_still(conn, store, user, run, outputs, shot_id, prompt, parents, rep
 
         def build(how, block):
             return '\n'.join(x for x in [STILL_OPEN, marks_line(spec.get('marks'), 'image', fronts=G.fronted(spec)), how, DIAGRAM_WORDS, words, block, ' '.join(roles), size,
-                                         RIGHT_HAND_WORDS if any(p.get('hands') for p in spec.get('people') or []) else '',
+                                         hand_words(spec),
                                          ('What must be true:\n' + '\n'.join(f'- {f}' for f in facts)) if facts else '',
                                          LOOK_WORDS.format(n=len(inputs)) if looks else ''] if x)
         how, block = d['how'], G.layout_block(spec)

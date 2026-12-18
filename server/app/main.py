@@ -852,7 +852,7 @@ def get_next(run_id: UUID, user=User, conn=DB):
 @app.get('/api/runs/{run_id}/stages/{stage}')
 def view_stage(run_id: UUID, stage: str, user=User, conn=DB):
     run = core.load_run(conn, user, run_id)
-    core._stage(core.stage_table(run['procedure_version']), stage)
+    core._stage(core.stage_table(run['procedure_version']), stage, current=core.next_for(conn, run).get('stage'))
     rows = conn.execute('select * from vw2_stage_outputs where run_id=%s and stage=%s order by created_at', (run_id, stage)).fetchall()
     return Response({'stage': stage, 'outputs': rows})
 
@@ -3064,7 +3064,8 @@ def procedure(version: str, stage: str, run: UUID | None = None, user=User, conn
     stages = core.stage_table(version)
     if stages is None:
         raise Problem(404, 'VERSION_UNKNOWN', f'Procedure version {version!r} is not published.')
-    st = core._stage(stages, stage, core.footage_of(core.load_run(conn, user, run)) if run else 'own')
+    loaded = core.load_run(conn, user, run) if run else None
+    st = core._stage(stages, stage, core.footage_of(loaded) if loaded else 'own', current=core.next_for(conn, loaded).get('stage') if loaded else None)
     return Response({k: st.get(k) for k in core.PROCEDURE_KEYS})
 
 

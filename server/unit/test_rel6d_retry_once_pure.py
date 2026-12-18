@@ -15,6 +15,12 @@ from test_visual_workers_pure import JOB, Resp
 from test_visuals_stage_pure import FakeConn, RUN, USER, g, saved
 
 
+@pytest.fixture(autouse=True)
+def _older_auto_remake(monkeypatch):
+    """Release B (SK, 18 Dec 2026) sets AUTO_REMAKE = False; these tests cover the older behaviour when AUTO_REMAKE is True."""
+    monkeypatch.setattr(P, 'AUTO_REMAKE', True)
+
+
 def state(store):
     s = saved(store)
     plan = VS.current_plan(store, s)

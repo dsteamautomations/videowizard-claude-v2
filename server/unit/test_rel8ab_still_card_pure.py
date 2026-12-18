@@ -57,6 +57,7 @@ def test_the_warnings_before_paying_are_on_the_pictures_card(held, monkeypatch):
 # ---------- A, rule 6: one remake by itself ----------
 
 def test_a_picture_whose_check_failed_is_named_for_one_remake_and_no_card_is_shown(held, monkeypatch):
+    monkeypatch.setattr(P, 'AUTO_REMAKE', True)
     s, p = one(look=FAILED)
     held(s, p)
     assert pure(s, p, monkeypatch) == [] and states(s, p, []) == [('S1', 'being checked by Claude')]
@@ -82,7 +83,8 @@ def failing(store):
     V.save_session(store, NEW, s)
 
 
-def test_the_remake_is_counted_when_it_is_ordered_and_the_first_picture_stays_as_the_earlier_try(take_film):
+def test_the_remake_is_counted_when_it_is_ordered_and_the_first_picture_stays_as_the_earlier_try(take_film, monkeypatch):
+    monkeypatch.setattr(P, 'AUTO_REMAKE', True)
     store, conn = with_a_still(take_film)
     failing(store)
     assert CF.next_item(conn, store, USER, NEW, []).get('item') is None                               # nothing is shown
@@ -94,6 +96,7 @@ def test_the_remake_is_counted_when_it_is_ordered_and_the_first_picture_stays_as
 
 
 def test_no_remake_at_the_cost_limit_the_first_picture_goes_to_the_operator(take_film, monkeypatch):
+    monkeypatch.setattr(P, 'AUTO_REMAKE', True)
     store, conn = with_a_still(take_film)
     failing(store)
     monkeypatch.setattr(V, 'check_cap', lambda *a, **k: (_ for _ in ()).throw(Problem(409, 'COST_CAP', 'The cost limit of the run is reached.')))

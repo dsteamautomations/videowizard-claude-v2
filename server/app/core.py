@@ -353,16 +353,18 @@ def footage_of(run):
     return (((run or {}).get('film') or {}).get('footage') or {}).get('value') or 'own'
 
 
-def _stage(stages, name, footage='own'):
+def _stage(stages, name, footage='own', current=None):
     st = next((s for s in stages if s['name'] == name), None)
     if not st:
-        raise Problem(422, 'UNKNOWN_STAGE', f'Stage {name!r} is not in this procedure version.')
+        listed = ', '.join(s['name'] for s in stages)
+        at = f' This run is at {current!r}.' if current else ''
+        raise Problem(422, 'UNKNOWN_STAGE', f'Stage {name!r} is not in this procedure version. Its stages: {listed}.{at}')
     return for_footage(st, footage)
 
 
-def procedure_for(run, name):
+def procedure_for(run, name, current=None):
     """The stage as this run reads it: every reader of instruction text for a run (the procedure route, the first-cut package, the visuals package) goes through here."""
-    st = _stage(stage_table(run['procedure_version']), name, footage_of(run))
+    st = _stage(stage_table(run['procedure_version']), name, footage_of(run), current=current)
     line = routes_line(run)   # SK, 2 Dec 2026 (allowed routes): one generated line, not marks on every line
     return {**st, 'prompt': line + '\n\n' + st['prompt']} if line and isinstance(st.get('prompt'), str) else st
 
@@ -515,9 +517,9 @@ def output(conn, user, run, body):
     if run['status'] == 'closed':
         raise Problem(409, 'RUN_CLOSED', 'This run is closed.')
     stages = stage_table(run['procedure_version'])
-    st = _stage(stages, body['stage'])
     outputs, attempts = current_outputs(conn, run['id']), attempts_for(conn, run['id'])   # read once; next is computed from these rows (design/37 2.9)
     nxt = compute_next(run, stages, outputs, attempts)
+    st = _stage(stages, body['stage'], current=nxt.get('stage'))
     unit = body.get('unit')
     if nxt['stage'] != st['name']:
         raise Problem(409, 'NOT_ALLOWED', f"The next step is {nxt['stage']!r}, not {st['name']!r}.", next=nxt)
@@ -575,10 +577,10 @@ def revise(conn, user, run, stage, unit, confirm_quote):
     if run['status'] == 'closed':
         raise Problem(409, 'RUN_CLOSED', 'This run is closed.')
     stages = stage_table(run['procedure_version'])
-    st = _stage(stages, stage)
+    outputs = current_outputs(conn, run['id'])
+    st = _stage(stages, stage, current=compute_next(run, stages, outputs, attempts_for(conn, run['id'])).get('stage'))
     names = [s['name'] for s in stages]
     later = names[names.index(st['name']) + 1:]
-    outputs = current_outputs(conn, run['id'])
     own = [o for o in outputs if o['stage'] == st['name'] and (unit is None or o['unit'] == unit)]
     if not own:
         raise Problem(409, 'NOT_ALLOWED', 'That stage has no output to revise.')
@@ -599,7 +601,8 @@ def revise(conn, user, run, stage, unit, confirm_quote):
 
 
 def decide(conn, user, run, stage, unit, decision, note):
-    st = _stage(stage_table(run['procedure_version']), stage)
+    stages = stage_table(run['procedure_version'])
+    st = _stage(stages, stage, current=next_for(conn, run).get('stage'))
     key = (run['id'], st['name'], unit or UNIT_NONE)
     row = conn.execute('select * from vw2_attempts where run_id=%s and stage=%s and unit=%s and blocked', key).fetchone()
     if not row:

@@ -12,3 +12,5 @@ SK, 5 Nov night: "include this in all of our upcoming prompts and have this as a
 **Where it binds:** every take text (Wan, Gemini Omni), every Blender brief (design/172: object placement and the camera), the plan's staging rules (design/161 §4) when the build comes. When a plan's fixed order conflicts (design/157: the pile stays on the mason's left), the plan's invariant stays and the *reached-for* object is placed on the actor's right so the right hand still moves rightward.
 
 **First application:** the mason atom's prompt in Alibaba's formula, revised (design/174 §"Revised with the right-handed rules"), not run.
+
+**Update (SK, 18 Dec 2026, VW-40 fix 11):** a thing too heavy for one hand may be held by both hands of the same person at the same time (`guide_spec.checks`, `guide.hand_words`, `v3.json` treatment): the right hand leads and the left hand supports the same thing, with neither arm crossing the body.

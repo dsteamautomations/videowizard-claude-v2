@@ -150,7 +150,8 @@ def test_no_line_for_a_still_that_is_not_waiting_after_a_rejection(k1):
     assert line(store) == ''
 
 
-def test_no_line_for_a_still_with_no_picture_at_all_or_one_whose_check_failed():
+def test_no_line_for_a_still_with_no_picture_at_all_or_one_whose_check_failed(monkeypatch):
+    monkeypatch.setattr(P, 'AUTO_REMAKE', True)
     store = stills(failed=True)                                                # K1 failed Claude's check: `still_failed` says it; IM2 has no picture: `stills_due` says it
     s = saved(store)
     plan = VS.current_plan(store, s)

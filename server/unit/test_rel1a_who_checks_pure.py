@@ -146,9 +146,10 @@ def test_step_7s_still_is_listed_for_claudes_look_with_a_list_of_its_own_and_its
     assert CF._guide_items(ctx) == [] and [(i['id'], i['state']) for i in T.expected(s, p, [], NOW)] == [('S1', 'being checked by Claude')]   # no card before the look
     bad = [{'id': l['id'], 'pass': l['check'] != 'on the layout', 'seen': ('As the parents show.' if l.get('say') else '') if l['check'] != 'on the layout' else 'The mason stands a step left of his outline.'} for l in row['lines']]
     assert P.record_looks(None, USER, RUN, [], [{'ref': 'st1', 'sha10': 'x' * 10, 'lines': bad}], 'helper')['refused']['st1'] == P.PIC_LOOK_GONE.format(name='Mason')
+    # release 1 of 27 Nov 2026, phase 4 part A rule 6 (when AUTO_REMAKE is True; default False since release B, 18 Dec 2026):
+    monkeypatch.setattr(P, 'AUTO_REMAKE', True)
     done = P.record_looks(None, USER, RUN, [], [{'ref': 'st1', 'sha10': 's' * 10, 'lines': bad}], 'helper')
     assert done['recorded'] == ['st1'] and done['left'] == [] and s['guides']['S1']['stills'][0]['check_look']['who'] == 'helper'
-    # release 1 of 27 Nov 2026, phase 4 part A rule 6: the first failure is made again once by itself: no card; the second goes to the operator
     assert CF._guide_items(ctx) == [] and 'Make it again once now' in done['then'] and [(i['id'], i['state']) for i in T.expected(s, p, [], NOW)] == [('S1', 'being checked by Claude')]
     s['still_retries'] = {'S1': {'of': 'st0', 'by': 'st1'}}
     item = CF._guide_items(ctx)[0]

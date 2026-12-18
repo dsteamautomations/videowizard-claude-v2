@@ -435,12 +435,17 @@ def late(ref, now=None):
     return bool(at) and (now or _now()) - at >= timedelta(minutes=PICTURE_LOOK_MINUTES)
 
 
+AUTO_REMAKE = False   # SK, 18 Dec 2026 (release B): a still picture whose check failed goes to the operator with its failed lines; no automatic paid remake
+
+
 def retry_due(session, ref, plan=None):
     """Release 1 of 27 Nov 2026, phase 2 part D (SK, 6.16): a still's picture that Claude's check failed is made again once before the operator
     sees anything: True for the first picture of a still shot whose look has a failed line. Never a second time (`still_retries`, written
     when the remake is ordered or given up), never on top of a picture the operator sent back, never for a look that could not open it, never for a spare
     of a shot that already has its picture (SK, 9 Dec 2026; older way: a spare whose check failed was named for a remake).
-    Retired: a still whose check failed waits for the operator before it is made again."""
+    SK, 18 Dec 2026: off when `AUTO_REMAKE` is False (the picture goes to the operator with the failed lines shown)."""
+    if not AUTO_REMAKE:
+        return False
     sid = V.made_for(session, ref)
     if (not sid or ref.get('kind') not in ('keyframe', 'isolated') or ref.get('status') != 'candidate' or ref.get('set') or 'guide_sha256' in ref
             or not claude_checks(session, ref, plan) or older(ref) or sid in (session.get('still_retries') or {})
@@ -467,7 +472,9 @@ def start_retry_due(session, shot_id, g, still):
     """Release 1 of 27 Nov 2026, phase 4 part A, rule 6 (SK: "yes, once"): the picture that starts an AI video shot is made again once by itself
     when Claude's check failed a line (the line "on the layout" included; an advice line never counts), before the operator sees anything:
     phase 2's rule for a still picture (`retry_due`), with the same count (`still_retries`, by shot). Never a second time, never when the check
-    could not run, never on top of a still the operator sent back. Retired: such a still went to the operator at once."""
+    could not run, never on top of a still the operator sent back. SK, 18 Dec 2026: off when `AUTO_REMAKE` is False."""
+    if not AUTO_REMAKE:
+        return False
     look = looked(still)
     return bool(still.get('status') == 'candidate' and still.get('guide_sha256') == g.get('sha256') and shot_id not in (session.get('still_retries') or {})
                 and look and not look.get('not_checked') and _failed_lines(still)

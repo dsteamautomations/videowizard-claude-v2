@@ -229,6 +229,8 @@ if __name__ == '__main__':
         prompt = approvals_page(prompt, parts)
         from seven_decisions_wording import apply as seven_decisions   # SK's decisions of 11 Dec 2026 (item 3): settled means settled, a doubt is logged
         prompt = seven_decisions(prompt, parts)
+        from two_hands_wording import apply as two_hands   # SK, 18 Dec 2026 (VW-40 fix 11): a thing too heavy for one hand is held with both
+        prompt = two_hands(prompt, parts)
         from shortshots_wording import check as shortshots   # short shots and list items (VW-25 issues 3b and 2), 25 Nov 2026: the options and the master, not the visuals; v3.json holds its sentences
         shortshots(d)
         from d132_wording_v3 import apply_steps as d132   # design/132: the editor's package before the assembly
