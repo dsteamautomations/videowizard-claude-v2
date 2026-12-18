@@ -4040,6 +4040,9 @@ def waiting(session, plan, code, take_rows, budget=None, gate=True):
             else:
                 add(sh['start_frame'], f"Take · {j['unit']}{title(sh)}", 'takes', j['unit'], str(j['id']), 'take to select')
     six = pictures.expected(session, plan, take_rows, now) if gate and round_v2(session) else []
+    if gate and round_v2(session) and not pictures.end_complete(six):   # design/35 row 620: still end-frames open as one group, or on the quarter hour
+        end_due = pictures.end_waited(six)
+        items = [(a, i) for a, i in items if i['kind'] != 'still end-frame to approve' or set(i['item'].split(',')) <= end_due]
     if not pictures.complete(six):   # design/221 row 18: step 6 is shown at the end, on the page (gate False: an answer given on the page that opened)
         late = pictures.waited(six)   # fix set, section 19.2: made and checked 15 minutes or more before the last quarter hour: given now, in one group
         early = lambda i: (session['references'].get(i['item']) or {}).get('parent_wanted')   # fix set A2.2: a picture another picture is made from is an early decision: its card, by rule
@@ -7518,9 +7521,9 @@ def _finish_view(session, job, result):
 
 
 STILL_FIRST = ('{shot}: the still end-frame comes first: build the picture as it stands at the end of the shot, with no motion, upload it with '
-               '`vw motion upload --shot {shot} --still`, snapshot its last frame, check it and send the checker\'s verdict; the operator approves it in the chat. '
-               'Then the animated project.')
-STILL_WAIT = "{shot}: the still end-frame waits for the operator's approval in the chat (`vw visuals next`); the animated project comes after it."
+               '`vw motion upload --shot {shot} --still`, snapshot its last frame, check it and send the checker\'s verdict; the operator approves it on the '
+               'page (`vw visuals page`, as one group when all are ready). Then the animated project.')
+STILL_WAIT = "{shot}: the still end-frame waits for the operator's approval on the page (`vw visuals page`; `vw visuals next` where the page cannot be shown); the animated project comes after it."
 STILL_REJECTED = ('{shot}: the operator rejected the still end-frame: "{words}". Give these words to a `vw-motion-shot` helper to redo the still, then upload it '
                   'again with --still. When the words are about the moment a part appears and not about the picture, change the cues of {shot} in the plan instead '
                   '(scene_motion.cues: an earlier or later word, or a second), then upload it again with --still: the card comes back with the new seconds.')   # phase 3 part C: both ways out
@@ -7600,7 +7603,7 @@ def set_motion(store, user, run, outputs, shot_id, name, content, rules_text='',
     problems = motion.problems(files, refs=session['references'], fonts=names, frames=shot['end_frame'] - shot['start_frame'], fps=fps, width=W, height=H)
     need(not problems, 'The project breaks the rules: ' + '; '.join(problems[:6]) + ('' if len(problems) <= 6 else f' (+{len(problems) - 6} more)'))
     st = (session.get('motion_stills') or {}).get(shot_id) or {}
-    if not still:   # design/221 row 3: the still end-frame first, approved by the operator in the chat, checked with the parts in force
+    if not still:   # design/221 row 3, design/35 row 620: the still end-frame first, approved by the operator on the page, checked with the parts in force
         need(st, STILL_FIRST.format(shot=shot_id))
         need(not st.get('rejected'), STILL_REJECTED.format(shot=shot_id, words=(st.get('rejected') or {}).get('words')))
         need(still_approved(st), STILL_WAIT.format(shot=shot_id))
@@ -7677,10 +7680,10 @@ def set_motion(store, user, run, outputs, shot_id, name, content, rules_text='',
                 **({'still_rules': mine} if mine is not None else {}), **with_,
                 'next': (f"Still stored. Check it (`vw motion check --shot {shot_id} --sha {sha}`), snapshot its last frame (`vw motion snapshot --shot {shot_id} --sha {sha} --at {last:g}`). "
                          f"No rule of this drawing is one a still can show, so no checker is needed: write work/motion/{shot_id}/check-1.json as "
-                         f'{{"shot_id": "{shot_id}", "sha256": "{sha}", "round": 1, "rules": []}} and send it (`vw motion verdict`); it brings the still to the operator in the chat.'
+                         f'{{"shot_id": "{shot_id}", "sha256": "{sha}", "round": 1, "rules": []}} and send it (`vw motion verdict`); it brings the still to the operator on the page (`vw visuals page`).'
                          if mine == [] else   # the carry-over c2: the still passes on the server's own checks
                          f"Still stored. Check it (`vw motion check --shot {shot_id} --sha {sha}`), snapshot its last frame (`vw motion snapshot --shot {shot_id} --sha {sha} --at {last:g}`) "
-                         "and give it to a fresh vw-motion-check helper for the must rules a still can show; a verdict with no failed must brings the still to the operator in the chat."
+                         "and give it to a fresh vw-motion-check helper for the must rules a still can show; a verdict with no failed must brings the still to the operator on the page (`vw visuals page`)."
                          + (f" Those rules ({len(mine)}) are in work/motion/{shot_id}/rules-still.md: the checker answers each of them and no other." if mine is not None else '')) + told}
     effects = motion.finish_of(files)[0]   # design/186
     return {'sha256': sha, 'bytes': len(content), 'files': sorted(files), 'refs': motion.ref_ids(files), 'text': motion.visible_text(files)[:2000],
@@ -9260,7 +9263,7 @@ def motion_verdict(store, user, run, outputs, body, conn=None):
         nxt = (f"{len(names)} rules failed on the still: give them to a vw-motion-shot helper for {shot['id']} to redo the still (the still's rounds do not count "
                "against the animation's three)." + APPROVE_HOW.format(shot=shot['id']))
     elif still and not blind:
-        nxt = (f"The still end-frame passed ({n_notes}): the operator approves it in the chat (`vw visuals next`); build the motion only after the approval, "
+        nxt = (f"The still end-frame passed ({n_notes}): the operator approves the still end-frames as one group on the page (`vw visuals page`; `vw visuals next` where the page cannot be shown); build the motion only after the approval, "
                "without changing what the still shows." + (' Its approval stays: the picture is the same as the one approved.' if still_approved(session['motion_stills'][shot['id']]) else ''))
     elif names:
         nxt = (f"{len(names)} rules failed: give them to a vw-motion-shot helper for {shot['id']} to redo (round {rnd + 1}; after round 3 the drawing is held)"

@@ -258,7 +258,7 @@ def test_a_first_prepare_still_asks(film):
     store, conn = film
     D.bundle(conn, store, USER, RUN, OUTPUTS)
     out = A.prepare(conn, store, USER, RUN, OUTPUTS)
-    assert not out.get('settled') and 'ask the operator per fill' in out['next']
+    assert not out.get('settled') and '`vw assembly build`' in out['next'] and 'per flagged shot' not in out['next']   # design/35 row 621 (18 Dec 2026): prepare's next agrees with v3.json's "no question before the film"
 
 
 def test_a_repeated_build_keeps_the_version_the_film_and_the_render(film):

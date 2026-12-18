@@ -267,7 +267,8 @@ def test_the_parts_helper_and_the_texts():
     sys.path.insert(0, str(ROOT / 'scripts'))
     import d221e_wording_v3 as W
     import fixset2_wording as FIX2   # fix set phase 2: sentences added inside this script's sentences, and one replaced
-    stage = FIX2.before(visuals())
+    import rel0150_wording as R150   # release 0.150.0 (design/35 row 620, 18 Dec 2026): still end-frames approved on the page
+    stage = FIX2.before(R150.before(visuals()))
     st = json.loads(json.dumps(stage))
     assert W.apply(st['prompt'], st['parts']) == stage['prompt'] and st['parts'] == stage['parts']   # applying twice changes nothing
     before = W.before(stage)
@@ -276,7 +277,7 @@ def test_the_parts_helper_and_the_texts():
     for where, old, new in W.PAIRS:
         assert texts[where].count(new) == 1 and olds[where].count(old) == 1, old[:50]
     for file, old, new in W.HELPERS:
-        assert (ROOT / 'plugin' / file).read_text(encoding='utf-8').count(FIX2.now(file, new)) == 1, file   # c4: "place each with" is now "place the view this drawing shows with"
+        assert (ROOT / 'plugin' / file).read_text(encoding='utf-8').count(R150.now(file, FIX2.now(file, new))) == 1, file   # c4: "place each with" is now "place the view this drawing shows with"; row 620: still end-frames on the page
     later = texts['later']
     assert '`vw motion parts --file work/motion/parts/parts.svg`' in later and 'one `vw-motion-parts` helper' in later and 'rendered again, not rebuilt' in later
     skill = (ROOT / 'plugin' / 'skills' / 'motion' / 'SKILL.md').read_text(encoding='utf-8')
@@ -295,8 +296,8 @@ def test_the_parts_helper_and_the_texts():
 
 END = 'run-1/visuals/motion/tools/s1/0.png'
 STILL_FIRST = ("MO1: the still end-frame comes first: build the picture as it stands at the end of the shot, with no motion, upload it with "
-               "`vw motion upload --shot MO1 --still`, snapshot its last frame, check it and send the checker's verdict; the operator approves it in the "
-               "chat. Then the animated project.")
+               "`vw motion upload --shot MO1 --still`, snapshot its last frame, check it and send the checker's verdict; the operator approves it on the "
+               "page (`vw visuals page`, as one group when all are ready). Then the animated project.")
 
 
 def no_still(store):

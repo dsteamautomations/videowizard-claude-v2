@@ -2,6 +2,7 @@
 normalisation at render, A1 untouched, A2 band, A3 as a list, no A4. Session at {run}/stage3/session.json."""
 import hashlib
 import json
+import re
 import subprocess
 import tempfile
 from copy import deepcopy
@@ -305,11 +306,29 @@ def prepare(conn, store, user, run, outputs):
                             for ev in plan['events'] if ev['kind'] == 'event'}
     session['master'] = {'output': str(master_o['id']), 'version': master_o['summary']['version'], 'digest': master_o['summary']['plan_digest']}
     save_session(store, run, session)
-    flagged = [k for k, v in session['stabilize'].items() if v['flagged']]
+    from .delivery import _tc
+    shaky_shots, flagged = [], []
+    for ev in plan['events']:   # design/35 row 621: film order, one row per cut place, timecode and clip file name beside the id
+        if ev['kind'] != 'event':
+            continue
+        sub = ev['sub_clip_id']
+        row = rows[sub]
+        if ev.get('media_kind') == 'image' or row.get('media_kind') == 'image':
+            continue
+        st = session['stabilize'].get(sub) or {}
+        if st.get('flagged') and st.get('choice') != 'ffmpeg':
+            shaky_shots.append({'sub_clip_id': sub, 'clip_name': row.get('clip_name') or sub,
+                                'timeline_in_frame': ev['timeline_in_frame'], 'timecode': _tc(ev['timeline_in_frame'], pk['timeline']['fps'])})
+            if sub not in flagged:
+                flagged.append(sub)
     issues = {k: f['meta']['issues'] for k, f in fills.items() if f['meta']['issues']}
+    nxt = (('ask the operator on one card about each fill with an issue (--accept-as-is or swap in visuals)' if issues
+            else 'no question before the film: every fill uses its default')
+           + ('; show the shaky-shot block as plain facts (asking nothing)' if shaky_shots else '')
+           + ', then `vw assembly build`')
     out = {'gaps': len(plan['gaps']), 'fills': {k: {'slot_frames': f['slot_frames'], 'available_frames': f['available_frames'], 'default': f['default'], 'issues': f['meta']['issues'],
                                                  'dissolve_into_next': joins[k]} for k, f in fills.items()},
-           'stabilization_flagged': flagged, 'issues': issues, 'next': 'ask the operator per fill (offset, end policy) and per flagged shot (leave / stabilise / swap), then `vw assembly build`'}
+           'stabilization_flagged': flagged, 'shaky_shots': shaky_shots, 'issues': issues, 'next': nxt}
     if settled:
         _refresh(conn, session)
         out.update(settled=True, choices=session['choices'], stabilize=session['stabilize'],
@@ -380,11 +399,12 @@ def build(conn, store, user, run, outputs):
             stab = session['stabilize'].get(ev['sub_clip_id']) or {}
             zoom = (row.get('zoom') or 1.0) if ev.get('crop') in ('solver', 'hands_only') else 1.0
             apply_stab = stab.get('choice') == 'ffmpeg'
+            label = f"{row['clip_name']} ({ev['sub_clip_id']})" if row.get('clip_name') else ev['sub_clip_id']
             if apply_stab and zoom * STABILIZE_ZOOM > MAX_ZOOM_1080:
                 apply_stab = False
-                checklist.append({'item': f"Stabilise {ev['sub_clip_id']} in Resolve (FFmpeg stabilisation would exceed the zoom cap: {zoom:.2f} × {STABILIZE_ZOOM})", 'timeline_in_frame': ev['timeline_in_frame']})
+                checklist.append({'item': f"Stabilise {label} in Resolve (FFmpeg stabilisation would exceed the zoom cap: {zoom:.2f} × {STABILIZE_ZOOM})", 'timeline_in_frame': ev['timeline_in_frame']})
             elif stab.get('flagged') and not apply_stab:
-                checklist.append({'item': f"Stabilise {ev['sub_clip_id']} in Resolve (flagged, left as is)", 'timeline_in_frame': ev['timeline_in_frame']})
+                checklist.append({'item': f"Stabilise {label} in Resolve (flagged, left as is)", 'timeline_in_frame': ev['timeline_in_frame']})
             events.append({**ev, 'source': 'footage', 'stabilize': apply_stab, 'cumulative_zoom': round(zoom * (STABILIZE_ZOOM if apply_stab else 1.0), 3)})
         else:
             gid = ev.get('gap_id') or ev['beat_id']   # ticket 13: since design/21 a scene can hold several blanks (BEAT_01-B1, -B2)
@@ -412,6 +432,15 @@ def build(conn, store, user, run, outputs):
                 'choices': session['choices'], 'stabilize': session['stabilize']}
     d = S2.digest(assembly)   # the same fills, choices, gaps and master give the same digest (tested), so "nothing changed" is read from it
     entry = next((v for v in session['versions'] if v['digest'] == d), None)
+    if not entry and session['versions']:   # design/35 row 621 (handover H4): a film built before 0.150.0 had bare sub_clip_id in finishing; match without re-rendering
+        for v in session['versions']:
+            try:
+                old = S2.load_json(store, v['file']['key'])
+            except Problem:
+                continue
+            if {**old, 'finishing': _upgrade_finishing(old.get('finishing'), rows)} == assembly:
+                entry, d = v, v['digest']
+                break
     unchanged = bool(entry)   # handover H4: the version, the built film and its render stay
     if not entry:
         version = len(session['versions']) + 1
@@ -427,6 +456,19 @@ def build(conn, store, user, run, outputs):
     save_session(store, run, session)
     return {'version': entry['version'], 'digest': d, 'events': len(events), 'stabilized': [e['sub_clip_id'] for e in events if e.get('stabilize')], 'finishing_items': len(assembly['finishing']),
             'unchanged': unchanged, 'next': nxt}
+
+
+def _upgrade_finishing(fin, rows):
+    """design/35 row 621: upgrade pre-0.150.0 'Stabilise <sub_id> in Resolve (...)' items with the clip's file name when known."""
+    out = []
+    for item in fin or []:
+        txt = str(item.get('item') or '')
+        m = re.match(r'^Stabilise (\S+) in Resolve (\(.*\))$', txt)
+        if m and m.group(1) in rows and rows[m.group(1)].get('clip_name'):
+            sub = m.group(1)
+            txt = f"Stabilise {rows[sub]['clip_name']} ({sub}) in Resolve {m.group(2)}"
+        out.append({**item, 'item': txt})
+    return out
 
 
 def clip_item(ev, m, tl_fps, normalised_key):

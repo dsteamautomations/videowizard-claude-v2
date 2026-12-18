@@ -2104,13 +2104,15 @@ def _waiting_cards(ctx):
                                [_button('Approve', 'approve'), _button('Reject', 'reject', words=True, tell='Ask the operator what to change in the parts, in their words.')],
                                text='\n'.join(f"- {p['id']}: {p['title']}" + (f" ({els.get(p['element'], p['element'])})" if p.get('element') else '') for p in up['parts']),
                                show=[{'key': up['picture_key'], 'name': 'shared-parts' + ('.svg' if up['picture_key'].endswith('.svg') else '.png')}]))
-        elif kind == 'still end-frame to approve':   # design/221 row 3: the drawing as it stands at the end of the shot, before the motion: Approve or Reject with the words
+        elif kind == 'still end-frame to approve':   # design/221 row 3, design/35 row 620: the drawing as it stands at the end of the shot, before the motion: Approve or Reject with the words
             ids = it.split(',')
             sts = [session['motion_stills'][sid] for sid in ids]
+            via_page = bool(ctx.get('page'))
 
-            def run_(choice, quote, words, ids=ids):
+            def run_(choice, quote, words, ids=ids, via_page=via_page):
                 out = V.still_answer(store, user, run, outputs, ids, choice == 'approve', quote, words, conn=conn)
-                _decided(conn, run, user, 'shot ' + ', '.join(ids), 'design/221 row 3 (the still end-frame, approved in the chat)',
+                where_decided = 'approved on the page' if via_page else 'approved in the chat'
+                _decided(conn, run, user, 'shot ' + ', '.join(ids), f'design/221 row 3 (the still end-frame, {where_decided})',
                          'the still end-frame approved' if choice == 'approve' else f'the still end-frame rejected: "{words}"', words or quote)
                 return out
             named = ', '.join(title(sid) for sid in ids)
@@ -2118,11 +2120,13 @@ def _waiting_cards(ctx):
                    f"{named}: the drawing as it stands at the end of each of these shots, in order, before any motion is added. Are they right?")
             above = ''   # VW-25 issue 7: where each drawing sits in the film and the words under it
             timed = {sid: V.cue_rows(session, plan, sid) for sid in ids}   # release 1 of 27 Nov 2026, phase 3 part C: the order and the seconds, approved with the picture
+            places = {}
             for sid in ids:
                 try:
                     w = P.where(session, plan, sid)
                 except (KeyError, TypeError, ValueError, ZeroDivisionError):
-                    w = {'where': ''}
+                    w = {'where': '', 'words': '', 'at': '', 'gap': None, 'name': title(sid)}
+                places[sid] = w
                 above += ((f'{title(sid)}:\n\n' if len(ids) > 1 else '') + (_rows_text([['', w['where']], [P.W['words_head'].rstrip(':'), w['words'] or 'none']]) if w['where'] else '')
                           + 'The parts appear in this order:\n\n'   # each drawing's rows under its own name
                           + ''.join(f'- {r}\n' for r in (timed[sid] + ['The other parts have no set moment.'] if timed[sid] else ['The plan sets no moment for any part of this drawing.'])) + '\n')
@@ -2132,9 +2136,11 @@ def _waiting_cards(ctx):
             bare = [sid for sid, st in zip(ids, sts) if last(sid, st) and not last(sid, st).get('rules')]
             if bare:   # release 2, F10: the still passed with nothing checked (no rule of its list is one a still can show): the card says so
                 ask += ' No rule could be checked on ' + ('this still' if len(ids) == 1 else 'the still of ' + ', '.join(bare)) + ': judge it by eye.'
-            items.append(_item(f"still-end:{it}:{hashlib.sha256(''.join(st['png'] for st in sts).encode()).hexdigest()[:10]}", 'still end-frame', where, ask, run_,
-                               [_button('Approve', 'approve'), _button('Reject', 'reject', words=True, tell='Ask the operator what to change in the still, in their words.')],
-                               text=above.rstrip('\n'), show=[{'key': st['frame_key'], 'name': f'{sid}-still-end.png'} for sid, st in zip(ids, sts)], name=named))
+            line = P.still_end_line(session, plan, ids, sts, named, ask, timed, bare, places)
+            items.append({**_item(f"still-end:{it}:{hashlib.sha256(''.join(st['png'] for st in sts).encode()).hexdigest()[:10]}", 'still end-frame', where, ask, run_,
+                                  [_button('Approve', 'approve'), _button('Reject', 'reject', words=True, tell='Ask the operator what to change in the still, in their words.')],
+                                  text=above.rstrip('\n'), show=[{'key': st['frame_key'], 'name': f'{sid}-still-end.png'} for sid, st in zip(ids, sts)], name=named),
+                          '_line': line})
         elif kind == 'held drawing':   # design/221 row 18: a must still fails after the last round: its frames, the open musts in full, three answers
             job, rec = next((j for j in take_rows if str(j['id']) == str(it)), None), V.held_drawing(session, group)
             if not job or not rec:

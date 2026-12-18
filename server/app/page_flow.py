@@ -982,8 +982,9 @@ def _plan_step(ctx, built=True):
         # hotfix (VW-24, 18 Nov 2026): the page is step 6 from the moment the round is complete, also while nothing of it is made yet: an empty step 6 sent the
         # page back to a finished earlier step, and the assistant to the chat
         rows = V.take_jobs(ctx['conn'], ctx['run'])
-        six = P.expected(ctx['session'], ctx['plan'], rows)   # design/221 row 18: the page only when everything is made
-        lines = (_pictures_lines(ctx) if built else [i for i in six if i['state'] == P.STATE['done']]) if P.complete(six) or P.waited(six) else None   # fix set, section 19.2: or, on the quarter hour, with what was made 15 minutes or more earlier
+        six = P.expected(ctx['session'], ctx['plan'], rows)   # design/221 row 18: the page only when everything is made; design/35 row 620: or when the still end-frames are ready as one group
+        open_six = P.complete(six) or P.waited(six) or P.end_complete(six) or P.end_waited(six)
+        lines = (_pictures_lines(ctx) if built else [i for i in six if i['state'] == P.STATE['done'] or i.get('end_ready')]) if open_six else None   # fix set, section 19.2: or, on the quarter hour, with what was made 15 minutes or more earlier
         if lines == [] and not P.complete(six):
             lines = None   # nothing of what waited has a line (an early card of the chat): the page stays closed, with the line of counts
         seven = T.expected(ctx['session'], ctx['plan'], rows)   # design/222: step 7, AI video, once step 6 has nothing left to answer; a film with no AI video has none
@@ -1041,6 +1042,8 @@ def _counted(session, page, things, words, quiet):
             on.add(rest)
         elif kind == 'graphics':
             on.add(rest.split(':')[0])   # the id's later parts: the number of steps, the check's mark
+        elif kind == 'still-end':   # design/35 row 620: one shot or a chain of continuing drawn shots approved together
+            on.update(s for s in rest.split(':')[0].split(',') if s)
         elif kind == 'picture':
             ref = (session.get('references') or {}).get(rest.split(':')[0])
             on.add(V.made_for(session, ref) if ref else None)

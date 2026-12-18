@@ -3557,8 +3557,19 @@ def cmd_assembly(a):
             d = f.get('default') or {}
             have = f"{'still' if f.get('available_frames') is None else str(f['available_frames']) + ' f available'}"
             lines.append(f"{sid}: slot {f.get('slot_frames')} f, {have}, {'trim from 0' if d.get('end_policy') == 'trim' else 'hold the last frame'}" + (f"; issues: {', '.join(f['issues'])} (needs --accept-as-is or a swap)" if f.get('issues') else ''))
+        shaky = out.get('shaky_shots')
         flagged = out.get('stabilization_flagged') or []
-        emit(out, 0, 'Fills:\n' + '\n'.join(lines) + ('\nFlagged shaky shots: ' + ', '.join(flagged) if flagged else '\nNo shaky shots flagged')
+        if shaky:
+            head = '1 shot looks shaky:' if len(shaky) == 1 else f'{len(shaky)} shots look shaky:'
+            rows_txt = '\n'.join(f"- {s.get('timecode') or ''} {s.get('clip_name') or s['sub_clip_id']} ({s['sub_clip_id']})".strip() for s in shaky)
+            shaky_block = f"\n{head}\n{rows_txt}\nThey go to the editor's list as they are. To have one steadied here instead, say which."
+        elif flagged:
+            head = '1 shot looks shaky:' if len(flagged) == 1 else f'{len(flagged)} shots look shaky:'
+            rows_txt = '\n'.join(f'- {s}' for s in flagged)
+            shaky_block = f"\n{head}\n{rows_txt}\nThey go to the editor's list as they are. To have one steadied here instead, say which."
+        else:
+            shaky_block = ''
+        emit(out, 0, 'Fills:\n' + '\n'.join(lines) + shaky_block
              + ('\n' + str(out.get('next')) if out.get('settled') else '\nShow this table and ask once; the defaults need no command.'))   # handover H4: settled fills are shown, never put again
     if a.what == 'choose':
         if a.file:   # design/46 11.3: the exceptions in one file

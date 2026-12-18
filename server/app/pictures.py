@@ -25,6 +25,7 @@ LOOK_SAY = 300   # a look's sentence, at most (ref_find.SEEN_CHARS)
 W = {
     'step': 'Pictures and drawn graphics',
     'kind_question': 'A question about a picture already made', 'kind_style': 'The style sheet', 'kind_still': 'A still', 'kind_steps': 'A graphic in steps', 'kind_drawn': 'A drawn graphic',
+    'kind_still_end': 'A drawn graphic — still end-frame', 'kind_still_ends': 'Drawn graphics — still end-frames in order',
     'kind_component': 'A component',
     'style_name': 'The look of the graphics',
     'style_sub': 'One picture that sets the colours, lines and lettering of every graphic in the film.',
@@ -70,6 +71,15 @@ W = {
     'foot_steps': 'Your footage: click one to see it beside the steps', 'foot_steps_try': 'Your footage and the earlier try: click one to see it beside the steps',
     'foot_drawn': 'Your footage: click one to see it beside the drawing',
     'strip_head': 'The steps, in order: click one to see it large',
+    'end_strip_head': 'The still end-frames of this chain, in order: click one to see it large',
+    'parts_head': 'The parts appear in this order:', 'parts_other': 'The other parts have no set moment.',
+    'parts_none': 'The plan sets no moment for any part of this drawing.',
+    'still_end_bare': 'No rule could be checked on {what}: judge it by eye.',
+    'still_end_pass': 'Fact check: passed ({n} must rule{s} on the still).',
+    'say_approve_end': 'Approved. Claude builds the motion without changing what this still shows.',
+    'say_reject_end': 'Rejected. Claude\'s helper remakes the still with your words: "{words}"',
+    'hint_reject_end': 'What should change in the still?',
+    'end_making_one': '1 still end-frame is being made.', 'end_making': '{n} still end-frames are being made.',
     'before': 'Your footage before this shot', 'after': 'Your footage after this shot', 'new': 'The new picture',
     'earlier': 'Try {n}, not used', 'earlier_step': 'Step {s}, try {n}, not used', 'why': 'You said: {words}', 'why_none': 'You said no, with no words.',
     'step_cap': "Step {n}: on '{words}': {what}", 'step_cap_bare': 'Step {n}: {what}', 'step_label': 'Step {n}',
@@ -1235,6 +1245,80 @@ def drawing_notes(session, shot_id, plan=None):
     return [n['text'] for n in session.get('drawing_notes') or [] if shot_id in n['shots']]
 
 
+def still_end_line(session, plan, ids, sts, named, ask, timed, bare, places):
+    """design/35 row 620 (SK, 18 Dec 2026): kind `still_end` on the step 6 approvals page for one drawn graphic's still end-frame or a chain
+    of continuing drawn graphics approved together. Shows each still (large on click), its place and voiceover, the order of its parts in view
+    above the question (never folded), and any 'judge it by eye' note when no rule could be checked on the still."""
+    last_chk = lambda sid, st: next((c for c in reversed((session.get('motion_checks') or {}).get(sid) or []) if c.get('still') and c.get('sha256') == st.get('sha256')), None)
+    passed, notes, total = [], [], 0
+    for sid, st in zip(ids, sts):
+        c = last_chk(sid, st) or {}
+        prefix = f'{sid}: ' if len(ids) > 1 else ''
+        for r in c.get('rules') or []:
+            total += 1
+            if r.get('pass') is True:
+                passed.append(W['passed_rule'].format(rule=prefix + str(r.get('rule') or '')))
+        for n in V.note_rules(c) if hasattr(V, 'note_rules') else []:
+            notes.append(prefix + str(n))
+    if bare:
+        what = 'this still' if len(ids) == 1 else 'the still of ' + ', '.join(bare)
+        head = W['still_end_bare'].format(what=what)
+        check = {'state': 'none', 'short': head, 'head': head, 'faults': [], 'notes': notes, 'passed': passed, 'passed_head': W['passed_head']}
+    else:
+        head = W['still_end_pass'].format(n=total, s='' if total == 1 else 's')
+        check = {'state': 'pass', 'short': W['short_pass'], 'head': head, 'faults': [], 'notes': notes, 'passed': passed, 'passed_head': W['passed_head']}
+    parts_blocks = []
+    for sid in ids:
+        w = places.get(sid) or {}
+        rows = (list(timed.get(sid) or []) + [W['parts_other']]) if timed.get(sid) else [W['parts_none']]
+        parts_blocks.append({
+            'shot': sid,
+            'title': w.get('name') or sid if len(ids) > 1 else '',
+            'where': w.get('where') or '' if len(ids) > 1 else '',
+            'words': w.get('words') or '' if len(ids) > 1 else '',
+            'head': W['parts_head'],
+            'rows': rows,
+        })
+    w0 = places.get(ids[0]) or {}
+    before, after = _foot_pics(session, w0['gap']) if w0.get('gap') else ([], [])
+    if len(ids) == 1:
+        main = [{'_key': sts[0].get('frame_key') or '', '_mark': str(sts[0].get('png') or ''), 'label': W['new'], 'role': 'main'}] if sts[0].get('frame_key') else []
+        pics = before + main + after
+    else:
+        steps = [{'_key': st.get('frame_key') or '', '_mark': str(st.get('png') or ''), 'label': (places.get(sid) or {}).get('name') or sid,
+                  'caption': (places.get(sid) or {}).get('name') or sid, 'role': 'step', 'n': idx + 1, 'faults': []}
+                 for idx, (sid, st) in enumerate(zip(ids, sts)) if st.get('frame_key')]
+        pics = before + steps + after
+    buttons = [
+        {'label': 'Approve', 'choice': 'approve', 'act': 'approve', 'needs_words': False, 'say': W['say_approve_end']},
+        {'label': W['reject'], 'choice': 'reject', 'act': 'reject', 'needs_words': True, 'hint': W['hint_reject_end'], 'go': W['go'], 'refs': True, 'say': W['say_reject_end']},
+    ]
+    details = []
+    cols = [n for sid in ids for n in colour_notes(session, sid, plan)]
+    dnotes = [n for sid in ids for n in drawing_notes(session, sid, plan)]
+    if cols:
+        details.append(['Colours', cols])
+    if dnotes:
+        details.append(['Notes', dnotes])
+    return {
+        'kind': 'still_end',
+        'name': named,
+        'kind_words': W['kind_still_end' if len(ids) == 1 else 'kind_still_ends'],
+        'ask': ask,
+        'where': (w0.get('where') or '') if len(ids) == 1 else '',
+        'film_at': w0.get('at') or '',
+        'words_head': W['words_head'],
+        'words': (w0.get('words') or '') if len(ids) == 1 else '',
+        'strip_head': W['end_strip_head'] if len(ids) > 1 else '',
+        'foot_head': W['foot_drawn'],
+        'parts': parts_blocks,
+        'pics': pics,
+        'check': check,
+        'buttons': buttons,
+        'details': details,
+    }
+
+
 def drawn_line(store, session, plan, job, check, fin, motion_take, brief_now=None):
     """Kind `drawn` (contract 3.7): the video (its page copy) with the frame sheet one click away, the fact check with every open rule in full,
     select (release 1, B1: one click also when it is held; `held` says why, in view before the buttons), reject, and "Take the effect away" when it has a finish (no confirmation, D8)."""
@@ -1455,7 +1539,7 @@ def expected(session, plan, take_rows, now=None):
         kind = {'still': 'still', 'graphic_sequence': 'steps', 'drawn': 'drawn'}.get(V.route_of(sh))
         if not kind:
             continue
-        sid, job, due, turn = sh['id'], None, '', ('', '')
+        sid, job, due, turn, raw_turn = sh['id'], None, '', ('', ''), ('', '')
         held = V.refs_waited(session, plan, sh) if kind == 'still' else []
         if sid in (session.get('selections') or {}) or sid in (session.get('assets') or {}):
             state, due = _selected_state(session, plan, sid, take_rows) if kind == 'drawn' and sid in (session.get('selections') or {}) else ('answered', '')   # F12
@@ -1467,25 +1551,35 @@ def expected(session, plan, take_rows, now=None):
             mine = [r for r in refs if r.get('kind') in (('keyframe', 'isolated') if kind == 'still' else ('state',)) and V.made_for(session, r) == sid and not r.get('set')]
             state = _pictures_state(session, plan, mine, now, len(sh.get('states') or []) if kind == 'steps' else 1)
         if kind == 'drawn' and state in ('none', 'making', 'checking', 'redo'):
-            turn = V.drawn_turn(session, plan, gap, sh, shots)   # fix set A1.4: whose turn it is
+            raw_turn = turn = V.drawn_turn(session, plan, gap, sh, shots)   # fix set A1.4: whose turn it is
             if turn == ('', '') and V.still_held(session, sid):
                 state = 'held'   # fix set, section 18: its still failed three checks: it waits for the operator's card, not for a builder (and is never called stuck for want of one)
             if state == 'redo' and turn == ('', '') and _rejected_take(session, sid, take_rows):
-                turn = ('motion', '')   # F15: the operator rejected its render: its builder
+                raw_turn = turn = ('motion', '')   # F15: the operator rejected its render: its builder
             wait = V.parts_wait(plan, session) if wait is None else wait
             if wait and not turn[0].startswith('check'):   # F11: the shared parts are not the approved ones: no builder is named, and the line says what is waited for
                 turn, due = ('', ''), ' '.join(x for x in (due, wait if turn[0] else '') if x)
-        stuck, late = None, False
+        stuck, late, end_ready, end_late, end_making = None, False, False, False, False
         if STATE[state] not in COMPLETE:   # phase 4 part D (SK's second decision): the 30 minutes hold for step 6 too
             made = [r for r in refs if V.made_for(session, r) == sid]
             busy = any(r.get('status') == 'generating' for r in made) or any(j.get('unit') == sid and j.get('status') in JOB_OPEN for j in take_rows or [])
             stuck = stuck_of(session, sid, STUCK['supplied' if kind == 'still' and sh.get('supplied') and state == 'none' else 'refs' if held and state == 'none' else state], made,
                              [j for j in take_rows or [] if j.get('unit') == sid], busy, now)
+            if kind == 'drawn':   # design/35 row 620: the still end-frames open on the page as one group, or on the quarter hour
+                st_end = (session.get('motion_stills') or {}).get(sid) or {}
+                prev_c = V.continues_from(plan, session, gap, sh)
+                end_ready = bool(st_end.get('frame_key') and not st_end.get('rejected') and not V.still_approved(st_end) and not V.opens_changed(session, prev_c, st_end))
+                if end_ready:
+                    end_at = _ts(st_end.get('at')) or max(_marks([session.get('versions'), session.get('accepted')]), default=None)
+                    end_late = bool(end_at is not None and _show_mark(now or _now()) - end_at >= timedelta(minutes=SHOW_MINUTES))
+                elif (raw_turn[0] in ('still', 'check-still') and not stuck
+                      and not (V.still_approved(st_end) and not V.parts_differ(session, st_end.get('parts')) and not V.opens_changed(session, prev_c, st_end))):
+                    end_making = True
         else:   # fix set, section 19.2 (SK, 8 Dec 2026; VW-29: 36 ready cards behind six things): a thing made and checked SHOW_MINUTES before the clock's last quarter hour
             late = STATE[state] == STATE['done'] and bool(stuck_of(session, sid, '', [r for r in refs if V.made_for(session, r) == sid], [j for j in take_rows or [] if j.get('unit') == sid], False,
                                                                    _show_mark(now or _now()), SHOW_MINUTES))
         out.append({'kind': kind, 'id': sid, 'name': V.coded(names, sid), 'state': STATE[state], **({'job': job} if job else {}), **({'due': due} if due else {}), **({'stuck': stuck} if stuck else {}),
-                    **({'waited': True} if late else {}),
+                    **({'waited': True} if late else {}), **({'end_ready': True} if end_ready else {}), **({'end_waited': True} if end_late else {}), **({'end_making': True} if end_making else {}),
                     **({'supplied': sh['supplied']} if kind == 'still' and sh.get('supplied') else {}),   # release 3 (N4): it waits for the operator's own picture
                     **({'waits_for': [e.get('name') or e['id'] for e in held]} if held else {}),   # phase 2 part C: the things whose approved reference it waits for
                     **({'turn': turn[0]} if turn[0] else {}), **({'waits_on': turn[1]} if turn[1] else {})})
@@ -1579,6 +1673,17 @@ def waited(items):
     return {i['id'] for i in items if i.get('waited')}
 
 
+def end_complete(items):
+    """design/35 row 620 (SK, 18 Dec 2026): the page opens for the still end-frames as one group, when every active still end-frame of the current
+    group is made and checked (a held or stuck one, or a continuing drawing waiting on an earlier unapproved still, does not keep it closed)."""
+    return any(i.get('end_ready') for i in items) and not any(i.get('end_making') for i in items)
+
+
+def end_waited(items):
+    """design/35 row 620: the still end-frames made and checked SHOW_MINUTES or more before the clock's last quarter hour."""
+    return {i['id'] for i in items if i.get('end_waited')}
+
+
 def provider_waits(conn, run, now=None):
     """Top five, item 1 (SK, 10 Dec 2026): the pictures of this film that wait because the provider refuses new pictures (429), in one sentence,
     the same on the page, in the status line and in the assistant's answer. '' when none. They are queued, so never stuck."""
@@ -1614,10 +1719,13 @@ def waiting_rows(session, plan, items):
 def status_line(items):
     """One short line of counts: 'Drawn graphics: 5 made and checked, 3 being redone, 1 held (needs a decision). Stills: 9 made and checked.'"""
     out = []
+    end_n = sum(1 for i in items if i.get('end_making'))
     for kind, head in GROUPS:
         mine = [i['state'] for i in items if i['kind'] == kind]
         if mine:
             out.append(f"{head}: " + ', '.join(f'{mine.count(STATE[s])} {STATE[s]}' for s in ORDER if STATE[s] in mine) + '.')
+            if kind == 'drawn' and end_n:
+                out.append(W['end_making_one'] if end_n == 1 else W['end_making'].format(n=end_n))
     return ' '.join(out)
 
 

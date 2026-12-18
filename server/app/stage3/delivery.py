@@ -55,10 +55,12 @@ def format_line(fmt):
 
 
 def checklist_of(assembly_summary, pk, master_summary, brief=None):
-    items = [{'where': f"frame {i.get('timeline_in_frame', 0)}", 'item': i['item']} for i in assembly_summary.get('finishing') or []]
+    rows = {r['sub_clip_id']: r for r in pk['sub_clips']}
+    fps = (pk.get('timeline') or {}).get('fps') or 25
+    from .assembly import _upgrade_finishing
+    items = [{'where': _tc(i.get('timeline_in_frame', 0), fps), 'item': i['item']} for i in _upgrade_finishing(assembly_summary.get('finishing') or [], rows)]
     for c in pk.get('sfx_cues_flat') or []:
         items.append({'where': c.get('start_tc', ''), 'item': f"A3 SFX to source: {c.get('sfx_type')} — {c.get('description')}"})
-    rows = {r['sub_clip_id']: r for r in pk['sub_clips']}
     groups = sorted({r['color_group'] for r in rows.values() if r.get('color_group')})
     mu = assembly_summary.get('music')   # background music, 10 Dec 2026: a film made with music says where it lies; a film without it keeps the two lines of before
     check = ((assembly_summary.get('loudness') or {}).get('check') or {})   # design/47 12.3: what the film is, not the blueprint's figures for a film with music
