@@ -75,7 +75,8 @@ def now(file, text):
 
 def before(stage):
     """The visuals stage as it read before this script (for the tests of the older wording scripts whose sentences this one replaces)."""
-    st = json.loads(json.dumps(stage))
+    import two_hands_wording
+    st = two_hands_wording.before(stage)
     for old, new in reversed(COMMON):
         st['prompt'] = st['prompt'].replace(new, old)
     for where, old, new in reversed(PARTS):

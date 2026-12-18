@@ -34,11 +34,14 @@ def strong(category, elements, shot, text=False):
 
 
 def shot_seconds(shot, fps=25):
-    """The shot's length in seconds from its frames (`(end_frame - start_frame) / fps`), or None when timing is not on the shot yet."""
+    """The shot's length in seconds from its frames (`(end_frame - start_frame) / fps`), or None when timing is not on the shot yet.
+    `fps` may be a number, a `Fraction`, or a string such as `'30000/1001'`."""
+    from fractions import Fraction
     a, b = (shot or {}).get('start_frame'), (shot or {}).get('end_frame')
     if a is None or b is None or not fps:
         return None
-    return (b - a) / float(fps)
+    rate = Fraction(str(fps)) if not isinstance(fps, Fraction) else fps
+    return (b - a) / float(rate) if rate else None
 
 
 def share(seconds=None):

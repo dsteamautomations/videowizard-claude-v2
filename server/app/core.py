@@ -357,7 +357,8 @@ def _stage(stages, name, footage='own', current=None):
     st = next((s for s in stages if s['name'] == name), None)
     if not st:
         listed = ', '.join(s['name'] for s in stages)
-        at = f' This run is at {current!r}.' if current else ''
+        now = current() if callable(current) else current
+        at = f' This run is at {now!r}.' if now else ''
         raise Problem(422, 'UNKNOWN_STAGE', f'Stage {name!r} is not in this procedure version. Its stages: {listed}.{at}')
     return for_footage(st, footage)
 
@@ -517,9 +518,9 @@ def output(conn, user, run, body):
     if run['status'] == 'closed':
         raise Problem(409, 'RUN_CLOSED', 'This run is closed.')
     stages = stage_table(run['procedure_version'])
+    st = _stage(stages, body['stage'], current=lambda: next_for(conn, run).get('stage'))
     outputs, attempts = current_outputs(conn, run['id']), attempts_for(conn, run['id'])   # read once; next is computed from these rows (design/37 2.9)
     nxt = compute_next(run, stages, outputs, attempts)
-    st = _stage(stages, body['stage'], current=nxt.get('stage'))
     unit = body.get('unit')
     if nxt['stage'] != st['name']:
         raise Problem(409, 'NOT_ALLOWED', f"The next step is {nxt['stage']!r}, not {st['name']!r}.", next=nxt)
@@ -577,10 +578,10 @@ def revise(conn, user, run, stage, unit, confirm_quote):
     if run['status'] == 'closed':
         raise Problem(409, 'RUN_CLOSED', 'This run is closed.')
     stages = stage_table(run['procedure_version'])
-    outputs = current_outputs(conn, run['id'])
-    st = _stage(stages, stage, current=compute_next(run, stages, outputs, attempts_for(conn, run['id'])).get('stage'))
+    st = _stage(stages, stage, current=lambda: next_for(conn, run).get('stage'))
     names = [s['name'] for s in stages]
     later = names[names.index(st['name']) + 1:]
+    outputs = current_outputs(conn, run['id'])
     own = [o for o in outputs if o['stage'] == st['name'] and (unit is None or o['unit'] == unit)]
     if not own:
         raise Problem(409, 'NOT_ALLOWED', 'That stage has no output to revise.')
@@ -601,8 +602,7 @@ def revise(conn, user, run, stage, unit, confirm_quote):
 
 
 def decide(conn, user, run, stage, unit, decision, note):
-    stages = stage_table(run['procedure_version'])
-    st = _stage(stages, stage, current=next_for(conn, run).get('stage'))
+    st = _stage(stage_table(run['procedure_version']), stage, current=lambda: next_for(conn, run).get('stage'))
     key = (run['id'], st['name'], unit or UNIT_NONE)
     row = conn.execute('select * from vw2_attempts where run_id=%s and stage=%s and unit=%s and blocked', key).fetchone()
     if not row:

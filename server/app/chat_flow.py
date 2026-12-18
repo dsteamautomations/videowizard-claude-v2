@@ -2591,7 +2591,7 @@ def _push_block(run, plan, session, ref):
         return {}
     if shot.get('visual_type') == 'image' and shot.get('motion') == 'none':
         return {'holds': P.W['holds'] + (P.W['holds_why'].format(reason=shot['motion_reason']) if shot.get('motion_reason') else '')}
-    view = V.push_view(run, plan, ref, shot)
+    view = V.push_view(run, plan, ref, shot, session=session)
     if not view:
         return {}
     secs = round((shot['end_frame'] - shot['start_frame']) / float((V._fps(session) if session.get('source') else None) or 25), 1)

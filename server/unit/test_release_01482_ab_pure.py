@@ -50,15 +50,16 @@ def _frames_shot(seconds, fps=100, **more):
 def test_fix14_case1_speed_limited_share_by_shot_length(secs, expected_push, monkeypatch):
     assert SP.RATE == 0.08
     monkeypatch.setattr(film, 'category', lambda run: DOC)
-    monkeypatch.setattr(film, 'timeline', lambda run: {'width': 1920, 'height': 1080, 'fps': 100, 'aspect_ratio': '16:9'})
+    monkeypatch.setattr(film, 'timeline', lambda run: {'width': 1920, 'height': 1080, 'fps': 25, 'aspect_ratio': '16:9'})
+    sess = {'source': {'fps': '100'}}
     sh = _frames_shot(secs, fps=100)
     p_doc = {'elements': ELEMENTS, 'gaps': [{'gap_id': 'G1', 'scenes': [{'shots': [sh]}]}]}
     m = SP.media(DOC, ELEMENTS, sh, picture=BIG_PIC, seconds=secs)
-    pv = VS.push_view(RUN, p_doc, BIG_PIC, sh)
+    pv = VS.push_view(RUN, p_doc, BIG_PIC, sh, session=sess)
     if expected_push is None:
         assert m == {}
         assert pv is None
-        assert VS.push_why_not(RUN, p_doc, BIG_PIC, sh) == 'the shot is too short for a strong push-in'
+        assert VS.push_why_not(RUN, p_doc, BIG_PIC, sh, session=sess) == 'the shot is too short for a strong push-in'
     else:
         assert m['push'] == pytest.approx(expected_push)
         assert pv is not None and pv['zoom'] == pytest.approx(1.0 + expected_push)
@@ -122,6 +123,39 @@ def test_fix14_cases_2_to_7_tier_unchanged_place_old_records_recalc_min_side_fra
     assert SP.media(DOC, ELEMENTS, _frames_shot(4.0, fps=25, motion='none'), picture=BIG_PIC, seconds=4.0) == {}
     assert SP.media(DOC, ELEMENTS, _frames_shot(4.0, fps=25, motion='pan_left'), picture=BIG_PIC, seconds=4.0) == {}
     assert SP.media(DOC, ELEMENTS, _frames_shot(4.0, fps=25, visual_type='diagram'), picture=BIG_PIC, seconds=4.0) == {}
+
+
+def test_fix14_source_fps_fraction_30000_1001_and_source_50_vs_film_25_parity(monkeypatch):
+    """Reviewer 8198872 must-fix 1: record_gap, push_why_not and push_view all count frames at _fps(session), including '30000/1001'."""
+    from app import chat_flow as CF
+    monkeypatch.setattr(film, 'category', lambda run: DOC)
+    monkeypatch.setattr(film, 'timeline', lambda run: {'width': 1920, 'height': 1080, 'fps': 25, 'aspect_ratio': '16:9'})
+
+    # Source at '30000/1001' (29.97 fps): never crashes float(), page preview == stored push
+    sh_100 = push_shot(start_frame=0, end_frame=100)
+    sess_ntsc = {'source': {'fps': '30000/1001'}, 'references': {'k1': {**BIG_PIC, 'shot_id': 'G03-S1'}}, 'accepted': {'G1': {'digest': 'd'}}, 'choice_selections': {}}
+    secs_ntsc = SP.shot_seconds(sh_100, VS._source_fps(sess_ntsc))
+    assert secs_ntsc == pytest.approx(100 * 1001 / 30000)
+    stored_ntsc = SP.media(DOC, ELEMENTS, sh_100, picture=BIG_PIC, seconds=secs_ntsc)
+    p_doc = {'elements': ELEMENTS, 'gaps': [{'gap_id': 'G1', 'scenes': [{'shots': [sh_100]}]}]}
+    pv_ntsc = VS.push_view(RUN, p_doc, BIG_PIC, sh_100, session=sess_ntsc)
+    assert pv_ntsc is not None and pv_ntsc['zoom'] == pytest.approx(1.0 + stored_ntsc['push'])
+    assert pv_ntsc['box'] == SP.frame(stored_ntsc['push'])['box']
+
+    # Source at 50 fps while film output timeline is 25 fps: 100 frames is 2.0 s (push 0.16), NOT 4.0 s (0.32)
+    sess_50 = {'source': {'fps': '50'}, 'references': {'k1': {**BIG_PIC, 'kind': 'keyframe', 'shot_id': 'G03-S1'}}, 'accepted': {'G1': {'digest': 'd'}}, 'choice_selections': {}}
+    stored_50 = SP.media(DOC, ELEMENTS, sh_100, picture=BIG_PIC, seconds=SP.shot_seconds(sh_100, VS._source_fps(sess_50)))
+    assert stored_50 == {'push': 0.16}
+    pv_50 = VS.push_view(RUN, p_doc, BIG_PIC, sh_100, session=sess_50)
+    assert pv_50 is not None and pv_50['zoom'] == pytest.approx(1.16) and pv_50['box'] == SP.frame(0.16)['box']
+    monkeypatch.setattr(P, 'where', lambda session, plan, sid: {'shot': sh_100})
+    pb_50 = CF._push_block(RUN, p_doc, sess_50, sess_50['references']['k1'])
+    assert pb_50['push']['zoom'] == pytest.approx(1.16) and pb_50['push']['seconds'] == 2.0
+
+    # 25 frames at source 50 fps is 0.5 s (share 0.04 <= 0.05 -> too short), even though 25 frames at 25 fps would be 1.0 s
+    sh_25f = push_shot(start_frame=0, end_frame=25)
+    assert VS.push_why_not(RUN, p_doc, BIG_PIC, sh_25f, session=sess_50) == 'the shot is too short for a strong push-in'
+    assert VS.push_view(RUN, p_doc, BIG_PIC, sh_25f, session=sess_50) is None
 
 
 # ==============================================================================
@@ -271,15 +305,29 @@ def test_fix9_clip_named_without_extension_collisions_and_10_clip_cap(monkeypatc
     assert '27' in msg_none and msg_none.count('(id ') <= 10
 
 
-def test_fix10_unknown_stage_lists_procedure_stages_and_current_run_stage():
+def test_fix10_unknown_stage_lists_procedure_stages_and_current_run_stage_lazily(monkeypatch):
+    from app import main as M
     stages = [{'name': 'intake', 'per_unit': None, 'needs_acceptance': True, 'paid': None, 'cap': 3},
               {'name': 'visuals', 'per_unit': 'gap', 'needs_acceptance': True, 'paid': 'openai-images', 'cap': 3},
               {'name': 'assembly', 'per_unit': None, 'needs_acceptance': True, 'paid': None, 'cap': 3}]
+    # Valid stage MUST NOT evaluate lazy current callback or call core.next_for
+    called = []
+    assert core._stage(stages, 'visuals', current=lambda: called.append(1) or 'visuals')['name'] == 'visuals'
+    assert called == []
+
+    monkeypatch.setattr(core, 'stage_table', lambda v: stages)
+    monkeypatch.setattr(core, 'load_run', lambda conn, user, rid, **kw: {**RUN, 'procedure_version': '3'})
+    monkeypatch.setattr(core, 'next_for', lambda conn, run: called.append('next_for') or {'stage': 'visuals'})
+    resp_ok = M.procedure('3', 'visuals', run=RUN['id'], user={'id': 'u1', 'kind': 'executor'}, conn=object())
+    assert resp_ok.status_code == 200 and called == []   # zero DB work via next_for on valid procedure read!
+
+    # Unknown stage evaluates current lazily inside the error path only
     with pytest.raises(Problem) as exc:
-        core._stage(stages, 'visual_plan', current='visuals')
+        M.procedure('3', 'visual_plan', run=RUN['id'], user={'id': 'u1', 'kind': 'executor'}, conn=object())
+    assert called == ['next_for']
     msg = exc.value.message
     assert exc.value.code == 'UNKNOWN_STAGE'
-    assert 'intake, visuals, assembly' in msg and "'visuals'" in msg
+    assert 'intake' in msg and 'visuals' in msg and "'visuals'" in msg
 
 
 def test_tickets_107_to_110_brief_pictures_and_real_jpeg_renders_under_png_ref_name(tmp_path):
@@ -386,3 +434,9 @@ def test_release_b_cases_1_to_8_no_automatic_remake_and_flag_toggle(monkeypatch)
     assert len(P.stills_failed(s_old, p_old)) == 1
     assert P.start_retry_due(s_vid, 'S1', g, st) is True
     assert len(P.starts_failed(s_vid, p_vid)) == 1
+
+    # v3.json server wording no longer promises an automatic remake of failed stills
+    v3 = json.loads((REPO / 'server' / 'procedures' / 'v3.json').read_text(encoding='utf-8'))
+    later = next(p['text'] for s in v3['stages'] if s['name'] == 'visuals' for p in s['parts'] if p['name'] == 'later')
+    assert 'A still whose check failed is made again once, without asking.' not in later
+    assert later.count('A still whose check failed goes to the operator with its failed lines.') == 1

@@ -185,6 +185,11 @@ def _fps(session):
     return Fraction(str(session['source'].get('fps'))) if session['source'].get('fps') else None
 
 
+def _source_fps(session):
+    """The source frame rate for counting a shot's frames (`_fps(session)` as a Fraction, or 25 when the session has no source yet)."""
+    return (_fps(session) if (session or {}).get('source') else None) or 25
+
+
 def gaps_source(store, outputs):
     """Gaps come from the approved first cut when present, else from the master (design/125: the planning stage of version 1 is retired)."""
     first_cut = next((o for o in outputs if o['stage'] == 'first_cut' and o['unit'] is None), None)
@@ -6116,38 +6121,36 @@ def _new_starting(store, session, row):
     return kind not in (None, 'person', 'graphic')
 
 
-def push_why_not(run, plan, ref, shot):
+def push_why_not(run, plan, ref, shot, session=None):
     """9 Dec 2026: '' when the film will push this still in strongly, else why not. The two places that decide it, in one: `still_push.why_not` (what the
     record carries) and the render's own condition (`stage2/render.Renderer.still`: only a picture that fills the film's frame)."""
     from .stage2.render import fit
-    try:
-        t = film.timeline(run)
-    except Problem:
-        t = None
-    secs = still_push.shot_seconds(shot, (t or {}).get('fps') or 25)
+    secs = still_push.shot_seconds(shot, _source_fps(session))
     why = still_push.why_not(film.category(run), plan['elements'], shot, _still_text(shot, ref), picture=ref or {}, seconds=secs)
     if why:
         return why
-    if not t:
+    try:
+        t = film.timeline(run)
+    except Problem:
         return "the film's shape is not recorded yet"
     return '' if fit(ref['width'], ref['height'], t['width'], t['height'])[0] else "the picture keeps bars in this film's frame"
 
 
-def push_view(run, plan, ref, shot):
+def push_view(run, plan, ref, shot, session=None):
     """9 Dec 2026 (design/_work/push-in-point-requirement-9-dec.md): what the operator is shown of a still's strong push-in, or None for a picture the
     film does not push in strongly. `to`: the place it ends on; `mine`: the operator gave it; `box` and `hold`: the last frame and the point the move
     holds still (`still_push.frame`), in per cent of the film's crop; `crop`: that crop in per cent of the whole picture (left, top, width, height)."""
-    if not ref or not shot or push_why_not(run, plan, ref, shot):
+    if not ref or not shot or push_why_not(run, plan, ref, shot, session=session):
         return None
     t = film.timeline(run)
-    sh = still_push.share(still_push.shot_seconds(shot, t.get('fps') or 25))
+    sh = still_push.share(still_push.shot_seconds(shot, _source_fps(session)))
     a = (ref['width'] / ref['height']) / (t['width'] / t['height'])   # over 1: the picture is wider than the film and loses its sides; under 1: its top and bottom
     crop = [round(50 * (1 - 1 / a), 3), 0, round(100 / a, 3), 100] if a > 1 else [0, round(50 * (1 - a), 3), 100, round(100 * a, 3)]
     to = still_push.place(ref, shot)
     return {'to': to or [50.0, 50.0], 'mine': bool(ref.get('push_to')), **still_push.frame(sh, to), 'crop': crop}
 
 
-def _take_push_place(run, plan, row, shot, to, user, quote):
+def _take_push_place(run, plan, row, shot, to, user, quote, session=None):
     """The operator's place for this picture's push-in, kept on the picture's own row: beside the plan, because a changed plan field makes a section count
     as changed (`shot_prints`). Refused, with nothing kept, for a place outside the picture and for a still the film does not push in strongly.
     It orders nothing and costs nothing; the caller saves."""
@@ -6157,7 +6160,7 @@ def _take_push_place(run, plan, row, shot, to, user, quote):
     except (TypeError, ValueError):
         ok = False
     need(ok, 'The place of a push-in is two numbers from 0 to 100: per cent across the picture from its left, and per cent down from its top. No place was kept.')
-    why = push_why_not(run, plan, row, shot) if shot else 'its shot is not in the accepted plan'
+    why = push_why_not(run, plan, row, shot, session=session) if shot else 'its shot is not in the accepted plan'
     need(not why, f'This picture is not pushed in strongly: {why}. No place was kept.')
     row['push_to'] = {'x': x, 'y': y, 'quote': quote, 'by': user['id'], 'at': datetime.now(timezone.utc).isoformat()}
 
@@ -6199,9 +6202,9 @@ def set_push_place(store, user, run, outputs, shot_id, x, y, quote, conn=None):
         (r for r in reversed(list(rows.values())) if r.get('kind') == 'keyframe' and r.get('status') in ('approved', 'candidate') and r.get('key') and made_for(session, r) == shot_id), None)
     need(row, f'{shot_id} has no picture yet: the place is given on a made picture.')
     need_free(conn, store, run, [shot_id])   # an open defect on this shot holds it on every path
-    _take_push_place(run, plan, row, shot, [x, y], user, quote.strip())
+    _take_push_place(run, plan, row, shot, [x, y], user, quote.strip(), session=session)
     save_session(store, run, session)
-    view = push_view(run, plan, row, shot)
+    view = push_view(run, plan, row, shot, session=session)
     mid = [view['box'][0] + view['box'][2] / 2, view['box'][1] + view['box'][3] / 2]
     edge = '' if all(abs(m - t) <= 1 for m, t in zip(mid, view['to'])) else " The place is near the picture's edge: the last frame stops at the edge, so the place is inside it but not at its middle."
     return {'shot_id': shot_id, 'reference_id': row['id'], 'push': view, 'show': [{'key': push_picture(store, run, row, view), 'name': f'{shot_id}-push-in.jpg'}],
@@ -6239,7 +6242,7 @@ def approve_reference(store, user, run, outputs, ref_id, sha256, quote, conn=Non
     quote = said(quote, 'Approved', user)   # design/99 C2
     if push_to is not None:   # 9 Dec 2026: the place of this still's push-in, given on the page with the "yes": refused before anything is approved, kept by this call's one save
         push_plan = current_plan(store, session)   # the shot as the picture's line finds it (`pictures.where`) and as `set_push_place` does
-        _take_push_place(run, push_plan, row, next((sh for _, sh in _accepted_shots(push_plan, session) if sh['id'] == made_for(session, row)), None), push_to, user, quote)
+        _take_push_place(run, push_plan, row, next((sh for _, sh in _accepted_shots(push_plan, session) if sh['id'] == made_for(session, row)), None), push_to, user, quote, session=session)
     row.update(status='approved', approval={'by': user['id'], 'at': datetime.now(timezone.utc).isoformat(), 'sha256': sha256, 'quote': quote})
     if row.get('parent_wanted'):   # fix set A2.2: approved as a picture another picture is made from: the same answer allows it as the parent (the fork-4 question is not asked after it)
         row['parent_ok'] = True
@@ -9909,7 +9912,7 @@ def record_gap(conn, store, user, run, outputs, gap_id, quote):
             shots.append({'shot_id': s['id'], 'source': 'asset', 'kind': asset['kind'], 'placement': asset['placement'],
                           **({'media': {'kind': 'still', 'motion': s.get('motion') or 'push_in', 'graphic': s['visual_type'] in ('diagram', 'animation'),
                                         'text': _still_text(s, session['references'].get(asset.get('reference_id'))),
-                                        **still_push.media(film.category(run), plan['elements'], s, _still_text(s, session['references'].get(asset.get('reference_id'))), seconds=still_push.shot_seconds(s, (session.get('source') or {}).get('fps') or 25), picture=session['references'].get(asset.get('reference_id')) or {})}} if asset['kind'] == 'still' else {})})   # design/89 B2; design/112 K4; 2 Dec 2026: a strong push; 18 Dec 2026: limited by speed
+                                        **still_push.media(film.category(run), plan['elements'], s, _still_text(s, session['references'].get(asset.get('reference_id'))), seconds=still_push.shot_seconds(s, _source_fps(session)), picture=session['references'].get(asset.get('reference_id')) or {})}} if asset['kind'] == 'still' else {})})   # design/89 B2; design/112 K4; 2 Dec 2026: a strong push; 18 Dec 2026: limited by speed
         binding = session['bindings'].get(s['id']) or {}
         for eid, rows in binding.get('references', {}).items():
             for b in rows:
