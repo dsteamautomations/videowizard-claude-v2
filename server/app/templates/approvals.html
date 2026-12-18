@@ -402,8 +402,8 @@ table.loss td:nth-child(1){width:36%;color:var(--fg)} table.loss td:nth-child(3)
 .ppushbox{position:absolute;box-sizing:border-box;border:2px solid #ffdd00;box-shadow:0 0 0 1px rgba(0,0,0,.65) inset,0 0 0 9999px rgba(0,0,0,.22);pointer-events:none}
 .ppushov.play{cursor:default;background:#000;outline:0} .ppushov.play .ppushbox{display:none}
 .ppushin{position:absolute;inset:0} #sets .ppushin img{position:absolute;max-width:none;max-height:none;object-fit:fill}
-.ppush{margin:2px 0 10px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;font-size:13px}
-.ppush>span{flex-basis:100%} #sets .ppush .sbtn{padding:4px 12px;font-size:13px;min-height:0} .ppush .pnote{flex-basis:100%;margin:0;font-size:12px;color:var(--muted)}
+.ppush{margin:2px 0 10px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;font-size:13px}
+.ppush>span{flex-basis:100%} #sets .ppush .sbtn{padding:3px 10px;font-size:12.5px;min-height:0} .ppush .pnote{flex-basis:100%;margin:0;font-size:12px;color:var(--muted)}
 #sets .pth{width:120px} .pthl{display:block;font-size:12px;line-height:1.3;color:var(--muted);padding:2px 3px 0;overflow-wrap:anywhere} .sth.on .pthl{color:var(--accent);font-weight:600}
 .pctx{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:7px 12px;margin-bottom:10px}
 .pwhere{font-size:12px;color:var(--muted)} .pwords{margin:1px 0 0;line-height:1.4}
@@ -457,8 +457,10 @@ table.loss td:nth-child(1){width:36%;color:var(--fg)} table.loss td:nth-child(3)
 /* 8 Dec 2026: the one bar at the bottom of every screen, the Send card, the cards between the screens, a closed row for a line that needs no answer,
    the reference pictures of an answer that has something made again */
 #things,#sets{bottom:56px} .nobar #things,.nobar #sets{bottom:0} .wrap{padding-bottom:120px} .bar .msg,#sfoot,.tprog{display:none} .nobar .bar .msg{display:block}
+#ticketbar{position:fixed;left:0;right:0;top:0;min-height:36px;box-sizing:border-box;z-index:16;display:flex;align-items:center;padding:6px 20px;background:var(--chg-soft);color:var(--chg);border-bottom:1px solid var(--line);font:500 13.5px/1.35 var(--body)}
+.hasticket #things,.hasticket #sets{top:36px} .hasticket .wrap{padding-top:52px}
 #sendbar{position:fixed;left:0;right:0;bottom:0;height:56px;box-sizing:border-box;z-index:15;display:flex;gap:16px;align-items:center;padding:0 20px;background:var(--surface);border-top:1px solid var(--line);font:14px var(--body)}
-#sendbar[hidden],#between[hidden]{display:none}
+#sendbar[hidden],#between[hidden],#ticketbar[hidden]{display:none}
 #sendbar b{font:600 15px var(--display);white-space:nowrap} #sendbar span{color:var(--muted);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} #sendbar button{padding:9px 20px;font-size:15px;white-space:nowrap}
 #sendbar.warn{background:var(--stop-soft)} #sendbar.warn b,#sendbar.warn span{color:var(--stop)}
 @media (max-height:700px){ #sendbar{height:38px} #sendbar button{padding:3px 14px;font-size:14px} #things,#sets{bottom:38px} }   /* a low window: the bar is as high as the foot it replaced, so a set still fits with no scrolling */
@@ -475,6 +477,7 @@ table.loss td:nth-child(1){width:36%;color:var(--fg)} table.loss td:nth-child(3)
 .refbox{margin:10px 0 2px}.refrow{margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}.refpic{position:relative;display:inline-block}.refpic img{width:72px;height:72px;object-fit:cover;border-radius:6px;display:block}.refx{position:absolute;top:-7px;right:-7px;width:22px;height:22px;border-radius:50%;border:0;cursor:pointer;font-size:14px;line-height:1}
 .refbox input[type=text]{width:100%;box-sizing:border-box;font:inherit;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
 </style></head><body>
+<div id="ticketbar" role="status" hidden></div>
 <div id="between" hidden></div>
 <div id="sendbar" hidden><b id="sbleft"></b><span id="sbnote"></span><button type="button" class="go" id="sbsend">Send my answers</button></div>
 <div class="wrap" id="wrap">
@@ -538,7 +541,7 @@ const editing={}, drafts={}, nodes={}, folded={};   // per line: the choice bein
 // (`/news`: one short mark) and reads the round again only when the mark changed, or after a minute. News never replaces the screen while words
 // are typed, a picture is being marked or a card is open (`hold`).
 const BASE=location.pathname.replace(/\/+$/,''), TICK=5000, STALE='This changed after you answered. Please look again.', UNSAVED='Not saved yet. The page tries again by itself.';
-const NET={mark:'',lines:'',read:0,again:true,acts:0,busy:false,want:{},bad:{},links:{pictures:{},videos:{}},sent:null,who:'',closed:'',signin:false,offline:false,sending:false,rid:'',hide:'',msg:''};
+const NET={mark:'',lines:'',read:0,again:true,acts:0,busy:false,want:{},bad:{},links:{pictures:{},videos:{}},sent:null,who:'',closed:'',signin:false,offline:false,sending:false,rid:'',hide:'',msg:'',ticket:null,ticketNote:'',ticketShown:null};
 function call(path,opt){ return fetch(BASE+path,Object.assign({credentials:'same-origin',cache:'no-store'},opt||{})).then(r=>r.json().catch(()=>({})).then(j=>{ if(!r.ok) throw {code:r.status,message:(j&&j.message)||''}; return j; }),()=>{ throw {code:0,message:''}; }); }
 const post=(path,body)=>call(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 function online(){ if(NET.offline||NET.signin){ NET.offline=NET.signin=false; frame(); } }
@@ -560,6 +563,7 @@ function flush(){
     .then(go=>{ NET.busy=false; NET.acts++; draw(false); if(go) flush(); }); }
 function apply(d){   // what the server holds now: the round with its lines, the saved answers by line, the links of the pictures and videos, the last Send
   ready=true; NET.mark=d.mark||''; NET.closed=d.state==='round'?'':(d.note||'Nothing to answer here now.');
+  NET.ticket=d.ticket||null; NET.ticketNote=d.ticket_note||''; if(!NET.ticket) NET.ticketShown=null;
   if(d.state!=='round'){ round=null; answers={}; NET.sent=null; $('things').hidden=$('sets').hidden=$('wrap').hidden=true; frame(); return; }
   const first=!round, changed=first||NET.lines!==d.lines_mark;   // the server numbers a round anew at every reading: the lines say whether it changed
   NET.lines=d.lines_mark; NET.links={pictures:d.pictures||{},videos:d.videos||{}}; NET.sent=d.sent||null; NET.who=d.who||'';
@@ -1219,7 +1223,7 @@ const tFold=(btn,target)=>btn.addEventListener('click',()=>{ target.hidden=!targ
 // The list holds only what needs an answer, numbered, then "The other N sets"; one set at a time: its large picture, its small pictures below, and
 // beside it one answer for the whole set. Every word is the server's: the line's own (its heading, its buttons, what each answer will do) and the
 // screen's (`layout.words.sets`). Answers are written as every line's answer is written (`write`, `ref`); nothing is recorded before "done".
-const S={round:'',cur:null,panel:null,msg:'',timer:0,help:false,fold:{},open:{},view:{},cmp:{},cmpOn:{},pick:{},words:{},vbad:{},chk:{},mk:null,marks:{},hist:{},every:{},later:{},tool:'rect',brush:.04,push:{}};   // chk: the check boxes the operator opened, by item (release 1, B3)
+const S={round:'',cur:null,panel:null,msg:'',timer:0,help:false,fold:{},open:{},view:{},cmp:{},cmpOn:{},pick:{},words:{},vbad:{},chk:{},mk:null,marks:{},hist:{},every:{},later:{},tool:'rect',brush:.04,push:{},pushOff:{}};   // chk: the check boxes the operator opened, by item (release 1, B3)
 const PIC=()=>!!round&&(round.layout||{}).kind==='pictures';   // design/217: step 6 uses this frame with its own lines and words (`layout.words.pictures`)
 const TK=()=>!!round&&(round.layout||{}).kind==='takes';   // design/222: step 7 uses this frame too, with `layout.words.takes`
 const SW=()=>(PIC()?W().pictures:TK()?W().takes:W().sets)||{};
@@ -1450,35 +1454,45 @@ function pCheck(l){ return cBox(l.check,l.line); }
 // 9 Dec 2026 (design/_work/push-in-point-requirement-9-dec.md): where a still's strong push-in ends. The sums of the server's `still_push.frame` again, because a
 // click cannot wait for the server: `pPush` checks them against the server's own box for the place in force and draws no control when the two differ.
 const pushFrame=(z,to)=>{ const half=.5/z, mid=to.map(v=>Math.min(Math.max(v/100,half),1-half)); return {box:[100*(mid[0]-half),100*(mid[1]-half),200*half,200*half],hold:mid.map(m=>100*(m-half)/(1-2*half)),mid:mid.map(m=>100*m)}; };
-const pMore=(l,b)=>b.act==='approve'&&l.push&&S.push[l.key]?{push_to:S.push[l.key]}:{};   // the place goes with the "yes" only, and only when the operator moved the box
+const pMore=(l,b)=>{ if(b.act!=='approve'||!l.push) return {}; const out={}, base=!!l.push.off, off=l.key in S.pushOff?!!S.pushOff[l.key]:base;
+  if(S.push[l.key]) out.push_to=S.push[l.key]; if(l.key in S.pushOff&&S.pushOff[l.key]!==base) out.push_off=off; else if(off) out.push_off=true; return out; };
 function pPush(l,figure,a){   // the box over the large picture, and the row under it; null when the page's sums are not the server's
-  const P=l.push, w=P.words||{}, k=l.key;
+  const P=l.push, w=P.words||{}, k=l.key, baseOff=!!P.off;
   if(pushFrame(P.zoom,P.to).box.some((v,i)=>Math.abs(v-P.box[i])>.01)) return null;
-  const btn=figure.querySelector('.sbigb'), box=mk('div',{class:'ppushbox'}), note=mk('p',{class:'pnote',id:'ppushnote',role:'status'});
+  const isOff=()=>a?(a.push_off!=null?!!a.push_off:baseOff):(k in S.pushOff?!!S.pushOff[k]:baseOff);
+  const btn=figure.querySelector('.sbigb'), box=mk('div',{class:'ppushbox'}), head=mk('span',{}), note=mk('p',{class:'pnote',id:'ppushnote',role:'status'});
   const ov=mk('div',{class:'ppushov'+(a?' set':''),id:'ppushov',hidden:true,tabindex:a?null:'0',role:'group','aria-label':w.head},box);
   const to=()=>a?(a.push_to||P.to):(S.push[k]||P.to), lim=v=>Math.round(Math.min(Math.max(v,0),100)*10)/10;
   let anim=null, timer=0, pic=null;
   const back=mk('button',{class:'slink',id:'ppushback',type:'button',on:{click:()=>{ delete S.push[k]; paint(); }}},w.back);
-  function paint(){ const t=to(), f=pushFrame(P.zoom,t), mine=!a&&S.push[k]; ['left','top','width','height'].forEach((s,i)=>{ box.style[s]=f.box[i]+'%'; });
-    note.replaceChildren(...[mine?w.mine+' ':null,mine?back:null,f.mid.some((m,i)=>Math.abs(m-t[i])>1)?' '+w.edge:null].filter(Boolean)); }
-  function fit(){ const img=btn.querySelector('img'); if(!img||!img.naturalWidth||!figure.isConnected){ ov.hidden=true; return; }   // over the picture itself: the button also holds the grey beside it
+  const onBtn=mk('button',{class:'sbtn',id:'ppushon',type:'button',disabled:!!a,on:{click:()=>{ if(a) return; if(baseOff) S.pushOff[k]=false; else delete S.pushOff[k]; paint(); fit(); }}},w.on||'Push in');
+  const offBtn=mk('button',{class:'sbtn',id:'ppushoff',type:'button',disabled:!!a,on:{click:()=>{ if(a) return; stop(); S.pushOff[k]=true; paint(); fit(); }}},w.off||'No push-in');
+  const playBtn=mk('button',{class:'sbtn',id:'ppushplay',type:'button',on:{click:()=>start()}},w.play);
+  const largeBtn=mk('button',{class:'slink',id:'ppushlarge',type:'button',on:{click:()=>btn.click()}},w.large);
+  function paint(){ const off=isOff(), t=to(), f=pushFrame(P.zoom,t), mine=!a&&!off&&S.push[k];
+    onBtn.setAttribute('aria-pressed',String(!off)); offBtn.setAttribute('aria-pressed',String(off));
+    onBtn.classList.toggle('primary',!off); offBtn.classList.toggle('primary',off);
+    playBtn.hidden=off; if(off) ov.hidden=true;
+    head.textContent=off?(w.off_say||'No push-in: the operator switched it off. The picture keeps its faint move.'):[a?null:w.head,P.crop[2]<99.9||P.crop[3]<99.9?w.crop:null].filter(Boolean).join(' ');
+    ['left','top','width','height'].forEach((s,i)=>{ box.style[s]=f.box[i]+'%'; });
+    note.replaceChildren(...(off?[]:[mine?w.mine+' ':null,mine?back:null,f.mid.some((m,i)=>Math.abs(m-t[i])>1)?' '+w.edge:null].filter(Boolean))); }
+  function fit(){ const img=btn.querySelector('img'); if(!img||!img.naturalWidth||!figure.isConnected||isOff()){ ov.hidden=true; return; }   // over the picture itself: the button also holds the grey beside it
     const ib=img.getBoundingClientRect(), fb=figure.getBoundingClientRect(), s=Math.min(ib.width/img.naturalWidth,ib.height/img.naturalHeight), dw=img.naturalWidth*s, dh=img.naturalHeight*s, c=P.crop;
     pic={dw:dw,dh:dh,x:-c[0]/100*dw,y:-c[1]/100*dh,src:img.currentSrc||img.src};
     Object.assign(ov.style,{left:ib.left-fb.left+(ib.width-dw)/2-pic.x+'px',top:ib.top-fb.top+(ib.height-dh)/2-pic.y+'px',width:c[2]/100*dw+'px',height:c[3]/100*dh+'px'}); ov.hidden=false; }
   function stop(){ if(anim) anim.cancel(); anim=null; clearTimeout(timer); ov.classList.remove('play'); const p=ov.querySelector('.ppushin'); if(p) p.remove(); }
-  function start(){ stop(); fit(); if(!pic||ov.hidden) return; const f=pushFrame(P.zoom,to()), im=mk('img',{src:pic.src,alt:''});   // the film's move: one speed, the held point still, for the shot's own length
+  function start(){ if(isOff()) return; stop(); fit(); if(!pic||ov.hidden) return; const f=pushFrame(P.zoom,to()), im=mk('img',{src:pic.src,alt:''});   // the film's move: one speed, the held point still, for the shot's own length
     Object.assign(im.style,{width:pic.dw+'px',height:pic.dh+'px',left:pic.x+'px',top:pic.y+'px'});
     const inner=mk('div',{class:'ppushin',style:'transform-origin:'+f.hold[0]+'% '+f.hold[1]+'%'},im); ov.append(inner); ov.classList.add('play');
     anim=inner.animate([{transform:'scale(1)'},{transform:'scale('+P.zoom+')'}],{duration:P.seconds*1000,easing:'linear',fill:'forwards'});
     anim.onfinish=()=>{ timer=setTimeout(stop,1200); }; }
-  const move=(x,y)=>{ if(ov.classList.contains('play')) return stop(); if(a) return; S.push[k]=[lim(x),lim(y)]; paint(); };
+  const move=(x,y)=>{ if(ov.classList.contains('play')) return stop(); if(a||isOff()) return; S.push[k]=[lim(x),lim(y)]; paint(); };
   ov.addEventListener('click',e=>{ const r=ov.getBoundingClientRect(); move((e.clientX-r.left)/r.width*100,(e.clientY-r.top)/r.height*100); });
   ov.addEventListener('keydown',e=>{ const d={ArrowLeft:[-2,0],ArrowRight:[2,0],ArrowUp:[0,-2],ArrowDown:[0,2]}[e.key]; if(!d) return; e.preventDefault(); e.stopPropagation(); const t=to(); move(t[0]+d[0],t[1]+d[1]); });
   figure.classList.add('haspush'); figure.append(ov); figure.addEventListener('load',fit,true);   // the small picture, then its large copy
   if(window.ResizeObserver) new ResizeObserver(fit).observe(btn);
   paint();
-  return mk('div',{class:'ppush',id:'ppush'},mk('span',{},[a?null:w.head,P.crop[2]<99.9||P.crop[3]<99.9?w.crop:null].filter(Boolean).join(' ')),
-    mk('button',{class:'sbtn',id:'ppushplay',type:'button',on:{click:start}},w.play),mk('button',{class:'slink',id:'ppushlarge',type:'button',on:{click:()=>btn.click()}},w.large),note); }
+  return mk('div',{class:'ppush',id:'ppush'},head,onBtn,offBtn,playBtn,largeBtn,note); }
 function pPanel(l){   // what opens under the buttons: "asks once" before an answer against the check, or the words box (with Claude's failed lines when the round gives them)
   const w=SW(), i=+String(S.panel).slice(1), b=(l.buttons||[])[i]||{}, cancel=mk('button',{class:'sbtn',id:'scancel',type:'button',on:{click:()=>sOpen(null)}},w.cancel);
   if(b.sure) return [mk('label',{},b.sure.ask),mk('div',{class:'sacts'},mk('button',{class:'sbtn',id:'ssure',type:'button',on:{click:()=>sAnswer(l,b.choice,'',pMore(l,b))}},b.sure.go),
@@ -1782,8 +1796,11 @@ function frame(){   // the bar and the cards, from what the server last said: a 
         s.left?mk('p',{},plural(s.left,'line still waits','lines still wait')+' for your answer here.'):null,
         mk('p',{},mk('button',{type:'button',id:'sentshow',on:{click:()=>{ NET.hide=sent.id; frame(); }}},s.left?'Go on answering':'Show the page')))); }
     else box.replaceChildren(); }
+  const tb=$('ticketbar'), hasT=!!round&&!state&&!!NET.ticketNote;
+  if(tb){ tb.hidden=!hasT; tb.textContent=hasT?NET.ticketNote:''; }
+  document.body.classList.toggle('hasticket',hasT);
   const show=!!round&&!state&&(s.left>0||all>0||unsaved>0||NET.offline||NET.sending);   // E1: no bar where there is nothing to answer and nothing to send
-  bar.hidden=!show; document.body.classList.toggle('nobar',!show); bar.classList.toggle('warn',NET.offline||!!NET.msg);
+  bar.hidden=!show; document.body.classList.toggle('nobar',!show); bar.classList.toggle('warn',NET.offline||(!!NET.msg&&NET.msg!==NET.ticketNote));
   $('sbleft').textContent=NET.offline?'No connection.':NET.sending?'Sending…':s.left?plural(s.left,'answer','answers')+' still needed':all?'All answered':'Nothing to answer here now';
   $('sbnote').textContent=NET.offline?(unsaved?'Your last answer is not saved yet. ':'')+'The page tries again by itself; your earlier answers are safe.':NET.sending?'This can take a few minutes. Keep this page open.'
     :NET.msg?NET.msg:unsaved?'Saving…':'Each answer is saved as you click. Nothing is made until you send.'+(NET.who?' Signed in as '+NET.who+'.':'');
@@ -1792,6 +1809,7 @@ function frame(){   // the bar and the cards, from what the server last said: a 
 }
 function sendCard(){   // C1: the one place where the answers are sent; it says each back first (before: the end card, then "done" typed in the chat)
   if($('sendcard')||$('sbsend').disabled) return;
+  if(NET.ticket&&NET.ticketShown===NET.ticket) return;   // fix 5 (small): Send shows the ticket note once and stays quiet on a second press
   const s=need(), w=SW(), again=TK()?sItems().filter(l=>{ const a=sAns(l), b=a&&sBtn(l,a)||{}; return b.paid||b.act==='again'; }).length:0, n=s.n||Object.keys(answers).length;
   const close=()=>{ box.remove(); $('sbsend').focus(); };
   const box=mk('div',{id:'sendcard',role:'dialog','aria-modal':'true','aria-label':'Send my answers'},mk('div',{class:'sendin'},
@@ -1810,7 +1828,9 @@ function doSend(){   // every saved answer of the film, recorded by the server i
   if(NET.sending) return;
   if(!NET.rid){ const h=Array.prototype.map.call(crypto.getRandomValues(new Uint8Array(16)),(x,i)=>('0'+(i===6?(x&15)|64:i===8?(x&63)|128:x).toString(16)).slice(-2)).join(''); NET.rid=[h.slice(0,8),h.slice(8,12),h.slice(12,16),h.slice(16,20),h.slice(20)].join('-'); }
   NET.sending=true; NET.msg=''; frame();
-  post('/act',{act:'send',request_id:NET.rid}).then(()=>{ online(); NET.rid=''; NET.hide=''; NET.acts++; return call('/data').then(d=>{ NET.read=Date.now(); NET.sending=false; if(d.state==='busy'){ NET.again=true; frame(); } else { NET.again=false; apply(d); } }); })
+  post('/act',{act:'send',request_id:NET.rid}).then(r=>{ online(); NET.rid=''; NET.hide=''; NET.acts++;
+      if(r&&r.ticket_note){ NET.sending=false; NET.ticket=r.held_ticket||NET.ticket||1; NET.ticketNote=r.ticket_note; if(NET.ticketShown!==NET.ticket){ NET.msg=r.ticket_note; NET.ticketShown=NET.ticket; } else { NET.msg=''; } frame(); return; }
+      return call('/data').then(d=>{ NET.read=Date.now(); NET.sending=false; if(d.state==='busy'){ NET.again=true; frame(); } else { NET.again=false; apply(d); } }); })
     .catch(e=>{ NET.sending=false; NET.again=true; const lost=!e.code||e.code>=500;
       if(!lost) NET.rid='';
       NET.msg=e.code===401?'':lost?'Not sent yet, or the answer was lost on the way. Your answers are saved. Press Send again: nothing is recorded twice.':(e.message||'Not sent. Your answers are saved. Press Send again.');

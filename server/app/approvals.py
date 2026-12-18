@@ -29,6 +29,12 @@ GUIDES_MAX = 3          # section 16 R3: the reference pictures of one answer th
 HELD = 'visuals/page/held'   # the operator's pictures picked on the page, held until Send
 PICTURES = ((b'\x89PNG\r\n\x1a\n', '.png'), (b'\xff\xd8\xff', '.jpg'), (b'RIFF', '.webp'))
 NOT_VISUALS = 'Nothing to answer here now. Go back to the Claude chat and type: what is next for {code}'
+STEP_TICKET_PAGE = ('Your answers are saved. Ticket {n} is open on this step, so they are not sent yet. '
+                    'You need not answer again: they go when the builder closes the ticket.')
+STEP_TICKET_ASSISTANT_ONE = ('1 answer is saved on the page and waits for ticket {t}. Tell the operator nothing is lost. '
+                             'Run this again when the builder says the ticket is closed.')
+STEP_TICKET_ASSISTANT = ('{n} answers are saved on the page and wait for ticket {t}. Tell the operator nothing is lost. '
+                         'Run this again when the builder says the ticket is closed.')
 NOT_SAVED = 'This answer could not be saved: the page sent no line or no choice. Reload the page and answer again.'
 TOO_LONG = f'Your words are longer than {NOTES_MAX:,} letters. Nothing was saved: shorten them and save again.'
 TOO_LARGE = 'This answer is too large to save (too many marks). Nothing was saved: take some marks away and save again.'
@@ -150,6 +156,24 @@ def _own(conn, store, user, run, outputs, a):
 
 # ---------- what the page shows ----------
 
+def step_ticket(conn, run_id):
+    """SK, 18 Dec 2026 (fix 5, small version): the open defect id that holds the visuals step as a whole, or None (a ticket on one shot holds only that shot)."""
+    if conn is None:
+        return None
+    from . import core
+    return next((d['defect'] for d in core.holds(core.open_defect_rows(conn, run_id), 'visuals', ())), None)
+
+
+def page_held_by_ticket(ticket):
+    return {'held_ticket': ticket, 'ticket_note': STEP_TICKET_PAGE.format(n=ticket)}
+
+
+def held_by_ticket(conn, run_id, ticket):
+    n = len(_rows(conn, run_id))
+    msg = (STEP_TICKET_ASSISTANT_ONE if n == 1 else STEP_TICKET_ASSISTANT).format(n=n, t=ticket)
+    return {'sent': 0, 'answers': n, 'held_ticket': ticket, 'recorded': [], 'kept': [], 'refused': [], 'stale': [], 'dropped': [], 'tell': '', 'then': msg}
+
+
 def data(conn, store, user, run, outputs, locked, at_visuals=True):
     """The round to show (`page_flow.page`, the tool's own call), the saved answers by line, and the answers to something that changed since.
     `locked`: this call holds the film's lock (`core.try_lock`); without it the round is not built and the page keeps its screen (it never waits).
@@ -177,8 +201,10 @@ def data(conn, store, user, run, outputs, locked, at_visuals=True):
     sent = [s for s in V.session_of(store, run, outputs).get('page_sent') or []]
     mark = hashlib.sha1(json.dumps([page.get('step'), page.get('open'), page.get('closed'), page.get('note'), page.get('summary'),
                                     [(l['key'], l.get('item'), l['state'], l.get('refused'), l.get('kept')) for l in page['lines']]], default=str).encode()).hexdigest()[:16]
+    ticket = step_ticket(conn, run['id'])
     return {'state': 'round', 'round': page, 'answers': answers, 'stale': stale, 'who': user['name'], 'lines_mark': mark,
-            'sent': _brief(sent[-1]) if sent else None}
+            'sent': _brief(sent[-1]) if sent else None,
+            **({'ticket': ticket, 'ticket_note': STEP_TICKET_PAGE.format(n=ticket)} if ticket is not None else {})}
 
 
 def _brief(result):

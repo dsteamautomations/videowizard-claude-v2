@@ -419,10 +419,11 @@ class NotThis(Write):   # design/111 F12
     element_id: str
 
 
-class PushPlace(Write):   # 9 Dec 2026: where a still's strong push-in ends, in per cent across and down, with the operator's words (the chat's side)
+class PushPlace(Write):   # 9 Dec 2026: where a still's strong push-in ends, or (18 Dec 2026) off=True/False to switch it off or back on
     shot_id: str = Field(min_length=1, max_length=120)
-    x: float
-    y: float
+    x: float | None = None
+    y: float | None = None
+    off: bool | None = None
     quote: str = Field(default='', max_length=600)
 
 
@@ -1687,6 +1688,10 @@ def visuals_page_record(run_id: UUID, body: PageAnswers, user=User, conn=DB):   
 @app.post('/api/runs/{run_id}/visuals/page/sent')
 def visuals_page_sent(run_id: UUID, body: Write, user=User, conn=DB):   # SK, 8 Dec 2026: `vw visuals page --record`: what the operator sent from the server's approvals page, handed over once; answers saved and not sent are sent first
     from . import approvals
+    run0 = core.load_run(conn, user, run_id)
+    ticket = approvals.step_ticket(conn, run0['id']) if run0.get('status') != 'closed' and core.next_for(conn, run0)['stage'] == 'visuals' else None
+    if ticket is not None:
+        return Response(approvals.held_by_ticket(conn, run0['id'], ticket))
     return _visuals_call(conn, user, run_id, body, lambda run, outputs: approvals.hand_over(conn, storage(), user, run, outputs))
 
 
@@ -2216,7 +2221,7 @@ def visuals_not_this(run_id: UUID, body: NotThis, user=User, conn=DB):
 
 @app.post('/api/runs/{run_id}/visuals/push')
 def visuals_push(run_id: UUID, body: PushPlace, user=User, conn=DB):   # 9 Dec 2026: the page gives the same place with a picture's "yes" (page_flow._pictures_answer)
-    return _visuals_call(conn, user, run_id, body, lambda run, outputs: visuals_stage.set_push_place(storage(), user, run, outputs, body.shot_id, body.x, body.y, body.quote, conn))
+    return _visuals_call(conn, user, run_id, body, lambda run, outputs: visuals_stage.set_push_place(storage(), user, run, outputs, body.shot_id, body.x, body.y, body.quote, conn, off=body.off))
 
 
 @app.post('/api/runs/{run_id}/visuals/revise')

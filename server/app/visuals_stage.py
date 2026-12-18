@@ -6136,18 +6136,23 @@ def push_why_not(run, plan, ref, shot, session=None):
     return '' if fit(ref['width'], ref['height'], t['width'], t['height'])[0] else "the picture keeps bars in this film's frame"
 
 
-def push_view(run, plan, ref, shot, session=None):
+def _push_intrinsic_why(run, plan, ref, shot, session=None):
+    return push_why_not(run, plan, {**ref, 'push_off': None} if isinstance(ref, dict) and ref.get('push_off') else ref, shot, session=session)
+
+
+def push_view(run, plan, ref, shot, session=None, allow_off=False):
     """9 Dec 2026 (design/_work/push-in-point-requirement-9-dec.md): what the operator is shown of a still's strong push-in, or None for a picture the
     film does not push in strongly. `to`: the place it ends on; `mine`: the operator gave it; `box` and `hold`: the last frame and the point the move
     holds still (`still_push.frame`), in per cent of the film's crop; `crop`: that crop in per cent of the whole picture (left, top, width, height)."""
-    if not ref or not shot or push_why_not(run, plan, ref, shot, session=session):
+    why = _push_intrinsic_why(run, plan, ref, shot, session=session) if allow_off else push_why_not(run, plan, ref, shot, session=session)
+    if not ref or not shot or why:
         return None
     t = film.timeline(run)
     sh = still_push.share(still_push.shot_seconds(shot, _source_fps(session)))
     a = (ref['width'] / ref['height']) / (t['width'] / t['height'])   # over 1: the picture is wider than the film and loses its sides; under 1: its top and bottom
     crop = [round(50 * (1 - 1 / a), 3), 0, round(100 / a, 3), 100] if a > 1 else [0, round(50 * (1 - a), 3), 100, round(100 * a, 3)]
     to = still_push.place(ref, shot)
-    return {'to': to or [50.0, 50.0], 'mine': bool(ref.get('push_to')), **still_push.frame(sh, to), 'crop': crop}
+    return {'to': to or [50.0, 50.0], 'mine': bool(ref.get('push_to')), 'off': bool(ref.get('push_off')), **still_push.frame(sh, to), 'crop': crop}
 
 
 def _take_push_place(run, plan, row, shot, to, user, quote, session=None):
@@ -6163,6 +6168,16 @@ def _take_push_place(run, plan, row, shot, to, user, quote, session=None):
     why = push_why_not(run, plan, row, shot, session=session) if shot else 'its shot is not in the accepted plan'
     need(not why, f'This picture is not pushed in strongly: {why}. No place was kept.')
     row['push_to'] = {'x': x, 'y': y, 'quote': quote, 'by': user['id'], 'at': datetime.now(timezone.utc).isoformat()}
+
+
+def _take_push_off(run, plan, row, shot, off, user, quote, session=None):
+    """SK, 18 Dec 2026: switch a still's strong push-in off (`push_off` on the picture's row) or back on, keeping `push_to` untouched."""
+    why = _push_intrinsic_why(run, plan, row, shot, session=session) if shot else 'its shot is not in the accepted plan'
+    need(not why, f'This picture is not pushed in strongly: {why}. No change was kept.')
+    if off:
+        row['push_off'] = {'quote': quote, 'by': user['id'], 'at': datetime.now(timezone.utc).isoformat()}
+    else:
+        row.pop('push_off', None)
 
 
 def push_picture(store, run, row, view):
@@ -6187,9 +6202,9 @@ def push_picture(store, run, row, view):
     return key
 
 
-def set_push_place(store, user, run, outputs, shot_id, x, y, quote, conn=None):
-    """9 Dec 2026, the chat's side (`vw visuals push`) of the place a still's push-in ends on; the page gives it with the picture's "yes"
-    (`approve_reference`). Kept on the picture now in the shot, until its section is recorded. The answer carries the picture with the box to show."""
+def set_push_place(store, user, run, outputs, shot_id, x=None, y=None, quote='', conn=None, off=None):
+    """9 Dec 2026, the chat's side (`vw visuals push`) of the place a still's push-in ends on, and (SK, 18 Dec 2026) `--off` / `--on` to switch the strong
+    push-in off or back on; the page gives both with the picture's "yes" (`approve_reference`). Kept on the picture now in the shot, until its section is recorded."""
     session = session_of(store, run, outputs)
     plan = current_plan(store, session)
     found = next(((g, sh) for g, sh in _accepted_shots(plan, session) if sh['id'] == shot_id), None)
@@ -6202,6 +6217,17 @@ def set_push_place(store, user, run, outputs, shot_id, x, y, quote, conn=None):
         (r for r in reversed(list(rows.values())) if r.get('kind') == 'keyframe' and r.get('status') in ('approved', 'candidate') and r.get('key') and made_for(session, r) == shot_id), None)
     need(row, f'{shot_id} has no picture yet: the place is given on a made picture.')
     need_free(conn, store, run, [shot_id])   # an open defect on this shot holds it on every path
+    if off is not None:
+        _take_push_off(run, plan, row, shot, bool(off), user, quote.strip(), session=session)
+        save_session(store, run, session)
+        if off:
+            return {'shot_id': shot_id, 'reference_id': row['id'], 'push_off': True, 'push': None, 'show': [],
+                    'say': f'Kept for {shot_id}: No push-in: the operator switched it off. The picture keeps its faint move. Nothing was made and nothing was spent.'}
+        view = push_view(run, plan, row, shot, session=session)
+        return {'shot_id': shot_id, 'reference_id': row['id'], 'push_off': False, 'push': view,
+                'show': [{'key': push_picture(store, run, row, view), 'name': f'{shot_id}-push-in.jpg'}],
+                'say': f"Kept: the push-in of {shot_id} is back on and ends {view['to'][0]:g} % across and {view['to'][1]:g} % down. Nothing was made and nothing was spent. "
+                       'Show the operator the picture: the yellow box is the last frame.'}
     _take_push_place(run, plan, row, shot, [x, y], user, quote.strip(), session=session)
     save_session(store, run, session)
     view = push_view(run, plan, row, shot, session=session)
@@ -6213,7 +6239,7 @@ def set_push_place(store, user, run, outputs, shot_id, x, y, quote, conn=None):
                    f'`vw visuals push --shot {shot_id} --x <0-100> --y <0-100> --quote "<their words>"`, until the section is recorded.'}
 
 
-def approve_reference(store, user, run, outputs, ref_id, sha256, quote, conn=None, push_to=None):
+def approve_reference(store, user, run, outputs, ref_id, sha256, quote, conn=None, push_to=None, push_off=None):
     session = session_of(store, run, outputs)
     row = session['references'].get(ref_id)
     need(row and row['status'] in ('candidate', 'approved'), f"{ref_id} is {(row or {}).get('status') or 'unknown'}: " + (   # correction 2 C (VW-26): the way back is named
@@ -6240,9 +6266,20 @@ def approve_reference(store, user, run, outputs, ref_id, sha256, quote, conn=Non
         flaw = 'approved anyway after the not-yet-done check failed' if row.get('not_yet_ok') else ('rejected before, with words' if row.get('rejection') else '')
         need(not flaw, f"{ref_id} cannot be the golden picture: it was approved with a stated flaw ({flaw}); make a new golden picture of {row.get('element_id')}.")
     quote = said(quote, 'Approved', user)   # design/99 C2
-    if push_to is not None:   # 9 Dec 2026: the place of this still's push-in, given on the page with the "yes": refused before anything is approved, kept by this call's one save
-        push_plan = current_plan(store, session)   # the shot as the picture's line finds it (`pictures.where`) and as `set_push_place` does
-        _take_push_place(run, push_plan, row, next((sh for _, sh in _accepted_shots(push_plan, session) if sh['id'] == made_for(session, row)), None), push_to, user, quote, session=session)
+    if push_to is not None or push_off is not None:   # 9 Dec 2026, 18 Dec 2026: the place and on/off choice of this still's push-in, given on the page with the "yes": refused before anything is approved
+        push_plan = current_plan(store, session)
+        push_shot = next((sh for _, sh in _accepted_shots(push_plan, session) if sh['id'] == made_for(session, row)), None)
+        if push_off is False:
+            _take_push_off(run, push_plan, row, push_shot, False, user, quote, session=session)
+        if push_to is not None:
+            was_off = row.pop('push_off', None)
+            try:
+                _take_push_place(run, push_plan, row, push_shot, push_to, user, quote, session=session)
+            finally:
+                if was_off is not None:
+                    row['push_off'] = was_off
+        if push_off is True:
+            _take_push_off(run, push_plan, row, push_shot, True, user, quote, session=session)
     row.update(status='approved', approval={'by': user['id'], 'at': datetime.now(timezone.utc).isoformat(), 'sha256': sha256, 'quote': quote})
     if row.get('parent_wanted'):   # fix set A2.2: approved as a picture another picture is made from: the same answer allows it as the parent (the fork-4 question is not asked after it)
         row['parent_ok'] = True

@@ -191,7 +191,7 @@ def test_10_the_line_of_a_strong_still_carries_the_box_and_the_shots_length(held
     assert push['to'] == [70.0, 40.0] and push['box'] == P.frame(P.share(4.6), [70, 40])['box'] and push['hold'] == P.frame(P.share(4.6), [70, 40])['hold']
     assert push['zoom'] == pytest.approx(1 + P.share(4.6)) and push['crop'] == [0, 0, 100, 100] and push['seconds'] == 4.6 and push['mine'] is False   # 115 frames at 25 a second
     assert push['say'].startswith('This picture pushes in') and 'vw visuals push --shot S1' in push['say']
-    assert set(push['words']) == {'head', 'play', 'edge', 'mine', 'back', 'large', 'crop'}
+    assert set(push['words']) == {'head', 'play', 'edge', 'mine', 'back', 'large', 'crop', 'on', 'off', 'off_say'}
 
 
 def test_10_any_other_still_carries_no_box_and_a_frozen_one_says_why(held, doc, monkeypatch):

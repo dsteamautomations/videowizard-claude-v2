@@ -582,11 +582,16 @@ def _approvals_act(code, vw2_session, body):
                 rid = str(uuid.UUID(str(body.get('request_id'))))
             except ValueError:
                 raise Problem(400, 'BAD_REQUEST', 'The page sent no request id. Reload the page and press Send again.')
-            run = _run_at(conn, user, code, 'visuals')
-            store = storage()
-            V.need_free(conn, store, run, [])
-            sent = lambda: approvals._brief(approvals.send(conn, store, user, run, core.current_outputs(conn, run['id'])))
-            out = core.with_receipt(conn, user, {'request_id': rid, 'page': 'approvals', 'run': str(run['id'])}, lambda: (200, _page_call(sent, 'approvals send')))[1]
+            run0 = _run_by_code(conn, user, code)
+            ticket = approvals.step_ticket(conn, run0['id']) if run0.get('status') != 'closed' and core.next_for(conn, run0)['stage'] == 'visuals' else None
+            if ticket is not None:
+                run, out = run0, approvals.page_held_by_ticket(ticket)
+            else:
+                run = _run_at(conn, user, code, 'visuals')
+                store = storage()
+                V.need_free(conn, store, run, [])
+                sent = lambda: approvals._brief(approvals.send(conn, store, user, run, core.current_outputs(conn, run['id'])))
+                out = core.with_receipt(conn, user, {'request_id': rid, 'page': 'approvals', 'run': str(run['id'])}, lambda: (200, _page_call(sent, 'approvals send')))[1]
         else:
             raise Problem(400, 'BAD_REQUEST', 'Unknown action.')
         out = {**out, 'mark': approvals.news(conn, run['id'])}

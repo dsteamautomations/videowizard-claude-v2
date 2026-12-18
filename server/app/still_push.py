@@ -57,6 +57,8 @@ def media(category, elements, shot, text=False, picture=None, seconds=None):
     SK, 18 Dec 2026 (fix 14): limited by speed (`RATE = 0.08` a second, at most `SHARE`); at `0.05` or less, `{}` keeps the usual 5 % move."""
     if not strong(category, elements, shot, text) or (picture is not None and min(picture.get('width') or 0, picture.get('height') or 0) < MIN_SIDE):
         return {}
+    if (picture or {}).get('push_off'):
+        return {}
     sh = share(seconds)
     if sh <= MIN_SHARE:
         return {}
@@ -101,6 +103,8 @@ def why_not(category, elements, shot, text=False, picture=None, seconds=None):
         return 'the shot is too short for a strong push-in'
     if picture is not None and min(picture.get('width') or 0, picture.get('height') or 0) < MIN_SIDE:
         return f"the picture is too small for a strong push-in ({picture.get('width') or '?'} x {picture.get('height') or '?'}): its end would be soft"
+    if (picture or {}).get('push_off'):
+        return 'the operator switched the push-in off'
     return ''
 
 

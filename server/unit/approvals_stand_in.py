@@ -20,7 +20,7 @@ STUB = """
 window.__answers = window.__answers || window.__seed || {};   // `__seed`: answers saved before (a reload)
 (function(){
   const real = window.fetch;
-  const N = window.__net = Object.assign({fail: 0, failOn: {}, message: '', mark: 1, closed: '', busy: false, stale: [], sent: null, calls: [], who: 'Test operator', hold: null}, window.__net || {});
+  const N = window.__net = Object.assign({fail: 0, failOn: {}, message: '', mark: 1, closed: '', busy: false, stale: [], sent: null, calls: [], who: 'Test operator', hold: null, ticket: null, ticketNote: ''}, window.__net || {});
   const json = (o, status) => Promise.resolve(new Response(JSON.stringify(o), {status: status || 200, headers: {'Content-Type': 'application/json'}}));
   const line = key => ((window.__round || {}).lines || []).find(l => l.key === key) || {line: key};
   const copy = o => JSON.parse(JSON.stringify(o));
@@ -32,7 +32,9 @@ window.__answers = window.__answers || window.__seed || {};   // `__seed`: answe
     (function walk(o){ if (o && typeof o === 'object') { if (typeof o.code === 'string') codes.add(o.code); Object.values(o).forEach(walk); } })(R);
     codes.forEach(c => { pictures[c] = {thumb: (window.__nopic || []).includes(c) ? '' : (window.__pic || ''), zoom: (window.__zoom || {})[c] || ''}; });
     const mark = JSON.stringify([R.round, R.step, R.open, R.note, R.summary, (R.lines || []).map(l => [l.key, l.item, l.state, l.refused, l.kept])]);
-    return {state: 'round', round: R, answers: copy(window.__answers), stale: N.stale, who: N.who, lines_mark: mark, sent: N.sent, mark: String(N.mark), pictures: pictures, videos: {}};
+    const out = {state: 'round', round: R, answers: copy(window.__answers), stale: N.stale, who: N.who, lines_mark: mark, sent: N.sent, mark: String(N.mark), pictures: pictures, videos: {}};
+    if (N.ticket) { out.ticket = N.ticket; out.ticket_note = N.ticketNote; }
+    return out;
   }
   window.fetch = function(url, opt){
     const u = String(url).split('?')[0], act = u.split('/').pop(); opt = opt || {};
@@ -53,6 +55,7 @@ window.__answers = window.__answers || window.__seed || {};   // `__seed`: answe
       if (b.act === 'save') { window.__answers[line(b.answer.key).line] = copy(b.answer); return json({answer: b.answer, mark: String(N.mark)}); }
       if (b.act === 'undo') { delete window.__answers[line(b.key).line]; return json({mark: String(N.mark)}); }
       if (b.act === 'send') {
+        if (N.ticket) return json({held_ticket: N.ticket, ticket_note: N.ticketNote, mark: String(N.mark)});
         const n = Object.keys(window.__answers).length;
         N.sent = Object.assign({id: 's' + N.mark, at: '2026-12-08T09:00:00+00:00', by: N.who, answers: n, recorded: n, stale: 0, refused: [], handed: false}, N.result || {});
         window.__sent = copy(window.__answers); window.__sentId = b.request_id; window.__answers = {};

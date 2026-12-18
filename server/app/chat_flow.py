@@ -2024,9 +2024,10 @@ def _waiting_cards(ctx):
             if line and line.get('kind') == 'still':   # 9 Dec 2026: how this still moves in the film, for the page's box and for the chat
                 line.update(_push_block(run, plan, session, ref))
 
-            def run_(choice, quote, words, ref=ref, push_to=None):
+            def run_(choice, quote, words, ref=ref, push_to=None, push_off=None):
                 if choice == 'yes':
-                    out = V.approve_reference(store, user, run, outputs, ref['id'], ref['sha256'], quote, conn, **({'push_to': push_to} if push_to is not None else {}))
+                    extra = {**({'push_to': push_to} if push_to is not None else {}), **({'push_off': push_off} if push_off is not None else {})}
+                    out = V.approve_reference(store, user, run, outputs, ref['id'], ref['sha256'], quote, conn, **extra)
                     if ref.get('parent_wanted'):   # fix set A2.2: one answer, the operator's: approved, and allowed as the parent of new pictures
                         view = P.check_view(session, ref, plan)
                         faults = view['faults']
@@ -2591,15 +2592,16 @@ def _push_block(run, plan, session, ref):
         return {}
     if shot.get('visual_type') == 'image' and shot.get('motion') == 'none':
         return {'holds': P.W['holds'] + (P.W['holds_why'].format(reason=shot['motion_reason']) if shot.get('motion_reason') else '')}
-    view = V.push_view(run, plan, ref, shot, session=session)
+    view = V.push_view(run, plan, ref, shot, session=session, allow_off=True)
     if not view:
         return {}
     secs = round((shot['end_frame'] - shot['start_frame']) / float((V._fps(session) if session.get('source') else None) or 25), 1)
     whose = "the operator's place" if view['mine'] else "the plan's place" if shot.get('push_to') else 'the middle'
-    return {'push': {**view, 'seconds': secs,
-                     'say': P.W['push_say'].format(secs=f'{secs:g}', shot=shot['id'], where=P.W['push_where'].format(x=view['to'][0], y=view['to'][1], whose=whose)),
+    say = P.W['push_off_say'] if view.get('off') else P.W['push_say'].format(secs=f'{secs:g}', shot=shot['id'], where=P.W['push_where'].format(x=view['to'][0], y=view['to'][1], whose=whose))
+    return {'push': {**view, 'seconds': secs, 'say': say,
                      'words': {'head': P.W['push_head'], 'play': P.W['push_play'].format(secs=f'{secs:g}'), 'edge': P.W['push_edge'],
-                               'mine': P.W['push_mine'].format(yes=P.W['yes_still']), 'back': P.W['push_back'], 'large': P.W['push_large'], 'crop': P.W['push_crop']}}}
+                               'mine': P.W['push_mine'].format(yes=P.W['yes_still']), 'back': P.W['push_back'], 'large': P.W['push_large'], 'crop': P.W['push_crop'],
+                               'on': P.W['push_on'], 'off': P.W['push_off'], 'off_say': P.W['push_off_say']}}}
 
 
 def _ctx(conn, store, user, run, outputs):

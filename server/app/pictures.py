@@ -39,6 +39,8 @@ W = {
     'push_edge': "This place is near the picture's edge. The last frame stops at the edge, so the place is inside the box but not at its middle.",
     'push_mine': 'You moved the box. It is saved with "{yes}".', 'push_back': 'Put the box back', 'push_large': 'See the picture large',
     'push_crop': 'The film uses the part of the picture inside the dashed line.',
+    'push_on': 'Push in', 'push_off': 'No push-in',
+    'push_off_say': 'No push-in: the operator switched it off. The picture keeps its faint move.',
     'push_say': 'This picture pushes in over its {secs} seconds and ends on {where}. The operator can move that place: on the page, a click on the picture; '
                 'in the chat, `vw visuals push --shot {shot} --x <0-100> --y <0-100> --quote "<their words>"` (per cent across and down), which answers with the picture and a box to show.',
     'push_where': '{x:g} % across and {y:g} % down ({whose})', 'holds': 'This picture holds still in the film.', 'holds_why': " The plan's reason: {reason}",
@@ -387,10 +389,12 @@ def lines(session, plan, ref):
             _scene, shot = _scene_of(plan, session, ref)
             what = str((((shot or {}).get('states') or [{}] * n)[n - 1] or {}).get('what_appears') or '').strip() if shot and len(shot.get('states') or []) >= n else ''
             out.append(_line(f'step {n} adds its part', f"it adds what the plan's step {n} names" + (f' ({what})' if what else '') + f'; the rest is as step {n - 1}'))
-    elif kind in ('keyframe', 'isolated') and scene_pictures(session, plan, ref):
-        _scene, shot = _scene_of(plan, session, ref)
-        if shot and V._has_figures(plan, shot):
-            out.append(_line('no background figure repeated', 'no person or animal in it is the same individual as one in the approved pictures of this scene sent with it'))
+    elif kind in ('keyframe', 'isolated') and V.made_for(session, ref) and not ref.get('set'):
+        out += [_line(c, pw) for c, pw in STANDING_STILL_LINES]
+        if scene_pictures(session, plan, ref):
+            _scene, shot = _scene_of(plan, session, ref)
+            if shot and V._has_figures(plan, shot):
+                out.append(_line('no background figure repeated', 'no person or animal in it is the same individual as one in the approved pictures of this scene sent with it'))
     if orig:
         if ref.get('fix_for'):
             out.append(_line('the line it was made for', f"the line \"{ref['fix_for']}\" now passes"))
@@ -524,6 +528,13 @@ START_ON_LAYOUT = ('on the layout', "every person and thing sits where the layou
 
 
 START_WHO = ('who and what', 'each person, thing and place in it is the one of the pictures sent as `parent`: the same face, build and clothes, the same object, the same place')   # the critic's point 6
+STANDING_STILL_LINES = (   # SK, 18 Dec 2026 (VW-40 fix 19): five standing questions on Step 6 still pictures of shots and Step 7 AI video start stills only
+    ('no film equipment in view', 'no camera, tripod, studio light, boom or microphone is in view unless the shot is meant to show filming'),
+    ('subject not hidden', 'nothing in the foreground hides or blocks the main subject'),
+    ('bright and sharp enough', 'the main subject is bright and sharp enough to read clearly, unless the shot asks for a dark scene'),
+    ('no garbled writing', 'any writing in the picture is real, readable words matching what the shot asks for, with no garbled or invented lettering'),
+    ('main thing complete', 'the main thing is complete, with no part missing among those the plan names and this framing brings into view'),
+)
 
 
 def start_lines(session, plan, shot, still):
@@ -532,7 +543,8 @@ def start_lines(session, plan, shot, still):
     things among its inputs (the request's "What must be true", guide._drawn_facts); then the fixed lines of every made picture."""
     from . import guide
     return ([_line(*START_ON_LAYOUT), _line(*START_WHO, True)] + [_line('drawn fact: ' + f, f'the picture shows it as the approved drawings do: {f}', True) for f in guide._drawn_facts(session, still.get('inputs') or [])]
-            + [_line(l['check'], l['pass_when']) for l in (face_line(session, plan, shot) if l['check'] == 'a real face' else l for l in image_check.FIXED)])   # A7: the same face line as a still's
+            + [_line(l['check'], l['pass_when']) for l in (face_line(session, plan, shot) if l['check'] == 'a real face' else l for l in image_check.FIXED)]
+            + [_line(c, pw) for c, pw in STANDING_STILL_LINES])   # A7: the same face line as a still's; fix 19: and the five standing questions
 
 
 def starts_due(session, plan):
