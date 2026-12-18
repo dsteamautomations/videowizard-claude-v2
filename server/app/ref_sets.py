@@ -341,7 +341,7 @@ def thing_facts(plan, session, element):
             'real_person': element.get('kind') == 'person' and bool(element.get('speaker')),
             'description': str(element.get('description') or ''), 'requirements': str(element.get('requirements') or ''),
             'sizes': [{k: d.get(k) for k in ('part', 'measure', 'value', 'unit', 'status')} for d in element.get('size') or []],
-            'views': view_names(element, (session or {}).get('round')), 'signs': [str(s.get('what') or s.get('sign') or '') for s in element.get('signs_of_use') or []],
+            'views': [v['name'] for v in views_for(element, plan, (session or {}).get('round'))], 'signs': [str(s.get('what') or s.get('sign') or '') for s in element.get('signs_of_use') or []],
             'shots': shots, 'shots_made': sum(1 for s in shots if s['way'] != 'footage'), 'closest': max(sizes, key=SIZE_ORDER.index) if sizes else '',
             'scene': {'gap': first[0].get('gap_id'), 'scene': first[1].get('id'), 'place': str(first[1].get('location_time') or '').strip()} if first else None}
 
@@ -372,12 +372,18 @@ def views_for(element, plan, rd=None):
         mine = next((v for v in asked if not _same_view(v, PERSON_FRONT['name']) and not _same_view(v, PERSON_FACE['name'])), None)
         return [dict(PERSON_FRONT), {'name': mine, 'ask': f'{mine}, the same person'} if mine else dict(PERSON_SIDE), dict(PERSON_FACE)]
     out = [{'name': v, 'ask': f'this view of the same {name}: {v}'} for v in asked[:V.SET_MAX]]
-    for strict in (True, False):   # first the default views the plan does not already show; then, only to reach three, the others
+    target = V.SET_MAX
+    if element.get('kind') in ('object', 'material') and (rd or {}).get('one_shot_one') and plan and len(asked) <= 1:
+        eid = element.get('id')
+        shot_count = sum(1 for gap in plan.get('gaps') or [] for sh in V._counted_shots(gap) if eid in (sh.get('element_ids') or []))
+        if shot_count <= 1:
+            target = 1   # design/227 part R2 (SK, 18 Dec 2026): a 1-shot object or material gets 1 reference picture instead of 3
+    for strict in (True, False):   # first the default views the plan does not already show; then, only to reach target, the others
         for own in KIND_VIEWS.get(element.get('kind')) or THING:
-            shown = strict and any(own.get('like') and re.search(own['like'], x, re.I) for x in asked[:V.SET_MAX])
-            if len(out) < V.SET_MAX and not shown and not any(_same_view(own['name'], x['name']) for x in out):
+            shown = strict and any(own.get('like') and re.search(own['like'], x, re.I) for x in asked[:target])
+            if len(out) < target and not shown and not any(_same_view(own['name'], x['name']) for x in out):
                 out.append({'name': own['name'], 'ask': own['ask'].format(name=name)})
-    return out
+    return out[:target]
 
 
 def view_names(element, rd=None):
@@ -1085,7 +1091,7 @@ def start(conn, store, user, run, session, plan, kinds, elements):
         faults.append(f"Every person a picture is made of gets a set: add a row for {', '.join(missing)} (element_id, rec set, reason).")
     V.need(not faults, '\n'.join(faults))
     session['round'] = {'pass': 1, 'at': _now(), 'by': user['id'], 'elements': rows, 'quote': None, 'kept': True, 'v': 2, 'go': 1, 'rest': [], 'own_ids': True,
-                        'place_one': True}   # design/213: a place of this round gets one picture (views_for); defect 55: its sets' ids carry the round's `at` (`visuals_stage._queue_sets`)
+                        'place_one': True, 'one_shot_one': True}   # design/213: a place gets one picture; design/227 R2: a 1-shot object or material gets one picture; defect 55: sets' ids carry `at`
     V.save_session(store, run, session)
     doubtful = sum(1 for r in rows.values() if r['doubt'])
     return {'pass': 1, 'elements': len(rows), 'kept': True, 'v': 2, 'doubtful': doubtful, 'then': ROUND_POSTED.format(n=len(rows), d=doubtful)}

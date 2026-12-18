@@ -85,8 +85,8 @@ Metres. X to the right, Y away from the camera's side, Z up. One JSON object:
 - `seconds`: a whole number from 3 to 15, at least as long as the shot's slot. A take is made as long as its guide and trimmed.
 - `set`: every piece of the place as a `box` (`min`, `max`) or a `cylinder` (`centre`, `radius`, `depth`, `axis`). One set per place: copy the place's pieces unchanged into every shot there, and build every side a camera will see. Mark the ground with `"ground": true`, any surface people stand on with `"level": true`, a thing fixed to a wall with `"hung": true`, a seat with `"seat": true`, a post with `"pole": true`. A turning part takes `"spin": {"axis": "X", "keys": [{"t": 0, "deg": 0}, {"t": 3, "deg": 180}]}`. A piece or a prop whose facing matters to the action (a chair one sits on, a cabinet opened from the front, a screen that faces someone) takes `"front": [x, y]`, its front side written as a person's facing: [0, -1], [0, 1], [1, 0] or [-1, 0]; it gets a black front panel and a purple back panel. Never on a symmetric piece (a slab, a wall, a pile).
 - `people`: a person in place has `at` and `facing`; a walker has `path` (timed points; the box faces the way it walks). `height` is the seated height for a seated person (`"seated": true`). `pace`: stroll, everyday, brisk or hurried. `element_id` is the person's id in the plan.
-- `hands`: only for the hand that acts: `{"right": [{"t": 0.3, "at": [x, y, z]}, …]}`. A hold is two points at the same place.
-- `props`: `size`, `at` (the middle of its foot where it rests), and `held`: `[{"from": 0.6, "to": 3, "by": "MAN.right"}]`. A held prop follows the hand, its middle at the hand. For a thing bigger than the hand add `"grip": [x, y, z]` to the hold, the metres from the hand to the middle of the thing, so the hand sits on its top or its side and not inside it (the hand on top of a 0.1 m high brick: `[0, 0, -0.05]`); the hand stays on the thing.
+- `hands`: for the hand that acts: `{"right": [{"t": 0.3, "at": [x, y, z]}, …]}` (and `"left"` too when one person holds a heavy thing with both hands: the right hand leads and the left hand supports the same thing, neither arm crossing the body). A hold is two points at the same place.
+- `props`: `size`, `at` (the middle of its foot where it rests), and `held`: `[{"from": 0.6, "to": 3, "by": "MAN.right"}]` (for a heavy thing held with both hands, add a second entry `"by": "MAN.left"` over the same time). A held prop follows the hand, its middle at the hand. For a thing bigger than the hand add `"grip": [x, y, z]` to the hold, the metres from the hand to the middle of the thing, so the hand sits on its top or its side and not inside it (the hand on top of a 0.1 m high brick: `[0, 0, -0.05]`); the hand stays on the thing.
 - `sun.from`: `computed` when it was worked out from the place, date, time and street direction; `stated` when the planner chose it.
 - `beats` (optional): `[{"kind": "lift", "from": 0.3, "to": 1.3}]` for a lift, a pass or a set-down, so their length can be checked.
 
@@ -125,7 +125,7 @@ A piece of the set, or a prop that nobody holds, may travel as a person does: gi
 
 - Everything rests on something. A thing in the air needs what holds it (or `hung`).
 - Every hand target is within 0.62 m of its shoulder. Move the person or the thing; never stretch.
-- The right hand does the job, in view of the camera, and what it uses is on the person's own right. The camera is on the person's right side.
+- The right hand does the job, in view of the camera, and what it uses is on the person's own right (a thing too heavy for one hand is held with both hands of that person: the right hand leads and the left hand supports the same thing, neither arm crossing the body). The camera is on the person's right side.
 - Nobody passes through anything, a moving thing included: a person never stands in the way of a thing on a path.
 - Every person and every prop is in the first frame, or the person walks in from the edge of the picture.
 - On a vertical film the frame is tall (9:16). The lens fits the width as on a horizontal film, and the frame shows more above and below (a 35 mm lens sees about 85 degrees from top to bottom): aim the camera at the middle of what the shot shows, and move closer or use a longer lens for a close shot. People side by side fill the width fast: stand them close, or one behind the other. Do not write `frame` into the scene; the server writes it.
@@ -137,7 +137,14 @@ The rules about a person (the right hand, reach, posture, the exact count) apply
 
 A shot marked `other` (not tried here; the first take is a trial); a person faster than 2.5 m/s (a run has failed with a camera that follows: keep the camera fixed, expect a second take); people who overlap in the picture while one moves (they have come out as copies: keep the paths apart, or expect a second take); nothing moving at all (a still costs less); a piece of the set on a path that starts out of frame (a prop is always in the first frame: refused otherwise). The first four are repeated to the operator on the ready-to-shoot card.
 
-A beat shorter than a person takes; a person within 0.5 m of the edge of the ground they stand on; a post within 0.5 m of where someone stops; an action that ends more than a second before the clip does (in a still tail the model undoes the action: let the action fill the clip); pale or look-alike colours (use dark, strongly contrasting colours, one per thing).
+A beat shorter than a person takes; a person within 0.5 m of the edge of the ground they stand on; a post within 0.5 m of where someone stops; an action that ends more than a second before the clip does (in a still tail the model undoes the action: let the action fill the clip); pale or look-alike colours (use dark, strongly contrasting colours, one per thing); ground or built set ending inside the frame below the horizon.
+
+### Round-1 self-check before sending `scene.json`
+
+Before `vw guide scene`, check the three common round-1 faults:
+1. **Ground reaches every edge up to the horizon:** extend the ground slab (e.g. `[-30, -30]` to `[30, 30]`) or walls so the left, right and bottom edges and everything up to the horizon are covered at every key time, with no empty world void showing.
+2. **Dark, distinct colours:** every box uses a dark, strongly contrasting colour distinct from every other box and from person marks.
+3. **Hands-only framing keeps head and back marks out:** when the plan says hands only, frame close enough that the person's head and back marks stay completely outside the frame.
 
 ### What no check can see
 
@@ -152,7 +159,7 @@ Steps, seats, bending and door arcs; an arm passing through a thing; one thing h
 - `parents`: only approved pictures, each with its job. For the first still of a scene: the people's full-length and face pictures and each prop's picture, cropped to the thing. For later stills of the same scene: crops of the scene's first approved still. Never a whole photo taken from another camera position; never a person's working-pose picture.
 - A describes-what-it-looks-like word beats a trade name. A "not a …" phrase goes in only after that fault has been seen.
 
-Never show the operator the overlay, the layout or its frames: they are the inputs of the check (`vw guide look` is for you). Claude checks the still first: `vw visuals pictures --looks` lists it (kind `start`) with its lines; a still whose check failed is made again once, without asking; its card then shows the still alone, with the take's price on "Approve and shoot" (or after 30 minutes as not checked). Then: approve the exact file; or repair one wrong part (`vw guide repair --still ID --region left,top,width,height --prompt "what is wrong; what it becomes"`); or reject it with the reason. A fault in the guide itself is fixed in the scene, never in words.
+Never show the operator the overlay, the layout or its frames: they are the inputs of the check (`vw guide look` is for you). Claude checks the still first: `vw visuals pictures --looks` lists it (kind `start`) with its lines; a still whose check failed is not made again automatically, and goes to the operator's card with its failed lines, with the take's price on "Approve and shoot" (or after 30 minutes as not checked). Then: approve the exact file; or repair one wrong part (`vw guide repair --still ID --region left,top,width,height --prompt "what is wrong; what it becomes"`); or reject it with the reason. A fault in the guide itself is fixed in the scene, never in words.
 
 ## The take's words
 

@@ -872,11 +872,39 @@ def rule_id(text):
     return hashlib.sha1(' '.join(str(text or '').split()).lower().encode('utf-8')).hexdigest()[:8]
 
 
+def short_rule_id(text):
+    """VW-40 fix 6 (18 Dec 2026): short fixed rule id `R` + 6 hex chars of the normalised words' hash (no per-shot counter, no session state)."""
+    return 'R' + rule_id(text)[:6]
+
+
 _MARK = r'(?:(still|motion)|with\s+([A-Za-z0-9_-]+))?'   # release 2, F13: the two pieces of a mark, in either order, with a comma or a semicolon
 RULE_CLASS = re.compile(r'[*_]*(must|should)[*_]*\s*(?:\(\s*' + _MARK + r'\s*[,;]?\s*' + _MARK + r'\s*\))?[*_]*\s*:\s*[*_]*\s*', re.I)
+BARE_MARK = re.compile(r'[*_]*\(\s*(?:(?:still|motion)|with\s+[A-Za-z0-9_-]+)\s*(?:[,;]\s*(?:(?:still|motion)|with\s+[A-Za-z0-9_-]+)\s*)?\)[*_]*\s*:\s*[*_]*\s*', re.I)
+SHORT_CODE_ONLY = re.compile(r'^\s*\[?\s*(R[0-9a-fA-F]{6})\s*\]?\s*$')
+SHORT_CODE_LEAD = re.compile(r'^\s*(?:\[\s*(R[0-9a-fA-F]{6})\s*\]\s*[:.)-]?\s*|(R[0-9a-fA-F]{6})\s*[:.)-]\s+)')
 # F13: a class, brackets and a colon left at the start of a rule's words: a mark that was not read. The critic's point 7: only when the brackets hold a
 # mark word (`still`, `motion`, `with`); other words in brackets ("must (per the spec): …") are the rule's own words, as before F13.
 RULE_MARKED = re.compile(r'[*_]*(must|should)[*_]*\s*\([^)]*\b(still|motion|with)\b[^)]*\)[*_]*\s*:', re.I)
+
+
+def strip_rule_prefix(text):
+    """VW-40 fix 6: return `(short_code_or_empty, cleaned_words)` after removing an optional `[Rxxxxxx]` code, `must:`/`should:`, or bare `(still):`/`(motion):` prefix."""
+    raw = str(text or '').strip()
+    only = SHORT_CODE_ONLY.match(raw)
+    if only:
+        return only.group(1).upper(), ''
+    code = ''
+    lead = SHORT_CODE_LEAD.match(raw)
+    if lead:
+        code = (lead.group(1) or lead.group(2)).upper()
+        raw = raw[lead.end():]
+    c = RULE_CLASS.match(raw)
+    if c and not ((c.group(2) and c.group(4)) or (c.group(3) and c.group(5))):
+        raw = raw[c.end():]
+    b = BARE_MARK.match(raw)
+    if b:
+        raw = raw[b.end():]
+    return code, ' '.join(raw.split())
 
 
 def rules_of(text):
@@ -884,15 +912,20 @@ def rules_of(text):
     design/221 row 11: a rule starts with `must:` or `should:`; the class is kept beside the rule, never in its words or its id; no class is a must.
     Fix set B3 (19 Nov 2026): after the class the rule writer marks what shows the rule, `must (still):` (the finished picture, standing still) or
     `must (motion):` (only the moving drawing); kept as `shows`. A rule with no mark (a list written before) has no `shows`.
-    Fix set A1.2: a rule that compares with another drawing names it in the mark, `must (still, with D1):`; kept as `with`."""
+    Fix set A1.2: a rule that compares with another drawing names it in the mark, `must (still, with D1):`; kept as `with`.
+    VW-40 fix 6 (18 Dec 2026): an optional leading `[Rxxxxxx]` short rule id stamped onto `rules.md` is ignored when reading the rule."""
     out = {}
     for raw in str(text or '').splitlines():
         m = re.match(r'\s*(?:[-*]|\d+[.)])\s+(.*\S)', raw)
         if m:
-            c = RULE_CLASS.match(m.group(1))
+            body = m.group(1)
+            lead = SHORT_CODE_LEAD.match(body)
+            if lead:
+                body = body[lead.end():]
+            c = RULE_CLASS.match(body)
             if c and ((c.group(2) and c.group(4)) or (c.group(3) and c.group(5))):
                 c = None   # the critic's point 7: both `still` and `motion` (or two drawings) in one mark is no mark the server reads: left in the words, refused at the upload
-            words = ' '.join(m.group(1)[c.end() if c else 0:].split())
+            words = ' '.join(body[c.end() if c else 0:].split())
             shows, other = (c.group(2) or c.group(4), c.group(3) or c.group(5)) if c else (None, None)
             out.setdefault(rule_id(words), {'id': rule_id(words), 'rule': words, 'class': c.group(1).lower() if c else 'must', **({'shows': shows.lower()} if shows else {}),
                                            **({'with': other} if other else {})})

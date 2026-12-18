@@ -3810,17 +3810,73 @@ def own_words(session, user, plan, element_id, words, to_set):
     return True
 
 
-def supply_own(conn, store, user, run, outputs, element_id, content=None, url='', name='', words=''):
-    """design/110 rule 0 (Revathi's addition): the operator's own picture from the page, a file or an https link, stored as an approved reference of the element.
-    VW-25 issues 10 and 11 (25 Nov 2026), for the page and the chat alike: a thing takes up to three own pictures (OWN_MAX); another one is refused
+def _shot_own_pictures(session, shot_id):
+    return [rid for rid, r in (session.get('references') or {}).items()
+            if r.get('kind') == 'supplied' and r.get('status') == 'approved' and r.get('shot_id') == shot_id and not r.get('element_id')]
+
+
+def supply_own(conn, store, user, run, outputs, element_id='', content=None, url='', name='', words='', shot_id=''):
+    """design/110 rule 0 (Revathi's addition): the operator's own picture from the page, a file or an https link, stored as an approved reference of the element
+    or (release 0.149.0, SK 18 Dec 2026) scoped to an accepted shot (`shot_id`).
+    VW-25 issues 10 and 11 (25 Nov 2026), for the page and the chat alike: a thing or a shot takes up to three own pictures (OWN_MAX); another one is refused
     (OWN_MOST) until one is removed; the same picture given again is taken once, by its content. A person keeps one photo: a later one takes the
     place of the earlier, as before. `words`: the operator's comment with the picture (`own_words`), with a line in the run's log.
     The older way is retired: any number of own pictures of a thing, the same file stored again each time it was given, and no words."""
+    element_id, shot_id = str(element_id or '').strip(), str(shot_id or '').strip()
+    need(bool(element_id) != bool(shot_id), 'Give either --element E or --shot S (one of the two).')
     session = session_of(store, run, outputs)
     plan = guarded(lambda: current_plan(store, session))
+    url = str(url or '').strip()
+    if shot_id:
+        found = next(((g, sh) for g, sh in _accepted_shots(plan, session) if sh['id'] == shot_id), None)
+        need(found, f'{shot_id} is not a shot of the accepted plan.')
+        _gap, shot = found
+        els_by_id = {e['id']: e for e in plan.get('elements') or []}
+        for pid in list(shot.get('element_ids') or []) + list(shot.get('subjects') or []):
+            if (els_by_id.get(pid) or {}).get('kind') == 'person':
+                refused = own_picture_refused('person', session, pid)
+                need(not refused, refused)
+        need(content or url.startswith('https://'), 'Give a file or an https link to the picture.')
+        if not content:
+            content = fetch_image(url)
+        need(len(content) <= OWN_PICTURE_MAX, 'The picture is larger than 15 MB: choose a smaller file.')
+        try:
+            png = image_bytes(content)[0]
+        except ValueError:
+            raise
+        except Exception:
+            need(False, 'That file is not a picture this page can read: use a PNG, JPEG or WebP image.')
+        words = own_words_checked(words)
+        mark, mine = hashlib.sha256(png).hexdigest(), [session['references'][x] for x in _shot_own_pictures(session, shot_id)]
+        same = next((x for x in mine if x.get('sha256') == mark), None)
+        need(same or len(mine) < OWN_MAX,
+             OWN_MOST[:-1] + f" (`vw visuals reject --ref <one of: {', '.join(x['id'] for x in mine)}> --quote \"<the operator's words>\"`).")
+        how = '' if words else f' When the operator said something about the picture, give their words with it: `vw visuals own --shot {shot_id} --file <file> --words "<their words>"` (the same picture is taken once).'
+        if same:
+            if words:
+                same['own_words'] = words
+            save_session(store, run, session)
+            return {**same, 'duplicate': True, 'next': f'This picture was given already for {shot_id}: it is taken once.' + how}
+        body = {'request_id': str(uuid.uuid4()), 'element_id': '', 'shot_id': shot_id, 'name': str(name or '').strip() or f'own-{shot_id}',
+                'kind': 'supplied', 'subject': shot.get('title') or shot.get('depicts') or shot_id}
+        row = add_reference(conn, store, user, run, outputs, body, content)
+        session = session_of(store, run, outputs)
+        r = session['references'][row['id']]
+        r.update(status='approved', approval={'by': user['id'], 'at': datetime.now(timezone.utc).isoformat(), 'sha256': r['sha256'], 'quote': 'Added by the operator for this shot'})
+        if url:
+            r.setdefault('source', {})['url'] = url
+        if words:
+            r['own_words'] = words
+            if conn is not None:
+                from . import runlog
+                runlog.write(conn, {'run_id': run['id'], 'stage': 'visuals', 'kind': 'decision', 'about': f'shot {shot_id}',
+                                    'rule': "VW-25 issue 11 (the operator's words with their own picture)",
+                                    'entry': f"the operator's words with their own picture for shot {shot_id}", 'by_kind': 'operator',
+                                    'by_name': user.get('name') or '', 'quote': words, 'request_id': None})
+        save_session(store, run, session)
+        return {**r, 'next': f'Your picture is saved and approved for {shot_id}. It is picture {len(mine) + 1} of {OWN_MAX} of this shot.' + how}
     element = next((e for e in plan['elements'] if e['id'] == element_id), None)
     need(element, f'{element_id} is not an element of the plan.')
-    url = str(url or '').strip()
     need(content or url.startswith('https://'), 'Give a file or an https link to the picture.')
     refused = own_picture_refused(element.get('kind'), session, element_id)   # design/207 (D1): a person's photo needs the recorded permission, on every film
     need(not refused, refused)
@@ -4168,14 +4224,21 @@ def add_reference(conn, store, user, run, outputs, body, content):
     """kind frame (extract from a clip) · supplied (operator bytes) · web (bytes + HTTPS url + selection reply)."""
     session = session_of(store, run, outputs)
     plan = guarded(lambda: current_plan(store, session))
-    element = next((e for e in plan['elements'] if e['id'] == body['element_id']), None)
-    need(element, 'Reference must identify an element in the current plan.')
-    refused = own_picture_refused(element.get('kind'), session, body['element_id']) if body['kind'] == 'supplied' else None   # design/207 (D1): a person's photo, by this door too
-    need(not refused, refused)
+    shot_only = bool(body.get('shot_id')) and body.get('kind') == 'supplied' and not body.get('element_id')
+    element = None if shot_only else next((e for e in plan['elements'] if e['id'] == body.get('element_id')), None)
+    if shot_only:
+        found = next(((g, sh) for g, sh in _accepted_shots(plan, session) if sh['id'] == body['shot_id']), None)
+        need(found, f"{body['shot_id']} is not a shot of the accepted plan.")
+    else:
+        need(element, 'Reference must identify an element in the current plan.')
+        refused = own_picture_refused(element.get('kind'), session, body['element_id']) if body['kind'] == 'supplied' else None   # design/207 (D1): a person's photo, by this door too
+        need(not refused, refused)
     ref_id = digest({'run': str(run['id']), 'request': body['request_id']})[:32]
     if ref_id in session['references']:
         return session['references'][ref_id]
-    meta = {'element_id': body['element_id'], 'element_kind': element['kind'], 'name': body['name'], 'kind': body['kind'], 'subject': body['subject'], 'source': {}}
+    meta = ({'element_id': '', 'element_kind': 'shot', 'shot_id': body['shot_id'], 'name': body['name'], 'kind': body['kind'], 'subject': body['subject'], 'source': {}}
+            if shot_only else
+            {'element_id': body['element_id'], 'element_kind': element['kind'], 'name': body['name'], 'kind': body['kind'], 'subject': body['subject'], 'source': {}})
     if body['kind'] == 'frame':
         media = next((o for o in outputs if o['stage'] == 'media' and o['unit'] is None), None)
         clipr = next((c for c in media['summary']['clips'] if c['id'] == body.get('source_media_id')), None) if media else None
@@ -7597,9 +7660,12 @@ def set_motion(store, user, run, outputs, shot_id, name, content, rules_text='',
     if sha != (st.get('sha256') if still else (session.get('motion_bound') or {}).get(shot_id)):   # fix set A3.5: a new still of a bound shot is a redraw: its old project is no longer
         (session.get('motion_bound') or {}).pop(shot_id, None)   # the drawing (the count says "being redone"; a drawing that continues it waits). design/221 (the critic's A1): a later upload is bound only by its own clean verdict. Release 2, F3: the bound project uploaded again (for a frame to compare with) stays bound
     save_session(store, run, session)
+    all_held = list(held)
+    rule_ids = [{'id': pictures.short_rule_id(h['rule']), 'rule': h['rule'], 'class': h.get('class') or 'must',
+                 **({'shows': h['shows']} if h.get('shows') else {}), **({'with': h['with']} if h.get('with') else {})} for h in all_held]
     held = [h for h in held if h['id'] not in idle]   # fix set A1.2: a comparison with nothing to compare with yet waits as a note: no checker is asked for it
     frames = compare_frames(cmp)
-    with_ = {'compare': frames} if frames else {}
+    with_ = {**({'compare': frames} if frames else {}), **({'rule_ids': rule_ids} if rule_ids else {})}
     told = ''.join(f" {len([c for c in cmp.values() if c['with'] == f['shot_id'] and c['state'] == 'ready'])} rule(s) compare with {f['shot_id']}: {f['shot_id']}'s approved still "
                    f"end-frame is saved in work/motion/{shot_id}/with-{f['shot_id']}/last-frame.png for the checker." for f in frames)
     again = round_rules(session, shot_id, sha, cmp)   # fix set A1.6: from round 2 of the animated project, the rules the round before left open
@@ -8008,6 +8074,33 @@ def view_parts(session, shot):
 PARTS_NO_VIEW = ' No part of {things} is drawn in the view {view}: draw it in this drawing yourself, and place no part of another view for it.'
 
 
+def must_place_parts(session, shot):
+    """VW-40 fix 7 (18 Dec 2026): the shared-part groups this drawing's upload must place (`[[id], [id1, id2], …]`), matching `set_motion`'s gate."""
+    shared = (session.get('motion_parts_approved') or {}).get('parts') or []
+    if not shared:
+        return []
+    out, shot_id = [], shot['id']
+    for p in shared:
+        if not p.get('element') and shot_id in (p.get('shots') or []):
+            out.append([p['id']])
+    mine, fits = view_parts(session, shot), fit_parts(session, shot)
+    for e in shot.get('element_ids') or []:
+        views = fits.get(e) or []
+        if len([p for p in shared if p.get('element') == e]) > 1 and mine.get(e):
+            out.append(list(mine[e]))
+        elif views:
+            out.append(list(views))
+    return out
+
+
+def must_place_line(groups):
+    if not groups:
+        return ''
+    sep = '; ' if any(len(g) > 1 for g in groups) else ', '
+    items = [g[0] if len(g) == 1 else 'one of ' + ', '.join(g) for g in groups]
+    return f"This drawing must place: {sep.join(items)}."
+
+
 def fit_parts(session, shot):
     """Release 2, F5 (20 Nov 2026): {thing: its approved parts a drawing of this shot may place for it}, for the upload and the brief: every part of
     the thing when the spec states no view; with a stated view, its parts drawn in that view or naming no view. A thing drawn in other views only
@@ -8235,15 +8328,46 @@ def motion_tool(conn, store, user, run, outputs, body):
     at = [round(float(t), 3) for t in (body.get('at') or [])]
     if op == 'snapshot':
         need(at and all(0 <= t <= request['frames'] / float(Fraction(str(request['fps']))) for t in at), 'Give the seconds to snapshot (--at 0.5,2.0), inside the shot.')
-    crops = [[round(float(x), 4) for x in c] for c in (body.get('crops') or [])][:6]   # design/130 §4 step 5: close-ups for the checker, fractions of the frame
-    need(all(len(c) == 4 and 0 <= c[0] < 1 and 0 <= c[1] < 1 and 0 < c[2] <= 1 - c[0] + 1e-9 and 0 < c[3] <= 1 - c[1] + 1e-9 for c in crops),
-         'A crop is left,top,width,height as fractions of the frame, inside it (0.5,0.4,0.3,0.3).')
+    raw_crops = list(body.get('crops') or [])
+    notes = []
+    if len(raw_crops) > 6:   # VW-40 fix 8 (18 Dec 2026): take the first 6 and say so (no refusal)
+        notes.append(f'Only the first 6 crops were taken ({len(raw_crops)} were given).')
+        raw_crops = raw_crops[:6]
+    W_f, H_f = float(request['width']), float(request['height'])
+    crops, clipped = [], False
+
+    def _bad_crops():
+        logging.getLogger(__name__).warning('motion_tool refused crops for %s: %r', body.get('shot_id'), body.get('crops'))
+        need(False, 'A crop is left,top,width,height as fractions of the frame (0.5,0.4,0.3,0.3) or pixels of the frame, inside it.')
+
+    for c in raw_crops:
+        if not isinstance(c, (list, tuple)) or len(c) != 4:
+            _bad_crops()
+        try:
+            vals = [float(x) for x in c]
+        except (TypeError, ValueError):
+            _bad_crops()
+        if not all(math.isfinite(v) for v in vals) or vals[2] <= 0 or vals[3] <= 0:
+            _bad_crops()
+        if any(v > 1.0 for v in vals):   # pixel coordinates of the shot's frame
+            vals = [vals[0] / W_f, vals[1] / H_f, vals[2] / W_f, vals[3] / H_f]
+        x1, y1 = max(0.0, vals[0]), max(0.0, vals[1])
+        x2, y2 = min(1.0, vals[0] + vals[2]), min(1.0, vals[1] + vals[3])
+        if x2 - x1 <= 1e-6 or y2 - y1 <= 1e-6:
+            _bad_crops()
+        if abs(x1 - vals[0]) > 1e-6 or abs(y1 - vals[1]) > 1e-6 or abs((x2 - x1) - vals[2]) > 1e-6 or abs((y2 - y1) - vals[3]) > 1e-6:
+            clipped = True
+        crops.append([round(x1, 4), round(y1, 4), round(x2 - x1, 4), round(y2 - y1, 4)])
+    if clipped:
+        notes.append('Crops extending outside the frame were cut to the frame.')
+    crops_note = ' '.join(notes)
     request.update(kind=f'motion-{op}', at=at, zoom=str(body.get('zoom') or '')[:80], crops=crops)
     key_ = key(run, f"motion/tools/{digest({**request, 'n': uuid.uuid4().hex})}.json")
     save_json(store, key_, request)
     row = conn.execute("insert into vw2_jobs(run_id, stage, unit, provider, request, request_id) values (%s,'visuals',%s,'motion',%s, gen_random_uuid()) returning id",
                        (run['id'], body['shot_id'], Jsonb({'kind': request['kind'], 'request_key': key_, 'shot_id': body['shot_id'], 'sha256': request['sha256']}))).fetchone()   # design/221 row 17: the project it checked
-    return {'job_id': str(row['id']), 'request_key': key_, 'next': f'{op} queued: `vw motion status --job {row["id"]}` shows the findings' + (' and saves the PNGs.' if op == 'snapshot' else '.')}
+    return {'job_id': str(row['id']), 'request_key': key_, **({'crops_note': crops_note} if crops_note else {}),
+            'next': f'{op} queued: `vw motion status --job {row["id"]}` shows the findings' + (' and saves the PNGs.' if op == 'snapshot' else '.') + (' ' + crops_note if crops_note else '')}
 
 
 def _drop_way(shot_id):
@@ -8996,10 +9120,36 @@ def motion_verdict(store, user, run, outputs, body, conn=None):
     cmp = comparing(session, plan, held)   # fix set A1.2: the rules that compare with another drawing
     idle = {i for i, c in cmp.items() if c['state'] != 'ready'}   # nothing to compare with yet (or the other drawing left the plan): a note, not this verdict's
     idle |= left_out(session, shot['id'], sha)   # the critic's point 1: nor a comparison that turned ready after the upload: its checker was not given the frame
+    prev_last = ((session.get('motion_checks') or {}).get(shot['id']) or [None])[-1]
+    by_code = {pictures.short_rule_id(h['rule']).upper(): h['rule'] for h in held}
+    by_rid = {h['id']: h['rule'] for h in held}
+    for e in (prev_last or {}).get('rules') or []:
+        if e.get('rule'):
+            by_code.setdefault(pictures.short_rule_id(e['rule']).upper(), e['rule'])
+            by_rid.setdefault(pictures.rule_id(e['rule']), e['rule'])
+
+    def _resolve_verdict_rule(r):
+        if not isinstance(r, dict):
+            return r
+        raw_id = str(r.get('id') or '').strip()
+        raw_rule = str(r.get('rule') or '').strip()
+        id_code, _ = pictures.strip_rule_prefix(raw_id)
+        rule_code, cleaned = pictures.strip_rule_prefix(raw_rule)
+        code = id_code or rule_code
+        if code and code in by_code:
+            return {**r, 'rule': by_code[code]}
+        if cleaned:
+            canon = by_rid.get(pictures.rule_id(cleaned))
+            return {**r, 'rule': canon or cleaned}
+        if raw_id and not raw_rule:
+            return {**r, 'rule': raw_id}
+        return r
+
+    rules = [_resolve_verdict_rule(r) for r in rules]
     bare = still and still_rules([h for h in held if h['id'] not in idle]) == []   # the carry-over c2: no rule of the list is one a still can show: an empty verdict passes the still
     need((rules or bare) and all(isinstance(r, dict) and (r.get('pass') is True or r.get('pass') is False or r.get('pass') in (NOT_SEEN, NA)) and str(r.get('rule') or '').strip() for r in rules),
          'The verdict lists the rules checked; every rule has pass true or false (or "not seen", with the frame it needs in `need`; or "na", it does not apply here, with why in `why`) '
-         'and its words (`rule`).')
+         'and its words (`rule`) or id (`id`).')
     rules = [{**r, 'rule': str(r['rule'])[m.end():] if (m := pictures.RULE_CLASS.match(str(r['rule']))) else r['rule']} for r in rules]   # row 11: a class copied into the words is not part of them
     rules = [{**r, **({'with_png': cmp[i]['png']} if i in cmp else {})} for r in rules for i in [pictures.rule_id(r['rule'])] if i not in idle]   # compared with this picture of the other drawing
     frame = ''
@@ -9165,7 +9315,9 @@ def motion_brief(store, run, outputs, shot_id, session=None, build=False, conn=N
     els = {e['id']: e for e in plan.get('elements') or []}
     known = [said_(f"{els[e].get('name') or e}:", spec_words(els[e]['material_spec'], known_only=True)) for e in shot.get('element_ids') or []
              if (els.get(e) or {}).get('material_spec') and spec_words(els[e]['material_spec'], known_only=True)]   # design/221 row 4: a size confirmed on the thing reaches every shot that shows it
+    must_groups = must_place_parts(session, shot)
     lines = [('', f"# Brief: drawn shot {shot['id']} (HyperFrames)"), ('', ''),   # design/221 row 6: what it shows first, then its facts, the text, the timings, then the look
+             *([('', must_place_line(must_groups)), ('', '')] if must_groups else []),   # VW-40 fix 7 (18 Dec 2026): unlabelled so in-flight drawings are not marked MOTION_BRIEF_CHANGED
              ('Shows', said_(piece('Shows', shot.get('depicts') or shot.get('purpose')), piece('Message', shot.get('message')))),
              ('Claims', f"Claims (each must be plainly true in the picture): {'; '.join(shot.get('claims') or []) or 'none'}."),
              ('Framing', said_(piece('Framing', shot.get('framing')), piece('Appearance', shot.get('appearance') or (plan.get('foundation') or {}).get('appearance')))),
@@ -9248,6 +9400,7 @@ def motion_brief(store, run, outputs, shot_id, session=None, build=False, conn=N
     mine = [p for p in (session.get('motion_projects') or {}).values() if p.get('shot_id') == shot['id'] and p.get('rules')] if build else []
     compare = compare_frames(comparing(session, plan, max(mine, key=lambda p: p.get('at') or '')['rules'])) if mine else []   # fix set A1.2: the stills its latest rules compare with
     return {'shot_id': shot['id'], 'brief': '\n'.join(t for _, t in lines) + '\n', 'refs': need_pictures(store, run, session, refs, shot['id']) if build else refs, 'frames': frames, 'fps': str(fps), 'lines': prints,
+            'must_place': must_groups,
             **({'continues': continues} if continues else {}), **({'parts_key': session['motion_parts_approved']['key']} if used else {}), **({'compare': compare} if compare else {})}
 
 
@@ -9267,11 +9420,13 @@ def spec_words(spec, known_only=False):
 
 
 def brief_pictures(session, shot):
-    """design/134 2, 16; SK 18 Dec 2026 (tickets 107 to 110): the approved pictures a drawn shot may place: its own elements' sheets, components and own (`supplied`) pictures, their golden pictures, and the style picture."""
+    """design/134 2, 16; SK 18 Dec 2026 (tickets 107 to 110; `--shot` on `vw visuals own`): the approved pictures a drawn shot may place: its own elements' sheets, components and own (`supplied`) pictures, shot-scoped own (`supplied`) pictures of this shot, their golden pictures, and the style picture."""
     els = set(shot.get('element_ids') or [])
     gold = {golden_of(session, e) for e in els} - {None}
     return [(rid, r) for rid, r in session['references'].items() if r.get('status') == 'approved' and r.get('key')
-            and (r.get('kind') == 'style' or rid in gold or (r.get('kind') in ('component', 'sheet', 'supplied') and r.get('element_id') in els))]
+            and (r.get('kind') == 'style' or rid in gold
+                 or (r.get('kind') in ('component', 'sheet', 'supplied') and r.get('element_id') in els)
+                 or (r.get('kind') == 'supplied' and not r.get('element_id') and r.get('shot_id') == shot['id']))]
 
 
 def picture_file(store, run, session, rid):
@@ -9355,7 +9510,9 @@ def spare(session, row):
 
 
 def made_for(session, row):
-    """design/94 R1.1: the shot a picture was made for; a fix made before shots were recorded takes its original's."""
+    """design/94 R1.1: the shot a picture was made for; a fix made before shots were recorded takes its original's. An operator's own reference (`supplied`) is never a made picture."""
+    if row.get('kind') == 'supplied':
+        return None
     return row.get('shot_id') or (session['references'].get(row.get('fix_of')) or {}).get('shot_id')
 
 
@@ -9378,7 +9535,7 @@ def _place_still(store, user, run, outputs, session, shot_id, reference_id, quot
     quote = said(quote, 'Placed', user)   # design/99 C2
     need(row.get('kind') != 'web', 'a web picture is a guide only; it cannot appear in the film.')   # design/94 R1.5 (U2)
     warns = []
-    made = made_for(session, row)
+    made = made_for(session, row) or (row.get('shot_id') if row.get('kind') == 'supplied' and not row.get('element_id') else None)
     if made and made != shot_id:   # R1.7 (L2): only into its own shot, or moved with the operator's words
         need(str(move or '').strip(), f"{reference_id} was made for {made}; make one for {shot_id} (`vw visuals image --shot {shot_id} …`), or move it with the operator's words (--move).")
     elif not made and row.get('kind') in ('keyframe', 'state'):

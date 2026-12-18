@@ -677,7 +677,75 @@ def checks(spec, subjects=None, flat=True):
         for mark, c in MARK_COLOURS.items():
             if (mark != 'yellow' or flat or (spec.get('marks') or {}).get('stripes')) and _len(_sub(p['colour'], c)) < 0.12:
                 rows.append(_row('colours', 'warn', f"Colours: {p['name']} is nearly the {mark} of {MARK_NAMES[mark]} on a box person; the mark would not show. Give the person another colour."))
+    # VW-40 fix 12 (18 Dec 2026): ground / built world reaches the left, right and bottom edges and up to the horizon across key times (level 'warn' in this release)
+    ground_msg = _ground_edge_warning(spec, pieces, boxes_at, ts)
+    if ground_msg:
+        rows.append(_row('ground_edge', 'warn', ground_msg))
     return rows
+
+
+def _ray_hits_box(origin, ray, lo, hi):
+    tmin, tmax = 1e-4, 1e9
+    for i in range(3):
+        if abs(ray[i]) < 1e-9:
+            if origin[i] < lo[i] or origin[i] > hi[i]:
+                return False
+        else:
+            t1 = (lo[i] - origin[i]) / ray[i]
+            t2 = (hi[i] - origin[i]) / ray[i]
+            if t1 > t2:
+                t1, t2 = t2, t1
+            tmin = max(tmin, t1)
+            tmax = min(tmax, t2)
+            if tmin > tmax:
+                return False
+    return True
+
+
+def _ground_edge_warning(spec, pieces, boxes_at, ts):
+    """VW-40 fix 12: check that the ground or built set covers the left, right and bottom edges of the frame and up to the horizon at key times."""
+    if not any(s.get('ground') for s in pieces):
+        return 'No piece of the set is marked `"ground": true`; mark the floor or earth and extend it past every edge of the frame and up to the horizon.'
+    cam = spec['camera']
+    origin = cam['position']
+    f = _unit(_sub(cam['aim'], origin))
+    r = _unit(_cross(f, (0.0, 0.0, 1.0)))
+    u = _cross(r, f)
+    k = cam['lens'] / SENSOR
+    w, h = size(spec)
+    samples = []
+    for sx in (0.0, 0.25, 0.5, 0.75, 1.0):
+        samples.append(('bottom edge', sx, 1.0))
+        samples.append(('below the horizon', sx, 0.0))
+        dx = (sx - 0.5) / k
+        if abs(u[2]) > 1e-6:
+            # Ray aiming ~3 degrees below the horizon at column sx
+            dy_target = (-0.05 - f[2] - r[2] * dx) / u[2]
+            sy_h = 0.5 - dy_target * (k * w / h)
+            if 0.0 <= sy_h <= 1.0:
+                samples.append(('below the horizon', sx, sy_h))
+    for sy in (0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 1.0):
+        samples.append(('left edge', 0.0, sy))
+        samples.append(('right edge', 1.0, sy))
+    check_ts = [ts[0], ts[len(ts) // 2], ts[-1]] if len(ts) > 3 else list(ts)
+    gaps, seen_where = [], set()
+    for t in check_ts:
+        now_boxes = [(lo, hi) for _, lo, hi in boxes_at(t)]
+        for where, sx, sy in samples:
+            if where in seen_where:
+                continue
+            dx = (sx - 0.5) / k
+            dy = (0.5 - sy) / (k * w / h)
+            ray = _unit((f[0] + r[0] * dx + u[0] * dy, f[1] + r[1] * dx + u[1] * dy, f[2] + r[2] * dx + u[2] * dy))
+            if ray[2] >= -0.05:   # at or above the horizon (sky)
+                continue
+            if not any(_ray_hits_box(origin, ray, lo, hi) for lo, hi in now_boxes):
+                seen_where.add(where)
+                gaps.append(f'{where} at {t:.1f} s')
+    if not gaps:
+        return ''
+    return (f"The ground or built set ends inside the frame ({', '.join(gaps)}), leaving empty world void in view. "
+            'Extend the ground slab (for example `[-30, -30]` to `[30, 30]`) or build walls so every edge below the horizon is covered.')
 
 
 def fronted(spec):

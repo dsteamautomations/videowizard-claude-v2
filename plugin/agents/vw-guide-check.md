@@ -25,7 +25,7 @@ Make every one of these looks, literally, on the frames:
 1. Every person named in BUILD.md is a box in the first frame, or the build says they walk in from the edge. Nobody else is there.
 2. Each person's face mark points the way they are meant to face.
 3. Nobody stands in front of anybody; no box hides the hand that acts or the thing it works on.
-4. The acting hand is the person's right hand, on the camera's side, and what it uses is on the person's right.
+4. The acting hand is the person's right hand, on the camera's side, and what it uses is on the person's right; for a thing too heavy for one hand, the person holds it with both hands (the right hand leads and the left hand supports the same thing, neither arm crossing the body).
 5. Every thing rests on something: nothing floats, nothing sinks into the floor.
 6. No arm, hand or prop passes through a thing.
 7. Steps, seats and doorways are a size a person can use.

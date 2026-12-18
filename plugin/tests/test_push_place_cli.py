@@ -31,6 +31,6 @@ def test_without_the_shot_the_two_numbers_or_the_words_nothing_is_sent(harness, 
 
 
 def test_the_command_is_known_and_takes_only_its_own_flags():
-    assert 'push' in vw.VISUALS_WHAT and vw.VISUALS_FLAGS['push'] == {'shot', 'x', 'y', 'quote'}
+    assert 'push' in vw.VISUALS_WHAT and vw.VISUALS_FLAGS['push'] == {'shot', 'x', 'y', 'quote', 'off', 'on'}
     a = vw.build_parser().parse_args(['visuals', 'push', '--shot', 'B01_S2', '--x', '30', '--y', '60', '--quote', 'on the door'])
     assert (a.what, a.shot, a.x, a.y, a.quote) == ('push', 'B01_S2', '30', '60', 'on the door')

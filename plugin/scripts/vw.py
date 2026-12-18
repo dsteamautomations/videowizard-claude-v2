@@ -1035,6 +1035,10 @@ def cmd_motion(a):
         (folder / 'project').mkdir(parents=True, exist_ok=True)
         (folder / 'brief.md').write_text(out['brief'], encoding='utf-8')
         save_json(folder / 'brief-lines.json', out.get('lines') or {})   # design/221 (the critic's A1): the brief the rules are written from, sent with the upload
+        if out.get('must_place'):   # VW-40 fix 7 (18 Dec 2026): laptop pre-upload check for shared parts
+            save_json(folder / 'must-place.json', out['must_place'])
+        else:
+            (folder / 'must-place.json').unlink(missing_ok=True)
         refs =[_download(m, f"{m['run_id']}/visuals/references/{rid}.png", f'work/motion/{a.shot}/refs/{rid}.png') for rid in out.get('refs') or []]
         if out.get('parts_key'):   # design/221 row 1: the film's approved shared parts beside the brief, for the builder to read and preview
             _download(m, out['parts_key'], f'work/motion/{a.shot}/parts.svg')
@@ -1068,6 +1072,19 @@ def cmd_motion(a):
         proj = (ws / a.dir) if a.dir and (ws / a.dir).is_dir() else (Path(a.dir) if a.dir else folder / 'project')
         if not (proj / 'index.html').is_file():
             emit({'action': 'refused', 'message': f'No index.html in {proj}: the project is work/motion/{a.shot}/project/ with index.html at its root.'}, 2)
+        must_place = load_json(folder / 'must-place.json') or []   # VW-40 fix 7: check shared parts locally on the laptop before uploading
+        if must_place:
+            texts = []
+            for fp in proj.rglob('*'):
+                if fp.is_file() and fp.suffix.lower() in ('.html', '.htm', '.svg', '.js', '.css') and fp.stat().st_size <= 2_000_000:
+                    texts.append(fp.read_text(encoding='utf-8', errors='ignore'))
+            joined = ' '.join(texts)
+            lacking = [grp for grp in must_place if isinstance(grp, list) and grp
+                       and not any(re.search(r'href\s*=\s*["\']#' + re.escape(str(pid)) + r'["\']', joined) for pid in grp)]
+            if lacking:
+                want = '; '.join(g_[0] if len(g_) == 1 else 'one of ' + ', '.join(g_) for g_ in lacking)
+                emit({'action': 'refused',
+                      'message': f'{a.shot} does not place required shared part(s) ({want}): place each with <use href="#part-…"> in {proj} before uploading; nothing was sent.'}, 2)
         rules = folder / 'rules.md'   # design/217 (C6): the server holds the shot's rules with the project; the fact check answers every one of them
         out = write(base + '/motion/upload', {'shot_id': a.shot, 'name': f'{a.shot}.zip', 'content_base64': _b64.b64encode(motion_zip(proj)).decode('ascii'),
                                               **({'rules': rules.read_text(encoding='utf-8')} if rules.is_file() else {}),
@@ -1076,15 +1093,35 @@ def cmd_motion(a):
         if (load_json(last) or {}).get('sha256') != out['sha256']:   # design/134 5: a corrected project's checker sees only its own snapshots
             shutil.rmtree(folder / 'snapshots', ignore_errors=True)
         save_json(last, {'sha256': out['sha256'], 'at': datetime.now(timezone.utc).isoformat(), **({'still': True} if getattr(a, 'still', False) else {})})   # the checker reads whether it judges a still
+        code_by_words = {' '.join(str(x.get('rule') or '').split()).lower(): x['id'] for x in (out.get('rule_ids') or []) if x.get('id') and x.get('rule')}
+        if code_by_words and rules.is_file():   # VW-40 fix 6: stamp short fixed rule ids [Rxxxxxx] into rules.md
+            stamped = []
+            for raw_line in rules.read_text(encoding='utf-8').splitlines(keepends=True):
+                m_line = re.match(r'^(\s*(?:[-*]|\d+[.)])\s+)(.*\S)(\r?\n?)$', raw_line)
+                if m_line and not re.match(r'^\[\s*R[0-9a-fA-F]{6}\s*\]', m_line.group(2)):
+                    tail = re.sub(r'^[*_]*(?:must|should)[*_]*\s*(?:\([^)]*\))?[*_]*\s*:\s*[*_]*\s*', '', m_line.group(2), flags=re.I)
+                    rc = code_by_words.get(' '.join(tail.split()).lower())
+                    if rc:
+                        raw_line = f'{m_line.group(1)}[{rc}] {m_line.group(2)}{m_line.group(3)}'
+                stamped.append(raw_line)
+            rules.write_text(''.join(stamped), encoding='utf-8')
+
+        def _with_code(r_line):
+            if not code_by_words:
+                return r_line
+            tail = re.sub(r'^(?:must|should)\s*:\s*', '', str(r_line), flags=re.I)
+            rc = code_by_words.get(' '.join(tail.split()).lower())
+            return f'[{rc}] {r_line}' if rc else r_line
+
         if out.get('still_rules') is not None:   # fix set B3: the musts a still can show, as the server holds them: what the still's checker reads in place of rules.md
-            (folder / 'rules-still.md').write_text(''.join(f'{n}. {r}\n' for n, r in enumerate(out['still_rules'], 1)), encoding='utf-8')
+            (folder / 'rules-still.md').write_text(''.join(f'{n}. {_with_code(r)}\n' for n, r in enumerate(out['still_rules'], 1)), encoding='utf-8')
         else:
             (folder / 'rules-still.md').unlink(missing_ok=True)
         if out.get('round_rules') is not None:   # fix set A1.6: from round 2, the rules the round before left open: what the round's checker reads in place of rules.md
             passed = out.get('round_passed') or []   # fix set, the critic's point 6: below the open rules, the musts that passed: answered only when this upload broke one
-            (folder / 'rules-round.md').write_text(''.join(f'{n}. {r}\n' for n, r in enumerate(out['round_rules'], 1)) + ''.join(
+            (folder / 'rules-round.md').write_text(''.join(f'{n}. {_with_code(r)}\n' for n, r in enumerate(out['round_rules'], 1)) + ''.join(
                 ['\nPassed before. Answer one of these ONLY if this upload broke it ("pass": false, with where); leave the others out:\n']
-                + [f'{n}. {r}\n' for n, r in enumerate(passed, len(out['round_rules']) + 1)] if passed else []), encoding='utf-8')
+                + [f'{n}. {_with_code(r)}\n' for n, r in enumerate(passed, len(out['round_rules']) + 1)] if passed else []), encoding='utf-8')
         else:
             (folder / 'rules-round.md').unlink(missing_ok=True)
         for c in out.get('compare') or []:   # fix set A1.2: the other drawing's approved still end-frame, for a rule that compares with it
@@ -1099,8 +1136,10 @@ def cmd_motion(a):
             emit({'action': 'refused', 'message': 'Give the seconds to snapshot: --at 0.5,2.0,4.5'}, 2)
         try:
             crops = [[float(x) for x in c.split(',')] for c in (a.crop or [])]
+            if any(len(c) != 4 for c in crops):
+                raise ValueError('need 4 values')
         except ValueError:
-            emit({'action': 'refused', 'message': 'A crop is left,top,width,height as fractions of the frame: --crop 0.5,0.4,0.3,0.3'}, 2)
+            emit({'action': 'refused', 'message': 'A crop is left,top,width,height as fractions of the frame (0.5,0.4,0.3,0.3) or pixels of the frame (--crop 960,540,480,270).'}, 2)
         job = write(base + '/motion/tool', {'shot_id': a.shot, 'op': a.what, 'sha256': sha, 'at': at, 'zoom': a.zoom or '', **({'crops': crops} if crops else {})})
         out = motion_wait(base, job['job_id'])
         res = out.get('result') or {}
@@ -1115,8 +1154,10 @@ def cmd_motion(a):
                     cp = p.with_name(f"at-{float(s_['at']):g}s-crop{n}.png")
                     cp.write_bytes(_b64.b64decode(c['png_base64']))
                     saved.append(str(cp))
-            res = {'snapshots': saved}
+            res = {'snapshots': saved, **({'crops_note': job['crops_note']} if job.get('crops_note') else {})}
             line = f"{len(saved)} snapshots saved in work/motion/{a.shot}/snapshots/: look at each one." if out.get('status') == 'ready' else f"Snapshot failed: {out.get('error')}"
+            if job.get('crops_note'):
+                line += ' ' + job['crops_note']
         else:
             save_json(folder / 'check.json', res)
             errs = res.get('errors') or []
@@ -2024,14 +2065,14 @@ VISUALS_WHAT = ['push', 'prepare', 'treatment', 'sequence', 'budget', 'check', '
 _PLACE = {'file', 'element', 'name', 'clip', 'at', 'url', 'quote'}
 _REUSE = {'reuse', 'considered', 'crop'}
 VISUALS_FLAGS = {
-    'push': {'shot', 'x', 'y', 'quote'},   # 9 Dec 2026: where a still's strong push-in ends, in the operator's words
+    'push': {'shot', 'x', 'y', 'quote', 'off', 'on'},   # 9 Dec 2026: where a still's strong push-in ends; 18 Dec 2026: --off / --on to switch the strong push-in off or on
     'boards': {'make'},   # SK, 23 Nov 2026: the look boards of a film with no camera footage
     'digest': set(), 'trial': {'file', 'element', 'clip', 'at'}, 'look': {'file'},   # design/211 part A: the digest of the footage, trial frames, the looks
     'prepare': set(), 'budget': set(), 'cap': {'inr', 'quote'}, 'elements': set(), 'feedback': set(), 'check': {'file'}, 'propose': {'file', 'answers'}, 'plan': set(), 'treatment': {'file', 'quote', 'accept', 'send_back', 'notes'}, 'plan-join': {'base', 'gaps', 'rebuild'},
     'select': {'gap', 'choice', 'job', 'notes', 'timing', 'quote', 'in_s'}, 'accept': {'gaps', 'quote'}, 'next': {'one'}, 'decide': {'item', 'choice', 'quote', 'notes', 'one'}, 'card': {'file', 'one'}, 'page': {'record'}, 'revise': {'gap', 'notes', 'quote'}, 'record': {'gap', 'gaps', 'quote'},
     'round': {'file', 'verdicts', 'picks', 'sets', 'quote', 'undo', 'answer', 'verdict', 'golden', 'words', 'make', 'aside', 'back', 'rest', 'rewrite', 'looks', 'things'},   # design/177: the page's step-2 actions; design/211 part B: the second go, the rewrite, the looks at the sets
     'search': {'element', 'keywords', 'quote', 'source'}, 'ask': {'item', 'question', 'choices', 'cost', 'keeps'}, 'answer': {'item', 'answer'}, 'approve-against': {'shot', 'quote'}, 'not-this': {'element'}, 'pick': {'search', 'n', 'note', 'quote'}, 'nothing-fits': {'search', 'reason'},
-    'frame': _PLACE, 'supply': _PLACE, 'web': _PLACE, 'own': {'element', 'file', 'url', 'name', 'words'},   # design/177; VW-25 issue 11: --words
+    'frame': _PLACE, 'supply': _PLACE, 'web': _PLACE, 'own': {'element', 'shot', 'file', 'url', 'name', 'words'},   # design/177; VW-25 issue 11: --words; 18 Dec 2026: --shot
     'image': {'file', 'element', 'name', 'kind', 'prompt', 'parents', 'size', 'quality', 'answer', 'variants', 'end_answer', 'shot', 'subject', 'role', 'golden', 'region', 'end_region'},   # design/111 F11
     'approve': {'file', 'ref', 'sha', 'quote', 'again'}, 'reject': {'ref', 'notes', 'quote'}, 'fix': {'ref'},
     'bind': {'file', 'shot', 'refs', 'selector', 'quote'}, 'packet': {'shot'}, 'generator': {'shot', 'provider', 'model'},
@@ -2563,13 +2604,21 @@ def cmd_visuals(a):
             emit({'action': 'refused', 'message': 'Give the shot and the operator\'s own words: `vw visuals approve-against --shot <shot> --quote "<their words>"`.'}, 2)
         out = write(base + '/approve-against', {'shot_id': a.shot, 'quote': a.quote.strip()})
         emit(out, 0, out.get('for_the_assistant') or 'Recorded.')
-    if a.what == 'push':   # 9 Dec 2026: the place a still's strong push-in ends on (per cent across and down); the server keeps it with the picture and answers with the picture and its box
+    if a.what == 'push':   # 9 Dec 2026: the place a still's strong push-in ends on; 18 Dec 2026: --off / --on to switch the strong push-in off or back on
+        want_off, want_on = bool(getattr(a, 'off', False)), bool(getattr(a, 'on', False))
+        if want_off or want_on:
+            if (want_off and want_on) or not a.shot or not str(a.quote or '').strip() or getattr(a, 'x', None) is not None or getattr(a, 'y', None) is not None:
+                emit({'action': 'refused',
+                      'message': "Say which way with the shot and the operator's own words: `vw visuals push --shot <shot> --off --quote '<their words>'` (removes the strong push-in; keeps the faint 5% move) or `--on`."}, 2)
+            out = write(base + '/push', {'shot_id': a.shot, 'off': want_off, 'quote': a.quote.strip()})
+            out['show_files'] = [_download(m, f['key'], f"work/chat/{re.sub(r'[^A-Za-z0-9._-]', '-', f['name'])}") for f in out.get('show') or []]
+            emit(out, 0, out.get('say') or 'Kept.')
         try:
             place = (float(a.x), float(a.y))
         except (TypeError, ValueError):
             place = None
         if not a.shot or place is None or not str(a.quote or '').strip():
-            emit({'action': 'refused', 'message': "Give the shot, the place and the operator's own words: `vw visuals push --shot <shot> --x <0-100> --y <0-100> --quote '<their words>'` "
+            emit({'action': 'refused', 'message': "Give the shot, the place (or `--off` / `--on`) and the operator's own words: `vw visuals push --shot <shot> --x <0-100> --y <0-100> --quote '<their words>'` "
                                                   '(x: per cent across from the left; y: per cent down from the top).'}, 2)
         out = write(base + '/push', {'shot_id': a.shot, 'x': place[0], 'y': place[1], 'quote': a.quote.strip()})
         out['show_files'] = [_download(m, f['key'], f"work/chat/{re.sub(r'[^A-Za-z0-9._-]', '-', f['name'])}") for f in out.get('show') or []]
@@ -2782,10 +2831,10 @@ def cmd_visuals(a):
         out = write(base + '/images', body)
         emit(out, 0, f"Paid image ({out['model']}) queued for reference {out['reference_id']}; tell the operator, then `vw visuals status --wait 300`." +
                      (' Warnings: ' + '; '.join(out['warnings']) if out.get('warnings') else ''))   # design/89 C, D
-    if a.what == 'own':   # design/177: the operator's own picture of an element, stored approved (the page's Upload my own picture); `supply` is the older way: a candidate
+    if a.what == 'own':   # design/177: the operator's own picture of an element or (18 Dec 2026) a shot (`--shot S`), stored approved
         url = (a.url or '').strip()
-        if not a.element or bool(a.file) == bool(url) or (url and not url.startswith('https://')):
-            emit({'action': 'refused', 'message': 'vw visuals own --element E with the picture: --file <a file in the run folder> or --url https://… (one of the two); nothing was sent.'}, 2)
+        if (bool(a.element) == bool(a.shot)) or bool(a.file) == bool(url) or (url and not url.startswith('https://')):
+            emit({'action': 'refused', 'message': 'vw visuals own (--element E or --shot S, one of the two) with the picture: --file <a file in the run folder> or --url https://… (one of the two); nothing was sent.'}, 2)
         content = ''
         if a.file:
             path = (ws / a.file).resolve()
@@ -2797,9 +2846,11 @@ def cmd_visuals(a):
         words = ' '.join(str(getattr(a, 'words', None) or '').split())   # VW-25 issue 11: what the operator said about the picture, in their words: the server uses it as the page's comment box is used
         if len(words) > 300:
             emit({'action': 'refused', 'message': f'The words with the picture are {len(words)} characters long: 300 characters at most. Shorten them with the operator; nothing was sent.'}, 2)
-        out = write(base + '/own', {'element_id': a.element, 'content_base64': content, 'url': url, 'name': a.name or '', **({'words': words} if words else {})})
-        emit(out, 0, (out.get('next') or f'Your picture is saved and approved for {a.element}.')
-             + f" It is picture {out.get('id')}: to start every shot of {a.element} from it, `vw visuals round --answer {a.element} --verdict yes --golden {out.get('id')}` at step 2.")
+        out = write(base + '/own', {'element_id': a.element or '', **({'shot_id': a.shot} if a.shot else {}),
+                                    'content_base64': content, 'url': url, 'name': a.name or '', **({'words': words} if words else {})})
+        tail = (f" It is picture {out.get('id')}: to start every shot of {a.element} from it, `vw visuals round --answer {a.element} --verdict yes --golden {out.get('id')}` at step 2."
+                if a.element else '')
+        emit(out, 0, (out.get('next') or f"Your picture is saved and approved for {a.element or a.shot}.") + tail)
     if a.what == 'approve' and getattr(a, 'again', False):   # design/177: a rejected picture approved after all, until a later step used it
         if a.file or not a.ref:
             emit({'action': 'refused', 'message': '--again takes one picture: --ref R (its --sha is read from the film when not given); nothing was sent.'}, 2)
@@ -4396,6 +4447,7 @@ def build_parser():
                  '--keywords', '--search', '--n', '--reason', '--verdicts', '--picks', '--sets', '--move', '--role', '--item', '--choices', '--cost', '--keeps', '--source', '--accept', '--send-back', '--base', '--verdict', '--words', '--make', '--aside', '--back', '--made', '--in-s', '--uploaded', '--answers'):   # design/177: round's step-2 actions   # design/124 Changes 6, 9   # design/73, design/79; design/94 --move; design/106 --role; design/110; design/121 --source
         s.add_argument(flag)
     s.add_argument('--x', help='push: per cent across the picture from its left, 0 to 100'); s.add_argument('--y', help='push: per cent down the picture from its top, 0 to 100')
+    s.add_argument('--off', action='store_true', help='push: switch the strong push-in off (keeps the faint 5% move)'); s.add_argument('--on', action='store_true', help='push: put the strong push-in back on')
     s.add_argument('--undo', action='store_true', help='round: undo Done until the next step used it (design/110 rule 0)')
     s.add_argument('--rest', action='store_true', help="round: make the other sets, on the operator's word (design/211)"); s.add_argument('--rewrite', nargs='?', const=True, default=None, help='round: alone, list the sets that wait for a where line or a rewrite and fetch their pictures; with a file, send the rows {element_id, where} (Minor corrections) or {element_id, prompt} (Make again)')
     s.add_argument('--looks', nargs='?', const=True, default=None, help='round: alone, list the sets to look at and fetch their pictures; with a file, record the looks (design/211)')

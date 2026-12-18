@@ -463,8 +463,9 @@ class RoundAside(Write):   # design/177: a set never made, set aside at step 2, 
     back: bool = False
 
 
-class OwnPicture(Write):   # design/177: the operator's own picture of an element (the page's supply): a file or an https link
-    element_id: str
+class OwnPicture(Write):   # design/177: the operator's own picture of an element or (release 0.149.0) a shot: a file or an https link
+    element_id: str = ''
+    shot_id: str = ''
     content_base64: str = ''
     url: str = ''
     name: str = ''
@@ -2186,7 +2187,7 @@ def visuals_round_rewrite(run_id: UUID, body: RoundRewrite, user=User, conn=DB):
 def visuals_own(run_id: UUID, body: OwnPicture, user=User, conn=DB):   # design/177: `vw visuals own`
     import base64 as b64
     return _visuals_call(conn, user, run_id, body, lambda run, outputs: visuals_stage.supply_own(conn, storage(), user, run, outputs, body.element_id,
-                         content=b64.b64decode(body.content_base64) if body.content_base64 else None, url=body.url, name=body.name, words=body.words), 201)
+                         content=b64.b64decode(body.content_base64) if body.content_base64 else None, url=body.url, name=body.name, words=body.words, shot_id=body.shot_id), 201)
 
 
 @app.post('/api/runs/{run_id}/visuals/round/picks')

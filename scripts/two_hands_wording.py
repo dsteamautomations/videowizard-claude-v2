@@ -19,6 +19,10 @@ NEW = 'hand work is close and in the right hand (a thing too heavy for one hand 
 
 REMAKE_OLD = 'A still whose check failed is made again once, without asking.'
 REMAKE_NEW = 'A still whose check failed goes to the operator with its failed lines.'
+SKILL_REMAKE = (
+    'a still whose check failed is made again once, without asking; its card then shows the still alone,',
+    "a still whose check failed is not made again automatically, and goes to the operator's card with its failed lines,",
+)
 
 
 def apply(prompt, parts):
