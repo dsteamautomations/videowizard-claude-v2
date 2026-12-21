@@ -231,8 +231,6 @@ if __name__ == '__main__':
         prompt = seven_decisions(prompt, parts)
         from two_hands_wording import apply as two_hands   # SK, 18 Dec 2026 (VW-40 fix 11): a thing too heavy for one hand is held with both
         prompt = two_hands(prompt, parts)
-        from rel0150_wording import apply as rel0150, apply_steps as rel0150s   # SK, 18 Dec 2026 (0.150.0, rows 620-621): still end-frames on the page; shaky-shot block at assembly
-        prompt = rel0150(prompt, parts)
         from shortshots_wording import check as shortshots   # short shots and list items (VW-25 issues 3b and 2), 25 Nov 2026: the options and the master, not the visuals; v3.json holds its sentences
         shortshots(d)
         from d132_wording_v3 import apply_steps as d132   # design/132: the editor's package before the assembly
@@ -246,6 +244,7 @@ if __name__ == '__main__':
         resolve_titles(list(later.values()))
         from music_wording import apply_steps as music   # background music under the voice, 10 Dec 2026: named at the render; offered, never a step the film waits for
         music(list(later.values()))
+        from rel0150_wording import apply_steps as rel0150s   # SK, 18 Dec 2026 (0.150.0, row 621): shaky-shot block at assembly
         rel0150s(list(later.values()))
         assert all(later[s['name']] == s for s in d['stages'] if s['name'] in later), 'v3.json assembly and delivery are not design/132\'s'
         assert (st['prompt'], st['parts'], st['steps']) == (prompt, parts, steps), 'v3.json does not hold the split (with the part references)'

@@ -1,7 +1,6 @@
-"""Plugin 0.126.3 tests for Release 0.150.0 (SK, 18 Dec 2026; design/35 rows 620 and 621):
-- Item 1: motion SKILL.md names the approvals page (vw visuals page) for still end-frame approval.
-- Item 2: vw assembly prepare prints the plain shaky-shot block in film order with timecode and clip file name,
-  or nothing when no shots are flagged.
+"""Plugin 0.126.3 tests for Release 0.150.0 (SK, 18–21 Dec 2026; design/35 row 621):
+vw assembly prepare prints the plain shaky-shot block in film order with timecode and clip file name,
+or nothing when no shots are flagged.
 """
 import argparse
 import json
@@ -88,9 +87,6 @@ def test_prepare_handles_older_server_without_shaky_shots_and_settled_film(monke
     assert code == 0 and 'the fills are settled' in line_settled and 'ask' not in line_settled.lower()
 
 
-def test_motion_skill_and_plugin_version_01263():
+def test_plugin_version_01263():
     pjson = json.loads((ROOT / 'plugin' / '.claude-plugin' / 'plugin.json').read_text(encoding='utf-8'))
     assert pjson['version'] == '0.126.3'
-    skill = (ROOT / 'plugin' / 'skills' / 'motion' / 'SKILL.md').read_text(encoding='utf-8')
-    assert 'the operator approves it in the chat' not in skill
-    assert 'vw visuals page' in skill

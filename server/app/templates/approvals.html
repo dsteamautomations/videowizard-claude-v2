@@ -1513,8 +1513,7 @@ function pThing(l){
   const beside=p=>fig(p,p.cmp_cap||p.label,p.why?mk('figcaption',{class:'pwhy'},p.why):null);
   const kids=[mk('h2',{class:'sname'},l.name),mk('p',{class:'skind'},l.kind_words||'')], side=[];
   let media=null, cap=null, split=false, how=null;   // how: how this still moves in the film (its push-in's box and row, or the line that it holds still)
-  const multiSteps=l.kind==='steps'||(l.kind==='still_end'&&steps.length>0);
-  if(multiSteps){   // every step (or chained still end-frame) side by side, one answer; footage or an earlier try clicked joins the row in film order
+  if(l.kind==='steps'){   // every step side by side, one answer; footage or an earlier try clicked joins the row in film order
     split=steps.length>3&&window.innerHeight<STEPS_ROW_MIN_H;   // in one row, 4 steps at a page height like 510 are about 55 px high each: two rows of two instead
     const row=steps.map(p=>fig(p,p.caption||p.label,split?null:faults(p)));   // two rows leave no room for a step's own lines: they are the check's, beside the answers
     if(other){ if(other.role==='before') row.unshift(beside(other)); else row.push(beside(other)); }
@@ -1543,12 +1542,6 @@ function pThing(l){
   if(thumbs) Array.prototype.forEach.call(thumbs.querySelectorAll('.sth'),btn=>{ const p=pics.find(x=>x.code===btn.getAttribute('data-code')); if(p&&!p.missing) loadThumb(p,btn,check,0); });
   if(l.sub) side.push(mk('div',{class:'pctx',id:'pctx'},mk('p',{class:'pwords'},l.sub)));
   if(l.where||l.words) side.push(mk('div',{class:'pctx',id:'pctx'},l.where&&mk('p',{class:'pwhere'},l.where),l.words&&mk('p',{class:'pwords'},mk('span',{class:'pwhere'},(l.words_head||'')+' '),l.words)));
-  if(l.parts&&l.parts.length) side.push(mk('div',{class:'pctx',id:'pparts'},l.parts.map(pb=>mk('div',{class:'ppartblk'},
-    pb.title&&mk('p',{class:'pwhere'},mk('b',{},pb.title)),
-    pb.where&&mk('p',{class:'pwhere'},pb.where),
-    pb.words&&mk('p',{class:'pwords'},mk('span',{class:'pwhere'},(l.words_head||'')+' '),pb.words),
-    mk('p',{class:'pwhere'},pb.head),
-    mk('ul',{class:'ppartslist'},(pb.rows||[]).map(r=>mk('li',{},r)))))));
   if(l.from) side.push(mk('p',{class:'pfrom',id:'pfromq'},l.from));
   side.push(pCheck(l));
   if(how) side.push(how);   // beside the picture, above the question: under the picture a low window has no room for it
@@ -1569,7 +1562,7 @@ function pThing(l){
   const c=l.check||{};
   side.push(sDetails({details:[[c.passed_head,c.passed||[]],[c.advice_head,c.advice||[]]].filter(d=>d[0]&&d[1].length).concat(l.details||[])}));
   const sideBox=mk('div',{class:'sside'},...side.flat(6).filter(Boolean));
-  if(media) kids.push(mk('div',{class:'sstage pstage'+(split?' split':multiSteps?' wide':'')},mk('div',{class:'sviewer'},multiSteps?[cap,media]:[media,cap],split?null:thumbs),sideBox)); else kids.push(mk('div',{style:'max-width:760px'},sideBox));
+  if(media) kids.push(mk('div',{class:'sstage pstage'+(split?' split':l.kind==='steps'?' wide':'')},mk('div',{class:'sviewer'},l.kind==='steps'?[cap,media]:[media,cap],split?null:thumbs),sideBox)); else kids.push(mk('div',{style:'max-width:760px'},sideBox));
   setTimeout(check,0);
   return kids; }
 const pVideoOk=l=>!!(l.video||{}).code&&!S.vbad[l.video.code];
