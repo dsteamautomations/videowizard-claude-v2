@@ -5,10 +5,9 @@ queued, storage_pending, submitted, and running rows, plus migration 017 index p
 """
 import uuid
 
-import psycopg
 from psycopg.types.json import Jsonb
 
-from app import analysis_jobs, jobs, visual_workers, worker
+from app import analysis_jobs, db, jobs, visual_workers, worker
 
 
 def _seed_run(conn):
@@ -16,7 +15,7 @@ def _seed_run(conn):
         "insert into vw2_runs(title, client, client_id, owner_id, owner_name, procedure_version, image_provider, drawn_route) "
         "values ('T', 'C', 'c-c', 'alice', 'Alice', 'test', 'openai', 'motion') returning id"
     ).fetchone()
-    return row[0]
+    return row['id']
 
 
 def _insert_job(conn, run_id, provider, status, offset_minutes=None, stage='visuals'):
@@ -31,7 +30,7 @@ def _insert_job(conn, run_id, provider, status, offset_minutes=None, stage='visu
 def test_wait_times_on_queued_storage_pending_and_submitted_jobs(database):
     """Test 3: storage_pending, submitted, and 429-held queued image jobs count as work only once lease_until has passed;
     gemini and video queued jobs always count (matching analysis_jobs.claim and claim_take); terminal/unknown jobs never count."""
-    with psycopg.connect(database) as conn:
+    with db.connect(database) as conn:
         run_id = _seed_run(conn)
         # Terminal and submission_unknown rows never count
         for st in ('ready', 'retained', 'failed', 'rejected', 'submission_unknown'):
@@ -60,7 +59,7 @@ def test_wait_times_on_queued_storage_pending_and_submitted_jobs(database):
 def test_expired_running_lease_counted_for_analysis_only_and_indexes_used(database):
     """Test 4: a running gemini job whose lease expired counts as work (analysis_jobs.claim reclaims it);
     an active running gemini job or an expired non-gemini running job does not; migration 017 indexes exist and serve the plan."""
-    with psycopg.connect(database) as conn:
+    with db.connect(database) as conn:
         run_id = _seed_run(conn)
         _insert_job(conn, run_id, 'gemini', 'running', offset_minutes=15, stage='analysis')
         _insert_job(conn, run_id, 'guide', 'running', offset_minutes=-5)
@@ -72,11 +71,11 @@ def test_expired_running_lease_counted_for_analysis_only_and_indexes_used(databa
         claimed = analysis_jobs.claim(conn)
         assert claimed is not None
 
-        idx = {r[0] for r in conn.execute("select indexname from pg_indexes where schemaname='public' and tablename='vw2_jobs'")}
+        idx = {r['indexname'] for r in conn.execute("select indexname from pg_indexes where schemaname='public' and tablename='vw2_jobs'")}
         assert 'vw2_jobs_active' in idx
         assert 'vw2_jobs_run' in idx
         assert 'vw2_jobs_open' not in idx
 
         conn.execute('set enable_seqscan = off')
-        plan = '\n'.join(r[0] for r in conn.execute('explain ' + worker.CLAIMABLE_SQL))
+        plan = '\n'.join(r['QUERY PLAN'] for r in conn.execute('explain ' + worker.CLAIMABLE_SQL))
         assert 'vw2_jobs_active' in plan
