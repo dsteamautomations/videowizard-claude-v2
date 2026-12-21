@@ -22,6 +22,7 @@ def proof_film(world, monkeypatch, music=True):
     w = recorded(world)
     monkeypatch.setattr(OS, 'session_of', lambda store, run: {'start': {'answer': 'none'}, 'rows': []})
     monkeypatch.setattr('app.mascot_stage.session_of', lambda store, run: {'start': {'answer': 'none'}, 'rows': []})
+    M.none(w['store'], w['run'], 'no music', USER)   # row 623 (21 Dec 2026): pass render gate before synthesising the finished render record below
     monkeypatch.setattr(auth, 'client_card', lambda cid: {})
     monkeypatch.setattr(A, '_refresh', lambda conn, session: None)
     D.bundle(w['conn'], w['store'], USER, w['run'], w['outputs'])

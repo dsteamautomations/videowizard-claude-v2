@@ -449,10 +449,15 @@ def next_for(conn, run):
                 assembly._refresh(conn, session)   # read only: the session is not saved here
             except Problem:
                 session = None   # nothing prepared or bundled yet
-            if (run.get('film') or {}).get('language_of'):   # SK, 1 Dec 2026: a language run's recorded language film is its film
+            is_lang = bool((run.get('film') or {}).get('language_of'))
+            if is_lang:   # SK, 1 Dec 2026: a language run's recorded language film is its film
                 from . import language
                 outputs = language.as_film(outputs)
-            nxt['stage3'] = assembly.progress(session, outputs, assembly.overlay_marks(storage(), run))
+            mw = '' if is_lang else None
+            if not is_lang and (session or {}).get('current'):
+                from . import music
+                mw = music.gate(conn, storage(), run)
+            nxt['stage3'] = assembly.progress(session, outputs, assembly.overlay_marks(storage(), run), music_wait=mw)
         except Exception:   # the report never blocks `next`, which every stage 3 write reads first
             nxt['stage3'] = None
     if nxt.get('stage') == 'assembly':   # SK, 28 Nov 2026: the open text overlays step is named here too

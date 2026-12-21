@@ -133,6 +133,8 @@ def test_item2_condition_pre_deploy_film_rebuild_keeps_version_and_render_and_de
     s['versions'] = [{'version': 1, 'file': old_file, 'digest': old_digest, 'events': len(old_asm['events'])}]
     s['current'] = old_digest
     A.save_session(store, S3_RUN, s)
+    from app import music as M
+    M.none(store, S3_RUN, 'no music', S3_USER)
     A.render(conn, store, S3_USER, S3_RUN)
     conn.finish()
     assert len(conn.jobs) == 1

@@ -239,6 +239,7 @@
     "one click orders the other sets",
     "the first sets are ordered then; the others only on the operator's word",
     "The operator's word for the others is needed only when a first set did not pass",
-    "A still whose check failed is made again once, without asking."
+    "A still whose check failed is made again once, without asking.",
+    "Background music is the operator's choice and is never needed for the film"
   ]
 }

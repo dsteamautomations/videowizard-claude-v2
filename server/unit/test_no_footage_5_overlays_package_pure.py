@@ -33,6 +33,8 @@ def test_the_package_then_the_assembly_of_a_film_with_no_camera_clip(world, monk
     w = recorded(world)
     monkeypatch.setattr(OS, 'session_of', lambda store, run: {'start': {'answer': 'none'}})
     monkeypatch.setattr('app.mascot_stage.session_of', lambda store, run: {'start': {'answer': 'none'}, 'rows': []})   # the operator answered: no mascot in this film (asked of every client since 1 Dec 2026)
+    from app import music as M
+    M.none(w['store'], w['run'], 'no music in this film', USER)   # row 623 (21 Dec 2026): operator answered no music before first render
     out = D.bundle(w['conn'], w['store'], USER, w['run'], w['outputs'])
     assert out['early'] and out['files'] >= 1 and 'originals' not in out['next']
     assert D.bundle(w['conn'], w['store'], USER, w['run'], w['outputs'])['current'] is True

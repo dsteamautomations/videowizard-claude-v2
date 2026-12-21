@@ -9,9 +9,11 @@ from test_handover_no_redo_pure import OUTPUTS, RUN, USER, film, session, to_ren
 
 
 def report(store, conn):
+    from app import music as M
     s = session(store)
     A._refresh(conn, s)
-    return A.progress(s, OUTPUTS, A.overlay_marks(store, RUN))
+    mw = M.gate(conn, store, RUN) if (s or {}).get('current') else None
+    return A.progress(s, OUTPUTS, A.overlay_marks(store, RUN), music_wait=mw)
 
 
 @pytest.fixture
@@ -115,4 +117,4 @@ def test_an_overlay_record_that_cannot_be_read_is_not_called_current(film, overl
 
 def test_next_reads_the_overlays_for_its_report():
     src = open(core.__file__, encoding='utf-8').read()
-    assert 'assembly.progress(session, outputs, assembly.overlay_marks(storage(), run))' in src
+    assert 'assembly.progress(session, outputs, assembly.overlay_marks(storage(), run), music_wait=mw)' in src

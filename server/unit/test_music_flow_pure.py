@@ -236,10 +236,11 @@ def test_music_waits_for_the_built_film_and_a_language_version_uses_its_sources(
 
 
 def test_the_written_procedure_offers_music_before_the_render_and_never_as_a_gate():
+    """Updated openly for design/35 row 623 (SK, 21 Dec 2026): music is asked once with the price before the first render (yes or `vw music none --quote`)."""
     import json
     from pathlib import Path
     text = json.dumps(next(s for s in json.loads((Path(M.__file__).resolve().parents[1] / 'procedures' / 'v3.json').read_text(encoding='utf-8'))['stages'] if s['name'] == 'assembly')['steps'])
-    assert '`vw music status`' in text and "operator's choice" in text and ', no music)' not in text
+    assert '`vw music status`' in text and '`vw music none --quote' in text and "operator's choice" in text and ', no music)' not in text and 'never needed for the film' not in text
 
 
 # ---------- found in the self-review ----------

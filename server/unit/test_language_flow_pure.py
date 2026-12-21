@@ -346,6 +346,8 @@ def source_film(world, monkeypatch):
     w = recorded(world)
     monkeypatch.setattr(OS, 'session_of', lambda store, run: {'start': {'answer': 'none'}, 'rows': []})
     monkeypatch.setattr('app.mascot_stage.session_of', lambda store, run: {'start': {'answer': 'none'}, 'rows': []})   # the operator answered: no mascot in this film (asked of every client since 1 Dec 2026)
+    from app import music as M
+    M.none(w['store'], w['run'], 'no music in this film', USER)   # row 623 (21 Dec 2026): operator answered no music on the source film before first render
     monkeypatch.setattr(auth, 'client_card', lambda cid: {})
     monkeypatch.setattr(A, '_refresh', lambda conn, session: None)
     D.bundle(w['conn'], w['store'], USER, w['run'], w['outputs'])

@@ -126,11 +126,13 @@ def overlay_marks(store, run):
 HANDOVER = '`vw delivery check`, `vw delivery download`, then `vw delivery open`'
 
 
-def progress(session, outputs, overlays=('', '')):
+def progress(session, outputs, overlays=('', ''), music_wait=None):
     """Handover (SK, 11 Nov 2026): where the assembly and delivery stages stand, from the session and the recorded outputs alone, so a run taken
     over on another computer redoes nothing. `do_next` is the one next thing to do in the stage; `handover` is the DaVinci step when it is open
     (a current package not yet reported from DaVinci), else None. The caller refreshes the render status first (`_refresh`).
-    `overlays` is `overlay_marks(store, run)` (ticket 75): a package or a proof film made before the overlays were approved is not current."""
+    `overlays` is `overlay_marks(store, run)` (ticket 75): a package or a proof film made before the overlays were approved is not current.
+    `music_wait` is `music.gate(conn, store, run)` (row 623, 21 Dec 2026): '' when music is settled, a non-empty instruction while music waits,
+    or None when a caller has no database/storage (which never tells the assistant to render blindly)."""
     s = session or {}
     b = s.get('bundle') or {}
     asm_o = next((o for o in outputs if o['stage'] == 'assembly' and o['unit'] is None), None)
@@ -172,13 +174,20 @@ def progress(session, outputs, overlays=('', '')):
               'the fills are prepared and the operator has not been asked yet: `vw assembly prepare` shows them; ask once, then `vw assembly build`')
     elif film['state'] in ('queued', 'running'):
         do = f"the film (version {entry['version']}) is rendering: wait with `vw assembly status --wait 900` (it says how long is left); do not start another"
-    elif film['state'] == 'failed':
-        do = f"the render failed ({r.get('error') or 'see the render record'}): `vw assembly render` again"
-    elif of_film and not of_build:
-        do = f"the text overlays or the mascot changed after the proof film (version {entry['version']}) was rendered: `vw assembly render` makes it again with them, then the operator watches and listens"
-    elif film['state'] != 'ready':
-        do = (f"version {entry['version']} is built from the settled fills: `vw assembly render`. Background music under the voice is the operator's choice: "
-              '`vw music status` says where it stands; music that is made before the render is heard in the proof film')   # SK, 10 Dec 2026
+    elif film['state'] == 'failed' or (of_film and not of_build) or film['state'] != 'ready':
+        stale_head = f"the text overlays or the mascot changed after the proof film (version {entry['version']}) was rendered"
+        if isinstance(music_wait, str) and music_wait:
+            head = stale_head if (of_film and not of_build) else f"version {entry['version']} is built from the settled fills"
+            do = f"{head}; settle background music before the render: {music_wait}"
+        elif music_wait is None:
+            do = (f"version {entry['version']} is built from the settled fills: check background music first "
+                  '(`vw music status`, or `vw music none --quote "<their words>"` if they want none) before rendering')
+        elif film['state'] == 'failed':
+            do = f"the render failed ({r.get('error') or 'see the render record'}): `vw assembly render` again"
+        elif of_film and not of_build:
+            do = f"{stale_head}: `vw assembly render` makes it again with them, then the operator watches and listens"
+        else:
+            do = f"version {entry['version']} is built from the settled fills: `vw assembly render`, poll with `vw assembly status --wait 900`, `vw assembly fetch`, let the operator watch and listen, then `vw assembly review`"
     elif seen and last['decision'] == 'accepted':
         do = '`vw assembly record --quote` with the operator\'s words (watched and listened)'
     elif seen and last['decision'] == 'rejected':
@@ -330,9 +339,11 @@ def prepare(conn, store, user, run, outputs):
                                                  'dissolve_into_next': joins[k]} for k, f in fills.items()},
            'stabilization_flagged': flagged, 'shaky_shots': shaky_shots, 'issues': issues, 'next': nxt}
     if settled:
+        from .. import music as MU
         _refresh(conn, session)
         out.update(settled=True, choices=session['choices'], stabilize=session['stabilize'],
-                   next='the fills are settled and the film is built from them: nothing to put to the operator again. ' + progress(session, outputs, overlay_marks(store, run))['do_next'])
+                   next='the fills are settled and the film is built from them: nothing to put to the operator again. '
+                        + progress(session, outputs, overlay_marks(store, run), music_wait=MU.gate(conn, store, run))['do_next'])
     return out
 
 
@@ -449,11 +460,10 @@ def build(conn, store, user, run, outputs):
     session['current'] = d
     if (session['renders'].get('assembly') or {}).get('digest') != d:
         session['renders'].pop('assembly', None)
-    nxt = '`vw assembly render`, poll, `vw assembly fetch`, let the operator watch and listen, then `vw assembly review`'
-    if unchanged:
-        _refresh(conn, session)
-        nxt = progress(session, outputs, overlay_marks(store, run))['do_next']
     save_session(store, run, session)
+    from .. import music as MU
+    _refresh(conn, session)
+    nxt = progress(session, outputs, overlay_marks(store, run), music_wait=MU.gate(conn, store, run, plan['duration_frames'] / tl['fps']))['do_next']
     return {'version': entry['version'], 'digest': d, 'events': len(events), 'stabilized': [e['sub_clip_id'] for e in events if e.get('stabilize')], 'finishing_items': len(assembly['finishing']),
             'unchanged': unchanged, 'next': nxt}
 
@@ -502,13 +512,17 @@ def render(conn, store, user, run):
     laid_digest = S2.digest(laid)[:8] if laid else ''
     s2 = S2.session_of(store, run)
     pk = S2._package(store, s2)
-    from .. import music as MU   # background music, 10 Dec 2026: the piece the operator approved, when there is one that covers the film; a film without music is asked for exactly as before
-    piece = MU.piece(conn, store, run, assembly['duration_frames'] / pk['timeline']['fps'])
+    from .. import music as MU   # background music (SK, 10 & 21 Dec 2026, row 623): already-ready check first, then music gate, then JOB_OPEN already-rendering check
+    film_s = assembly['duration_frames'] / pk['timeline']['fps']
+    piece = MU.piece(conn, store, run, film_s)
     tune = MU.mark(piece) if piece else ''
     if done.get('status') == 'ready' and done.get('digest') == entry['digest'] and done.get('result') and (done.get('overlays') or '') == laid_digest and (done.get('music') or '') == tune:
         save_session(store, run, session)
         return {'job_id': done['job_id'], 'version': entry['version'], 'frames': done.get('frames'), 'paid': False, 'ready': True,
                 'next': 'the film of this build is already rendered; nothing was queued: `vw assembly fetch`, then the operator watches and listens'}
+    wait = MU.gate(conn, store, run, film_s)
+    if wait:
+        raise Problem(409, 'MUSIC_UNSETTLED', wait)
     rows = {r['sub_clip_id']: r for r in pk['sub_clips']}
     items = []
     for ev in assembly['events']:

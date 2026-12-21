@@ -242,8 +242,10 @@ if __name__ == '__main__':
         mascot(list(later.values()))
         from resolve_titles_wording import apply_steps as resolve_titles   # 2 Dec 2026: the Resolve import by itself first, no edition guess, the editable titles file
         resolve_titles(list(later.values()))
-        from music_wording import apply_steps as music   # background music under the voice, 10 Dec 2026: named at the render; offered, never a step the film waits for
+        from music_wording import apply_steps as music   # background music under the voice, 10 Dec 2026
         music(list(later.values()))
+        from music_gate_wording import apply_steps as music_gate   # SK, 21 Dec 2026 (0.150.0, row 623, retiring row 576): yes/no music question before first render
+        music_gate(list(later.values()))
         from rel0150_wording import apply_steps as rel0150s   # SK, 18 Dec 2026 (0.150.0, row 621): shaky-shot block at assembly
         rel0150s(list(later.values()))
         assert all(later[s['name']] == s for s in d['stages'] if s['name'] in later), 'v3.json assembly and delivery are not design/132\'s'

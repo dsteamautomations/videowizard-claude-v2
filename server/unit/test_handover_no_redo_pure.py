@@ -57,6 +57,9 @@ class Rows:
     def fetchone(self):
         return self.row
 
+    def fetchall(self):
+        return [self.row] if self.row else []
+
 
 class Conn:
     """The render jobs table, nothing else."""
@@ -66,7 +69,7 @@ class Conn:
     def execute(self, sql, params=()):
         if sql.startswith('insert into vw2_jobs'):
             jid = f'job-{len(self.jobs) + 1}'
-            self.jobs[jid] = {'status': 'queued', 'result': None, 'error': None}
+            self.jobs[jid] = {'id': jid, 'status': 'queued', 'result': None, 'error': None, 'cost': None}
             return Rows({'id': jid})
         if 'from vw2_jobs where id' in sql:
             return Rows(self.jobs.get(params[0]))
@@ -84,7 +87,10 @@ def film(monkeypatch):
     monkeypatch.setattr('app.mascot_stage.session_of', lambda store, run: {'start': {'answer': 'none'}, 'rows': []})   # the operator answered: no mascot in this film (asked of every client since 1 Dec 2026)
     monkeypatch.setattr(A.S2, '_package', lambda store, s2: {'timeline': {'fps': 25, 'width': 1920, 'height': 1080}, 'sub_clips': [], 'narration': {}})
     monkeypatch.setattr(D.jobs, 'record_file', lambda *a, **kw: None)
-    return Store(), Conn()
+    from app import music as M
+    store, conn = Store(), Conn()
+    M.none(store, RUN, 'no music in this film', USER)   # row 623 (21 Dec 2026): as mascot and overlays above, answered 'no music' so stage 3 handover tests run through render
+    return store, conn
 
 
 def session(store):
@@ -92,9 +98,11 @@ def session(store):
 
 
 def report(store, conn, outputs=OUTPUTS):
+    from app import music as M
     s = session(store)
     A._refresh(conn, s)
-    return A.progress(s, outputs)
+    mw = M.gate(conn, store, RUN) if (s or {}).get('current') else None
+    return A.progress(s, outputs, music_wait=mw)
 
 
 def to_rendered(store, conn, outputs=OUTPUTS):

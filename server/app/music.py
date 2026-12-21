@@ -189,21 +189,26 @@ def view(conn, store, run, film_s):
                 '(never the name of an artist, a band or a song), with `vw music words --text "..."`. If they do not: `vw music none --quote "<their words>"`.')
     elif not m.get('approval') or m['approval'].get('words') != m['words']:
         said = (f'Show the operator this description of the music and ask for their yes or their change: "{m["words"]}". Making it is a paid call, {cost}. '
-                'Their yes: `vw music approve --quote "<their words>"`. Their change: `vw music words --text "..." --quote "<their words>"`.')
+                'Their yes: `vw music approve --quote "<their words>"`. Their change: `vw music words --text "..." --quote "<their words>"`. '
+                'For no music: `vw music none --quote "<their words>"`.')
     elif not job:
-        said = f'The operator approved the music. Make it: `vw music make` (a paid call, {cost}).'
+        said = f'The operator approved the music. Make it: `vw music make` (a paid call, {cost}). For no music: `vw music none --quote "<their words>"`.'
     elif job['status'] in ('queued', 'running', 'storage_pending'):
-        said = 'The music is being made. It takes a few minutes; ask again with `vw music status`.'
+        said = 'The music is being made. It takes a few minutes; ask again with `vw music status`. For no music: `vw music none --quote "<their words>"`.'
     elif job['status'] == 'submission_unknown':
         said = ('The connection to ElevenLabs was lost while the music was being made, so the call may have been paid and nothing came back. It is not sent again by itself. '
-                'Tell the builder; or, if the operator accepts paying again, ask for another piece: `vw music make --again`.')
+                'Tell the builder; or, if the operator accepts paying again, ask for another piece: `vw music make --again`. '
+                'For no music: `vw music none --quote "<their words>"`.')
     elif job['status'] != 'ready':
         said = (f'ElevenLabs did not make the music, and nothing was paid: {job.get("error") or "no reason given"} '
                 'If the reason is the account (no access to music, or out of credit), tell SK: the description is not at fault. Otherwise: '
-                'change the description with the operator (`vw music words --text "..." --quote "<their words>"`), approve it and make it again.')
+                'change the description with the operator (`vw music words --text "..." --quote "<their words>"`), approve it and make it again. '
+                'For no music: `vw music none --quote "<their words>"`.')
     elif float(job['result']['duration_s']) + 0.05 < film_s:
-        said = (f'The music that was made is {float(job["result"]["duration_s"]):.0f} seconds, shorter than the film ({film_s:.0f} seconds), so the film is made without it. '
-                'The file is kept. For a piece that covers the film, ask for another: `vw music make --again` (a paid call).')
+        said = (f'The music that was made is {float(job["result"]["duration_s"]):.0f} seconds, shorter than the film ({film_s:.0f} seconds), '
+                'so the film waits until a piece covers it or the operator chooses no music. '
+                f'The file is kept. For a piece that covers the film, ask for another: `vw music make --again` (a paid call, {cost}). '
+                'For no music: `vw music none --quote "<their words>"`.')
     else:
         said = ('The music is made. The next proof film (`vw assembly render`) plays it under the voice: low while words are spoken, up in a silence of the voice of '
                 f'{PAUSE_S:g} seconds or more. For another piece: `vw music make --again` (a paid call, {cost}). For no music: `vw music none --quote "<their words>"`.')
@@ -212,6 +217,19 @@ def view(conn, store, run, film_s):
         said += f" Music made for this film so far: {spent['pieces']} piece{'s' if spent['pieces'] > 1 else ''}, {spent['usd']:.2f} US dollars."
     return {'music': {k: m.get(k) for k in ('words', 'by', 'approval', 'take', 'off')}, 'job': job and {'id': str(job['id']), 'status': job['status'], 'error': job.get('error')},
             'film_seconds': round(film_s, 2), 'spent': spent, 'next': said}
+
+
+def gate(conn, store, run, film_s=None):
+    """design/35 row 623 (SK, 21 Dec 2026): '' when background music is settled for this film (a language version, a film over LONGEST_S,
+    the operator chose no music, or a ready piece covers the film); otherwise `view`'s plain instruction naming the next step and `vw music none --quote`."""
+    if (run.get('film') or {}).get('language_of'):
+        return ''
+    if film_s is None:
+        film_s = film_seconds(store, run)
+    m = load(store, run)
+    if m.get('off') or not fits(film_s) or piece(conn, store, run, film_s) is not None:
+        return ''
+    return view(conn, store, run, film_s)['next']
 
 
 def spend(conn, run):

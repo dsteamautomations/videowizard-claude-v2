@@ -227,8 +227,10 @@ def bundle(conn, store, user, run, outputs):
         b = session.get('bundle') or {}
         marks = overlay_marks(store, run)
         if b.get('early') and b.get('inputs') == early_inputs(outputs, marks[0]):   # ticket 75: and these overlays   # handover H4: made from this master and these recorded gaps; nothing is built again
+            from .. import music as MU
+            mw = '' if lang else (MU.gate(conn, store, run) if (session or {}).get('current') else None)
             return {'manifest': b['manifest'], 'files': b['files'], 'bytes': b['bytes'], 'early': True, 'current': True,
-                    'next': "the editor's package is current; nothing was built again. " + progress(session, outputs, marks)['do_next']}
+                    'next': "the editor's package is current; nothing was built again. " + progress(session, outputs, marks, music_wait=mw)['do_next']}
         session['resolve'] = None   # a package made anew: an import of the older timeline does not count for it
         return bundle_early(conn, store, user, run, outputs, session)
     asm_o = S2._output(outputs, 'assembly')

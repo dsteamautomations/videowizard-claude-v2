@@ -46,6 +46,7 @@ def test_a_film_without_music_is_asked_for_exactly_as_before(film, music):
 
 def test_a_film_with_music_carries_the_piece_and_its_rises_and_a_changed_piece_is_a_new_film(film, music):
     store, conn = film
+    store.d.pop(f"{RUN['id']}/music/music.json", None)   # operator chooses music on this film
     built(store, conn)
     music['piece'] = PIECE
     A.render(conn, store, USER, RUN)
@@ -57,7 +58,8 @@ def test_a_film_with_music_carries_the_piece_and_its_rises_and_a_changed_piece_i
     music['piece'] = {**PIECE, 'sha256': 'd' * 64}   # another piece was made
     assert not A.render(conn, store, USER, RUN).get('ready') and len(conn.jobs) == 2
     conn.finish()
-    music['piece'] = None   # the operator wants no music after all: the film without it is a new film
+    music['piece'] = None   # the operator wants no music after all (`vw music none --quote`): the film without it is a new film
+    M.none(store, RUN, 'no music after all', USER)
     assert not A.render(conn, store, USER, RUN).get('ready') and len(conn.jobs) == 3 and 'music' not in plan_of_last(store)
 
 
@@ -66,12 +68,17 @@ def plan_of_last(store):
 
 
 def test_the_stage_report_offers_music_before_the_render_and_never_asks_for_it(film, music):
+    """Updated openly for design/35 row 623 (SK, 21 Dec 2026): music is now asked once before the first render (`vw music none --quote` or a ready piece)."""
     store, conn = film
+    store.d.pop(f"{RUN['id']}/music/music.json", None)
     built(store, conn)
     s = session(store)
     A._refresh(conn, s)
-    do = A.progress(s, OUTPUTS)['do_next']
-    assert '`vw assembly render`' in do and '`vw music status`' in do and "operator's choice" in do
+    do = A.progress(s, OUTPUTS, music_wait=M.gate(conn, store, RUN))['do_next']
+    assert '`vw assembly render`' not in do and 'vw music none --quote' in do and "operator's choice" in do
+    M.none(store, RUN, 'no music', USER)
+    do_after = A.progress(s, OUTPUTS, music_wait=M.gate(conn, store, RUN))['do_next']
+    assert '`vw assembly render`' in do_after
 
 
 # ---------- the render worker ----------
