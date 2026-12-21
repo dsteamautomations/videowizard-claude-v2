@@ -50,8 +50,8 @@ class Settings(BaseSettings):
     VISUALS_PRICE_IMAGE_4K_INR: float = 9.0        # 2 Dec 2026: a GPT Image picture at 3840x2160, for the estimate and the cost limit (one paid trial: 3,336 output tokens, about 0.10 USD); a finished job is counted from its tokens
     VISUALS_USD_INR: float = 88.0
     VISUALS_STILL_SHARE: float = 0.10              # design/202: warn when still pictures pass this share of the film (VW-21's 13.5 % would have warned); SK's figure
-    VISUALS_CAP_INR_PER_MIN: float = 750.0         # design/207 (SK, 16 Nov 2026): a new film's cost limit follows its length, this much a minute of film
-    VISUALS_CAP_FLOOR_INR: float = 1500.0          # design/207: the lowest limit a film gets, however short
+    VISUALS_CAP_INR_PER_MIN: float = 825.0         # design/207 (SK, 16 Nov 2026: 750; raised 10% by SK, 21 Dec 2026, row 624): a new film's cost limit follows its length, this much a minute of film
+    VISUALS_CAP_FLOOR_INR: float = 1650.0          # design/207 (1500; raised 10% by SK, 21 Dec 2026, row 624): the lowest limit a film gets, however short
     VISUALS_CAP_INR: float = 5000.0                # the older figure, kept for a film begun before design/207 whose session holds no limit; the owner sets another figure for one film with `vw visuals cap`
     FFMPEG_EXECUTABLE: str = 'ffmpeg'
     # design/130: the HyperFrames motion route, installed on the VM in phase 0 (pinned CLI, its own HOME with the pinned Chrome, a pinned GSAP)

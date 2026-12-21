@@ -303,8 +303,8 @@ def test_the_carried_warnings_come_back_from_the_check_and_are_kept_with_the_pro
 # ---------- 7. the cost limit by the film's length ----------
 
 def test_the_limit_follows_the_films_length_with_a_lowest_figure():
-    assert VS.cap_for(60) == 1500.0 and VS.cap_for(600) == 7500.0 and VS.cap_for(None) == 1500.0 and VS.cap_for(0) == 1500.0
-    assert VS.cap_for(181) == 2262.0   # ₹2,262.50, to the rupee
+    assert VS.cap_for(60) == 1650.0 and VS.cap_for(600) == 8250.0 and VS.cap_for(None) == 1650.0 and VS.cap_for(0) == 1650.0
+    assert VS.cap_for(181) == 2489.0   # ₹2,488.75, to the rupee (row 624: 825/min, 1650 floor)
     assert VS.cap_of(session()) == 5000.0   # a film in progress, begun before the limit by length: the older figure
 
 
@@ -317,7 +317,7 @@ def prepared(monkeypatch, store, frames=None):
     return VS.prepare(FakeConn([]), store, USER, {**RUN, 'procedure_version': '3'}, outputs)
 
 
-@pytest.mark.parametrize('frames, cap', [(1500, 1500.0), (15000, 7500.0), (None, 1500.0), (4500, 2250.0)])   # one minute, ten minutes, no length, three minutes (at 25 a second)
+@pytest.mark.parametrize('frames, cap', [(1500, 1650.0), (15000, 8250.0), (None, 1650.0), (4500, 2475.0)])   # one minute, ten minutes, no length, three minutes (at 25 a second; row 624: +10%)
 def test_prepare_gives_a_new_film_its_limit_by_length(monkeypatch, frames, cap):
     store = FakeStore({})
     out = prepared(monkeypatch, store, frames)
@@ -335,9 +335,9 @@ def test_prepare_never_lowers_a_running_films_limit_and_never_touches_the_owners
     store = FakeStore({})
     prepared(monkeypatch, store, None)       # prepared before the length was known: the lowest figure
     prepared(monkeypatch, store, 15000)      # the length is known now: the limit follows it up
-    assert saved(store)['cap_inr'] == 7500.0
+    assert saved(store)['cap_inr'] == 8250.0
     prepared(monkeypatch, store, 1500)       # a shorter cut later never lowers it
-    assert saved(store)['cap_inr'] == 7500.0
+    assert saved(store)['cap_inr'] == 8250.0
 
 
 def test_only_the_owner_sets_another_limit_with_their_words_and_it_is_logged():
@@ -367,5 +367,5 @@ def test_the_settings_and_the_route():
     from app import main
     from app.config import Settings
     s = Settings()
-    assert s.VISUALS_CAP_INR_PER_MIN == 750.0 and s.VISUALS_CAP_FLOOR_INR == 1500.0 and s.VISUALS_CAP_INR == 5000.0
+    assert s.VISUALS_CAP_INR_PER_MIN == 825.0 and s.VISUALS_CAP_FLOOR_INR == 1650.0 and s.VISUALS_CAP_INR == 5000.0
     assert any(getattr(r, 'path', '') == '/api/runs/{run_id}/visuals/cap' and 'POST' in r.methods for r in main.app.routes)
