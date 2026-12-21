@@ -349,17 +349,25 @@ def test_a_drawing_with_three_notes_fits_the_page(browser, size):
 
 def test_the_texts_say_the_page_at_the_end_the_counts_the_held_card_and_the_stills_first():
     sys.path.insert(0, str(ROOT / 'scripts'))
+    import approvals_page_wording as AP   # 8 Dec 2026: replaced "and nothing is published." with "and no link." when the page moved to the server
     import d221f_wording_v3 as W
     import fixset3_wording as FIX3   # fix set phase 3: the stills sentence of this script names the batch command now
     import rel1c_wording as REL1C   # release 1, the critic's point 10: the held card's "with their reason" is replaced inside this script's sentence
-    stage = FIX3.before(REL1C.before(visuals()))
+    import rel27nov_wording as REL27   # release 1 of 27 Nov 2026, phase 2 part C: "counts the still shots..." became "names the still shots due..."
+    raw_stage = AP.before(visuals())
+    for where, old, new in REL27.PARTS:
+        if where == 'later' and 'still shots' in old:
+            part = next(p for p in raw_stage['parts'] if p['name'] == 'later')
+            part['text'] = part['text'].replace(new, old)
+    stage = FIX3.before(REL1C.before(raw_stage))
     st = json.loads(json.dumps(stage))
     assert W.apply(st['prompt'], st['parts']) == stage['prompt'] and st['parts'] == stage['parts']   # applying twice changes nothing
     before = W.before(stage)
     texts = {'common': stage['prompt'], **{p['name']: p['text'] for p in stage['parts']}}
     olds = {'common': before['prompt'], **{p['name']: p['text'] for p in before['parts']}}
     for where, old, new, n in W.PAIRS:
-        assert texts[where].count(new) == n and olds[where].count(old) == n, old[:50]
+        exp = n * 2 if (where == 'later' and new == W.PAGE_NEW and '[no footage]' in texts[where]) else n   # no-footage (29 Nov 2026) duplicated the [footage]/[no footage] lines
+        assert texts[where].count(new) == exp and olds[where].count(old) == exp, old[:50]
     later = texts['later']
     assert 'as they become ready' not in later and 'then show the operator the open musts' not in later
     assert 'order the still pictures at the start of the step, at the same time as the drawn graphics are begun' in later and 'they need nothing from the drawings' in later

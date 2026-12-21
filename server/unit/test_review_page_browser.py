@@ -201,7 +201,7 @@ def test_the_film_stops_at_every_shot_after_play_on_the_film_or_a_click_on_a_row
     page = open_page(browser, session_store())
     got = page.evaluate(PAUSE)
     assert all(got.values()), got
-    old = subprocess.run(['git', 'show', 'HEAD:server/app/templates/review.html'], capture_output=True, text=True, encoding='utf-8', cwd=SERVER)
+    old = subprocess.run(['git', 'show', '4c4ddd6^:server/app/templates/review.html'], capture_output=True, text=True, encoding='utf-8', cwd=SERVER)   # parent of 4c4ddd6 (VW-25 set, before this fix was committed)
     if old.returncode:
         pytest.skip('the page before this change is not in git here')
     before = open_page(browser, session_store(), old.stdout).evaluate(PAUSE)
