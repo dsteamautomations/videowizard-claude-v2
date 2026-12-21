@@ -258,29 +258,92 @@ def renew_lease(job_id):
         conn.execute("update vw2_jobs set lease_until = now() + interval '20 minutes', updated_at = now() where id=%s", (job_id,))
 
 
+LANE_PROVIDERS = {
+    'voice': ('elevenlabs',),
+    'analysis': ('gemini',),
+    'visuals': ('openai', 'gemini-image', 'mascot', 'guide-still', 'guide', 'motion', 'drawn', 'video'),
+    'render': ('render',),
+    'music': ('elevenlabs-music',),
+}
+ALL_PROVIDERS = frozenset(p for ps in LANE_PROVIDERS.values() for p in ps)
+FULL_ROUND_SECONDS = 300
+_last_full_round = time.monotonic()
+
+CLAIMABLE_SQL = (
+    "select distinct provider from vw2_jobs "
+    "where status in ('queued', 'running', 'storage_pending', 'submitted') "
+    "and ((status in ('queued', 'storage_pending', 'submitted') and (lease_until is null or lease_until < now())) "
+    "or (provider in ('gemini', 'video') and status = 'queued') "
+    "or (provider = 'gemini' and status = 'running' and lease_until < now()))"
+)
+
+
+def claimable_providers(conn):
+    """SK, 21 Dec 2026 (release 0.150.0, row 622): providers with at least one row a worker lane could claim right now.
+    Wider than or equal to every lane's own claim, never narrower."""
+    rows = conn.execute(CLAIMABLE_SQL).fetchall()
+    out = set()
+    for r in rows:
+        p = r['provider'] if isinstance(r, dict) else r[0]
+        if p:
+            out.add(p)
+    return out
+
+
+def _full_round_due():
+    """Safety net (SK, 21 Dec 2026): the main worker runs one full unguarded round every FULL_ROUND_SECONDS; child workers never do."""
+    global _last_full_round
+    if os.environ.get('VW2_WORKER_CHILD') == '1':
+        return False
+    now = time.monotonic()
+    if now - _last_full_round >= FULL_ROUND_SECONDS:
+        _last_full_round = now
+        return True
+    return False
+
+
 def tick():
-    """One pass over every provider family: voice, then analysis. Returns True when anything was processed."""
+    """One pass over every provider family with claimable work (or every family on the main worker's 5-minute safety-net round).
+    Returns True when anything was processed."""
     busy = False
     if STOP:
         return busy
-    with connect() as conn:
-        job = jobs.claim(conn, 'elevenlabs')
-    if job:
-        status, result, error, cost, retry_in = process_voice(job, renew=lambda: renew_lease(job['id']))
+    want = None
+    if not _full_round_due():
         with connect() as conn:
-            finalize_voice(conn, job, status, result, error, cost, retry_in)
-        busy = True
+            want = claimable_providers(conn)
+        if not want:
+            return False
+        if want - ALL_PROVIDERS:   # an unlisted provider runs every lane so a new kind can never be stranded
+            want = None
+    if want is None or 'elevenlabs' in want:
+        with connect() as conn:
+            job = jobs.claim(conn, 'elevenlabs')
+        if job:
+            status, result, error, cost, retry_in = process_voice(job, renew=lambda: renew_lease(job['id']))
+            with connect() as conn:
+                finalize_voice(conn, job, status, result, error, cost, retry_in)
+            busy = True
     from . import analysis_jobs, music, visual_workers
     from .stage2 import render_jobs
-    for family in (analysis_jobs.tick, visual_workers.tick, render_jobs.tick, music.tick):   # music, 10 Dec 2026: one paid call for a film's background music
+    lanes = (
+        ('analysis', analysis_jobs.tick),
+        ('visuals', lambda: visual_workers.tick(want)),
+        ('render', render_jobs.tick),
+        ('music', music.tick),
+    )
+    for name, fn in lanes:   # music, 10 Dec 2026: one paid call for a film's background music
         if STOP:
             break
-        if family():
-            busy = True
+        if want is None or (want & set(LANE_PROVIDERS[name])):
+            if fn():
+                busy = True
     return busy
 
 
 def main():
+    global _last_full_round
+    _last_full_round = time.monotonic()
     n = settings().WORKERS
     if os.environ.get('VW2_WORKER_CHILD') != '1':
         try:

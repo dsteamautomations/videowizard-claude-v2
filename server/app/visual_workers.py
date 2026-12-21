@@ -1044,10 +1044,13 @@ def claim_take(conn):
                                        order by created_at limit 1 for update skip locked) returning *''').fetchone()
 
 
-def tick():
+def tick(providers=None):
     busy = False
     job = None
+    want = None if providers is None else set(providers)
     for family in ('openai', 'gemini-image'):   # design/120: both image families, one worker
+        if want is not None and family not in want:
+            continue
         with connect() as conn:
             job = jobs.claim(conn, family)
         if job:
@@ -1059,48 +1062,57 @@ def tick():
         if due:
             check_image(job, outcome[1])   # design/92: after the transaction, no lock held while Gemini reads it
         busy = True
-    with connect() as conn:
-        job = jobs.claim(conn, 'mascot')   # 1 Dec 2026: the end-pose picture of a new mascot clip
-    if job:
-        from . import mascot_new
-        outcome = mascot_new.process_pose(job, storage())
+    if want is None or 'mascot' in want:
         with connect() as conn:
-            jobs.finish(conn, job['id'], outcome[0], result=outcome[1], error=outcome[2], cost=outcome[3], retry_in=outcome[4])
-        busy = True
+            job = jobs.claim(conn, 'mascot')   # 1 Dec 2026: the end-pose picture of a new mascot clip
+        if job:
+            from . import mascot_new
+            outcome = mascot_new.process_pose(job, storage())
+            with connect() as conn:
+                jobs.finish(conn, job['id'], outcome[0], result=outcome[1], error=outcome[2], cost=outcome[3], retry_in=outcome[4])
+            busy = True
     from . import guide_worker, worker
     if worker.STOP:
         return busy
-    busy = guide_worker.tick() or busy   # integration steps B to D: a guide's still, then one Blender render at a time
+    if want is None or (want & {'guide-still', 'guide', 'video'}):
+        busy = guide_worker.tick() or busy   # integration steps B to D: a guide's still, then one Blender render at a time
     if worker.STOP:
         return busy
-    with connect() as conn:
-        job = jobs.claim(conn, 'motion') if renders_free(conn, settings().MOTION_CAP) else None   # design/130: a helper's check or snapshot
-    if job:
-        status, result, error, cost, retry_in = process_motion_tool(job)
+    if want is None or 'motion' in want:
         with connect() as conn:
-            jobs.finish(conn, job['id'], status, result=result, error=error, cost=cost, retry_in=retry_in)
-        busy = True
-    with connect() as conn:
-        job = jobs.claim(conn, 'drawn') if renders_free(conn, settings().MOTION_CAP) else None   # design/113 E2: a render, free; design/130: capped with the motion jobs
-    if job:
-        status, result, error, cost, retry_in = process_drawn(job)
+            job = jobs.claim(conn, 'motion') if renders_free(conn, settings().MOTION_CAP) else None   # design/130: a helper's check or snapshot
+        if job:
+            status, result, error, cost, retry_in = process_motion_tool(job)
+            with connect() as conn:
+                jobs.finish(conn, job['id'], status, result=result, error=error, cost=cost, retry_in=retry_in)
+            busy = True
+    if worker.STOP:
+        return busy
+    if want is None or 'drawn' in want:
         with connect() as conn:
-            jobs.finish(conn, job['id'], status, result=result, error=error, cost=cost, retry_in=retry_in)
+            job = jobs.claim(conn, 'drawn') if renders_free(conn, settings().MOTION_CAP) else None   # design/113 E2: a render, free; design/130: capped with the motion jobs
+        if job:
+            status, result, error, cost, retry_in = process_drawn(job)
+            with connect() as conn:
+                jobs.finish(conn, job['id'], status, result=result, error=error, cost=cost, retry_in=retry_in)
+                if status == 'ready':
+                    jobs.record_file(conn, job['run_id'], 'visuals', result['key'], Path(result['key']).name, result['sha256'], result['bytes'], 'video/mp4')
             if status == 'ready':
-                jobs.record_file(conn, job['run_id'], 'visuals', result['key'], Path(result['key']).name, result['sha256'], result['bytes'], 'video/mp4')
-        if status == 'ready':
-            check_drawn(job, result)
-        busy = True
-    with connect() as conn:
-        job = claim_take(conn)
-    if job:
-        status, result, error, cost, retry_in = process_take(job)
+                check_drawn(job, result)
+            busy = True
+    if worker.STOP:
+        return busy
+    if want is None or 'video' in want:
         with connect() as conn:
-            prior = (job.get('result') or {})
-            jobs.finish(conn, job['id'], status, result={**prior, **(result or {})}, error=error, cost=cost, retry_in=retry_in)
+            job = claim_take(conn)
+        if job:
+            status, result, error, cost, retry_in = process_take(job)
+            with connect() as conn:
+                prior = (job.get('result') or {})
+                jobs.finish(conn, job['id'], status, result={**prior, **(result or {})}, error=error, cost=cost, retry_in=retry_in)
+                if status == 'ready':
+                    jobs.record_file(conn, job['run_id'], 'visuals', result['key'], Path(result['key']).name, result['sha256'], result['bytes'], 'video/mp4')
             if status == 'ready':
-                jobs.record_file(conn, job['run_id'], 'visuals', result['key'], Path(result['key']).name, result['sha256'], result['bytes'], 'video/mp4')
-        if status == 'ready':
-            check_take(job, result)   # design/91 N3
-        busy = True
+                check_take(job, result)   # design/91 N3
+            busy = True
     return busy
