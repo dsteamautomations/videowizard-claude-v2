@@ -44,6 +44,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import handoff   # design/107 slice 2: the handover on the operator's computer  # noqa: E402
 HOME = Path(os.environ.get('VW2_HOME') or (Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'vw2' if os.name == 'nt' else Path.home() / '.vw2'))
 RUNS = Path(os.environ.get('VW2_RUNS') or Path.cwd() / 'runs')
+SHOTLISTS = Path(os.environ.get('VW2_SHOTLISTS') or RUNS.parent / 'shotlists')
 
 
 # ---------- output helpers ----------
@@ -53,9 +54,10 @@ LAST_CMD = None   # design/142 R10: the command being run, so its answer is kept
 
 def keep_last(payload, code):
     try:
-        code_ = (RUNS / '.active').read_text(encoding='utf-8').strip() if LAST_CMD and (RUNS / '.active').exists() else ''
-        if code_ and (RUNS / code_).is_dir():
-            out = RUNS / code_ / 'work' / 'last' / f'{LAST_CMD}.json'
+        base = SHOTLISTS if (LAST_CMD or '').startswith('shotlist') else RUNS
+        code_ = (base / '.active').read_text(encoding='utf-8').strip() if LAST_CMD and (base / '.active').exists() else ''
+        if code_ and (base / code_).is_dir():
+            out = base / code_ / 'work' / 'last' / f'{LAST_CMD}.json'
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_text(json.dumps({'code': code, 'answer': payload}, indent=1, default=str, ensure_ascii=False), encoding='utf-8')
     except OSError:
@@ -444,8 +446,15 @@ def session():
     return load_json(HOME / 'session.json') or {}
 
 
+def _workspace_claude_server_url():
+    cfg = load_json(RUNS.parent / '.claude' / 'settings.json')
+    env = cfg.get('env') if isinstance(cfg, dict) else None
+    url = env.get('VW2_SERVER_URL') if isinstance(env, dict) else None
+    return url.strip() if isinstance(url, str) and url.strip() else ''
+
+
 def server_url():
-    return (os.environ.get('VW2_SERVER_URL') or session().get('server') or 'http://localhost:8002').rstrip('/')
+    return (os.environ.get('VW2_SERVER_URL') or session().get('server') or _workspace_claude_server_url() or 'http://localhost:8002').rstrip('/')
 
 
 def machine_id():
@@ -494,13 +503,17 @@ def request(method, path, wait=None, **kw):
     A connection that cannot be made or breaks (ConnectError, ConnectTimeout, ReadError, …) is retried (design/58): a write carries
     its request_id, so a repeated request is the same request to the server. A read that times out is the server busy: it is asked again the same way,
     then `wait` (design/92); a write that times out is not repeated: the server may have it."""
+    no_retry = bool(kw.pop('no_retry', False))
+    req_timeout = wait if wait else (5.0 if no_retry else None)
     started = time.monotonic()
     while True:
         try:
             with api() as c:
-                r = c.request(method, path, **({'timeout': wait} if wait else {}), **kw)
+                r = c.request(method, path, **({'timeout': req_timeout} if req_timeout else {}), **kw)
             break
         except httpx.ReadTimeout:
+            if no_retry:
+                return {'action': 'unreachable', 'message': 'VideoWizard server timed out.'}, 2
             if wait and path.endswith(PAGE_PATHS):   # design/210 review: the sizes already made are kept on the server, so the same call is quicker next time
                 return {'action': 'wait', 'message': PAGE_SLOW}, 2
             if wait:
@@ -515,7 +528,7 @@ def request(method, path, wait=None, **kw):
             time.sleep(RETRY_EVERY_S)
         except httpx.RequestError as exc:
             cause = f'{exc.__class__.__name__}: {exc}'
-            if time.monotonic() - started + RETRY_EVERY_S > RETRY_S:
+            if no_retry or time.monotonic() - started + RETRY_EVERY_S > RETRY_S:
                 return {'action': 'unreachable', 'message': f"VideoWizard server not reachable from this computer for {RETRY_S // 60} minutes ({cause}). Tell the operator to check "
                                                             "this computer's network, wait a minute, and run the same command again. File a defect only if it is unreachable again."}, 2
             print(f'server not reachable ({cause}); trying again in {RETRY_EVERY_S} s', file=sys.stderr, flush=True)
@@ -4389,12 +4402,326 @@ def _one_subject(a):
     return (a.subject or [None])[-1] or a.element
 
 
+def _active_shotlist_ws():
+    marker = SHOTLISTS / '.active'
+    slug = marker.read_text(encoding='utf-8').strip() if marker.exists() else ''
+    ws = (SHOTLISTS / slug) if slug else None
+    if not ws or not ws.is_dir():
+        emit({'action': 'refused', 'code': 'NO_SHOTLIST', 'message': 'No active shotlist folder. Run `vw shotlist prepare --client "…" --script <path>` first.'}, 2)
+    return ws
+
+
+def _inside_shotlist(ws: Path, rel: str) -> Path:
+    p = Path(rel).expanduser()
+    target = (p if p.is_absolute() else ws / p).resolve()
+    root = ws.resolve()
+    if target != root and root not in target.parents:
+        emit({'action': 'refused', 'code': 'OUTSIDE_SHOTLIST', 'message': f'File must lie inside {ws}.'}, 2)
+    return target
+
+
+def _shotlist_local_prepare(c_str: str, nc_str: str, client_name_label: str, directory=None):
+    repo_server = Path(__file__).resolve().parents[2] / 'server'
+    if not (repo_server / 'app' / 'shotlist.py').is_file():
+        emit({'action': 'refused', 'code': 'LOCAL_UNAVAILABLE', 'message': '`--local` is only available inside a local VideoWizard repo checkout containing `server/app/shotlist.py`.'}, 2)
+    if str(repo_server) not in sys.path:
+        sys.path.insert(0, str(repo_server))
+    from app import shotlist as srv_shotlist
+    from app.errors import Problem
+    if directory is not None:
+        try:
+            return srv_shotlist.prepare(None, client=c_str or None, new_client=nc_str or None, directory=directory)
+        except Problem as exc:
+            emit({'action': 'refused', 'code': exc.code, 'message': exc.message, **(exc.extra or {})}, 2)
+    label = (client_name_label or nc_str or c_str).strip()
+    srv = srv_shotlist.prepare(None, new_client=label)
+    if c_str:
+        srv['client_id'] = c_str
+    return srv
+
+
+def cmd_shotlist(a):
+    """design/229 `shotlist-v3` (SK, 21–22 Dec 2026): standalone pre-shoot mobile Shoot Card (`prepare`, `setup`, `check`, `render`, `revoke`, `install-codex`)."""
+    import extraction
+    import shotlist as SL
+
+    if a.what == 'install-codex':
+        plugin_root = Path(__file__).resolve().parents[1]
+        dest_dir = Path(a.dest).expanduser() if a.dest else None
+        try:
+            installed = SL.install_codex_skill(plugin_root, dest_skills_dir=dest_dir)
+        except OSError as exc:
+            emit({'action': 'refused', 'code': 'CODEX_INSTALL_FAILED', 'message': str(exc)}, 2)
+        emit({
+            'installed': True,
+            'skill_file': str(installed),
+            'trigger': '$vw-shotlist',
+            'message': f'Installed Codex skill $vw-shotlist at {installed}.',
+        }, 0)
+
+    if a.what == 'revoke':
+        tok = (getattr(a, 'token', None) or '').strip()
+        marker = SHOTLISTS / '.active'
+        active_ws = (SHOTLISTS / marker.read_text(encoding='utf-8').strip()) if marker.exists() else None
+        if not tok and active_ws and (active_ws / 'manifest.json').is_file():
+            tok = str((load_json(active_ws / 'manifest.json') or {}).get('public_token') or '').strip()
+        if not tok:
+            emit({'action': 'refused', 'code': 'TOKEN_REQUIRED', 'message': 'Pass `--token <token>` to revoke a public /shoot/<token> card.'}, 2)
+        out = write('/api/shotlist/revoke', {'token': tok})
+        if active_ws and (active_ws / 'manifest.json').is_file():
+            mf = load_json(active_ws / 'manifest.json') or {}
+            if mf.get('public_token') == tok:
+                mf['revoked'] = True
+                save_json(active_ws / 'manifest.json', mf)
+        emit(out, 0, f"Revoked public shoot card /shoot/{tok}.")
+
+    if a.what == 'prepare':
+        c_str = (a.client or '').strip()
+        nc_str = (a.new_client or '').strip()
+        cname_label = (getattr(a, 'client_name', None) or '').strip()
+        if bool(c_str) == bool(nc_str):
+            emit({'action': 'refused', 'code': 'SHOTLIST_CLIENT', 'message': 'Pass either `--client "<id_or_name>"` (Active directory client) or `--new-client "<name>"`, not both.'}, 2)
+        repo_server = Path(__file__).resolve().parents[2] / 'server'
+        has_local_srv = (repo_server / 'app' / 'shotlist.py').is_file()
+        offline_fallback = False
+        if a.local:
+            srv = _shotlist_local_prepare(c_str, nc_str, cname_label, directory=None)
+        elif not session().get('token'):
+            if has_local_srv:
+                srv = _shotlist_local_prepare(c_str, nc_str, cname_label, directory=None)
+                offline_fallback = True
+            else:
+                need_connect('shotlist prepare requires sign-in')
+        else:
+            payload, code = request('POST', '/api/shotlist/prepare', json={'client': c_str or None, 'new_client': nc_str or None}, no_retry=has_local_srv)
+            if code and has_local_srv and (code == 401 or (isinstance(payload, dict) and payload.get('action') == 'unreachable')):
+                srv = _shotlist_local_prepare(c_str, nc_str, cname_label, directory=None)
+                offline_fallback = True
+            elif code and has_local_srv and isinstance(payload, dict) and payload.get('status') == 404:
+                # Pre-deploy convenience in a local repo checkout: resolve client ID/name via live GET /api/clients when reachable
+                dir_rows = None
+                if c_str:
+                    rows_payload, rows_code = request('GET', '/api/clients', params={'search': ''}, no_retry=True)
+                    if rows_code == 0 and isinstance(rows_payload, list):
+                        dir_rows = rows_payload
+                    elif rows_code == 401 or (isinstance(rows_payload, dict) and rows_payload.get('action') == 'unreachable'):
+                        offline_fallback = True
+                    elif rows_code:
+                        finish(rows_payload, rows_code)
+                srv = _shotlist_local_prepare(c_str, nc_str, cname_label, directory=dir_rows)
+            elif code:
+                finish(payload, code)
+            else:
+                srv = payload
+
+        slug = f"{datetime.now(timezone.utc).strftime('%Y-%m-%d')}-{SL.slugify(srv['client_name'])}"
+        ws = SHOTLISTS / slug
+        for d in ('in', 'work', 'out'):
+            (ws / d).mkdir(parents=True, exist_ok=True)
+        (SHOTLISTS / '.active').write_text(slug, encoding='utf-8')
+
+        if getattr(a, 'stdin', False):
+            pasted = sys.stdin.read()
+            if not pasted or not pasted.strip():
+                emit({'action': 'refused', 'code': 'SCRIPT_EMPTY', 'message': '`--stdin` received empty script text.'}, 2)
+            raw_bytes, source_name = pasted.encode('utf-8'), 'source.txt'
+        elif a.script:
+            sp = Path(a.script).expanduser()
+            if not sp.is_file():
+                emit({'action': 'refused', 'code': 'SCRIPT_MISSING', 'message': f'Script file not found: {sp}'}, 2)
+            raw_bytes, source_name = sp.read_bytes(), sp.name
+        else:
+            in_files = sorted(p for p in (ws / 'in').iterdir() if p.is_file() and p.suffix.lower() in extraction.SUFFIXES)
+            if not in_files:
+                inbox = ws / 'in' / 'source.txt'
+                emit({'action': 'refused', 'code': 'SCRIPT_NEEDED', 'shotlist_folder': str(ws), 'inbox_file': str(inbox),
+                      'client_id': srv['client_id'], 'client_name': srv['client_name'],
+                      'message': f'Ask the operator to paste the script (write it verbatim to `{inbox}` and run `vw shotlist prepare` again) or pass `--script <path>` / `--stdin`.'}, 2)
+            raw_bytes, source_name = in_files[0].read_bytes(), in_files[0].name
+
+        try:
+            ext = extraction.extract(source_name, raw_bytes)
+        except extraction.ExtractionError as exc:
+            emit({'action': 'refused', 'code': 'SCRIPT_UNREADABLE', 'message': str(exc)}, 2)
+        if ext['needs_readable_copy']:
+            emit({'action': 'refused', 'code': 'SCRIPT_UNREADABLE', 'warnings': ext['warnings'],
+                  'message': 'The script file has unreadable or empty pages; ask the operator for readable text or an OCR copy.'}, 2)
+
+        lines, sidecars = SL.save_prepare_workspace(ws, ext['text'], source_name, srv, readable_json)
+        setup_qs = srv.get('setup_questions') or list(SL.SETUP_QUESTIONS)
+        emit({
+            'shotlist_folder': str(ws),
+            'client_id': srv['client_id'],
+            'client_name': srv['client_name'],
+            'contract_version': srv.get('contract_version') or SL.CONTRACT,
+            'script_lines_count': len(lines),
+            'offline_fallback': offline_fallback,
+            'limits': srv.get('limits') or {'max_total_shots': SL.MAX_TOTAL_SHOTS, 'max_must_have_shots': SL.MAX_MUST_HAVE_SHOTS},
+            'needs_setup': True,
+            'setup_questions': setup_qs,
+            'files': ['work/prepare.json', *sidecars, 'work/script-lines.json'],
+            'steps': srv.get('steps') or [],
+            'next': 'STOP and ask the operator every option in `setup_questions` that they have not explicitly stated yet (never assume defaults). Then record their reply with `vw shotlist setup --language <code> --shape <16:9|9:16|both> --speaking <voiceover_only|presenter_allowed> --frames <must_have|none> [--notes "…"] --quote "<their exact words>"`.',
+            'warnings': ext['warnings'],
+            'not_shareable': NOT_SHAREABLE,
+        }, 0, f"Prepared shotlist for {srv['client_name']} ({len(lines)} sentences). Ask setup questions next.")
+
+    ws = _active_shotlist_ws()
+
+    if a.what == 'setup':
+        lang = str(getattr(a, 'language', None) or '').strip().lower()
+        shape = str(getattr(a, 'shape', None) or '').strip()
+        speaking = str(getattr(a, 'speaking', None) or '').strip()
+        frames = str(getattr(a, 'frames', None) or '').strip()
+        notes = str(getattr(a, 'notes', None) or '').strip()
+        quote = str(a.quote or '').strip()
+        if not re.match(r'^[a-z]{2,8}$', lang):
+            emit({'action': 'refused', 'code': 'SETUP_INVALID', 'message': 'Pass `--language <code>` (e.g. `ta` for Tamilish or `en` for English).'}, 2)
+        if shape not in SL.SHAPES:
+            emit({'action': 'refused', 'code': 'SETUP_INVALID', 'message': f'Pass `--shape` as one of {SL.SHAPES}.'}, 2)
+        if speaking not in SL.SPEAKING_MODES:
+            emit({'action': 'refused', 'code': 'SETUP_INVALID', 'message': f'Pass `--speaking` as one of {SL.SPEAKING_MODES}.'}, 2)
+        if frames not in SL.FRAME_MODES:
+            emit({'action': 'refused', 'code': 'SETUP_INVALID', 'message': f'Pass `--frames` as one of {SL.FRAME_MODES}.'}, 2)
+        if not quote:
+            emit({'action': 'refused', 'code': 'QUOTE_REQUIRED', 'message': "Ask the operator the setup questions first and pass their exact reply with `--quote`."}, 2)
+        rec = {
+            'card_language': lang,
+            'shape': shape,
+            'on_camera_speaking': speaking,
+            'frames': frames,
+            'site_notes': notes,
+            'quote': quote,
+            'recorded_at': datetime.now(timezone.utc).isoformat(),
+        }
+        save_json(ws / 'work' / 'setup.json', rec)
+        emit({
+            'recorded': True,
+            'shotlist_folder': str(ws),
+            'setup': rec,
+            'next': (
+                'Write `out/shotlist.json` matching `work/setup.json`, run `vw shotlist check --no-frames`, '
+                + ('generate `work/frames/<shot_id>.png` for all `must_have` shots, run `vw shotlist check`, ' if frames == 'must_have' else '')
+                + 'then show the summary to the operator and run `vw shotlist render --quote "<their approval words>"`.'
+            ),
+            'message': f'Recorded setup ({lang}, {shape}, {speaking}, frames={frames}).',
+        }, 0)
+
+    target = _inside_shotlist(ws, a.file or 'out/shotlist.json')
+    doc = load_json(target)
+    if doc is None:
+        emit({'action': 'refused', 'code': 'SHOTLIST_MISSING', 'message': f'Could not read JSON from {target}.'}, 2)
+    prep = load_json(ws / 'work' / 'prepare.json') or {}
+    lines = load_json(ws / 'work' / 'script-lines.json') or []
+
+    setup_code, setup_err = SL.check_setup_record(doc, prep, ws)
+    if setup_code:
+        emit({'action': 'refused', 'code': setup_code, 'message': setup_err}, 2)
+    setup_rec = load_json(ws / 'work' / 'setup.json') or {}
+    require_frames = (not bool(a.no_frames)) and (setup_rec.get('frames') != 'none')
+
+    if a.what == 'check':
+        errs = SL.check_shotlist(doc, prep, lines, ws, require_frames=require_frames)
+        if errs:
+            emit({'action': 'refused', 'code': 'SHOTLIST_INVALID', 'errors': errs,
+                  'message': f'{len(errs)} issue(s) in {target.relative_to(ws).as_posix()}: {errs[0]}'}, 2)
+        all_shots = [s for p in (doc.get('places') or []) for act in (p.get('activities') or []) for s in (act.get('shots') or [])]
+        must_n = sum(1 for s in all_shots if s.get('priority') == 'must_have')
+        emit({
+            'valid': True,
+            'places': len(doc.get('places') or []),
+            'shots': len(all_shots),
+            'must_have_shots': must_n,
+            'good_to_have_shots': len(all_shots) - must_n,
+            'frames_checked': require_frames,
+            'message': f'Shotlist is valid ({len(doc.get("places") or [])} place(s), {len(all_shots)} shot(s), {must_n} must-have).',
+        }, 0)
+
+    quote = str(a.quote or '').strip()
+    if not quote:
+        emit({'action': 'refused', 'code': 'QUOTE_REQUIRED', 'message': "Pass the operator's approval words with `--quote` after they approve the shoot card."}, 2)
+    errs = SL.check_shotlist(doc, prep, lines, ws, require_frames=require_frames)
+    if errs:
+        emit({'action': 'refused', 'code': 'SHOTLIST_INVALID', 'errors': errs, 'message': f'{len(errs)} issue(s): {errs[0]}'}, 2)
+
+    client_slug = SL.slugify(doc['meta']['client_name'])
+    html_path = ws / 'out' / f'Shotlist-{client_slug}.html'
+    pdf_path = ws / 'out' / f'Shotlist-{client_slug}.pdf'
+    html_text = SL.render_html(doc, ws, include_frames=require_frames)
+    html_path.write_text(html_text, encoding='utf-8')
+    try:
+        SL.render_pdf(html_text, pdf_path, browser_path=a.browser)
+    except RuntimeError as exc:
+        emit({'action': 'refused', 'code': 'PDF_RENDER_FAILED', 'html_file': str(html_path), 'message': str(exc)}, 2)
+
+    prev_manifest = load_json(ws / 'manifest.json') or {}
+    prev_tok = prev_manifest.get('public_token') if not prev_manifest.get('revoked') else None
+    all_shots = [s for p in (doc.get('places') or []) for act in (p.get('activities') or []) for s in (act.get('shots') or [])]
+    must_n = sum(1 for s in all_shots if s.get('priority') == 'must_have')
+
+    published = False
+    public_url = None
+    public_token = None
+    publish_note = None
+    if not getattr(a, 'no_publish', False) and session().get('token'):
+        pub_body = {
+            'title': doc['meta']['title'],
+            'client_id': doc['meta'].get('client_id') or '',
+            'client_name': doc['meta']['client_name'],
+            'shots_count': len(all_shots),
+            'must_have_count': must_n,
+            'html': html_text,
+            **({'token': prev_tok} if prev_tok else {}),
+        }
+        pub_payload, pub_code = request('POST', '/api/shotlist/publish', json=pub_body, no_retry=True)
+        if pub_code == 0 and isinstance(pub_payload, dict) and pub_payload.get('url'):
+            published = True
+            public_url = pub_payload['url']
+            public_token = pub_payload['token']
+        elif pub_code == 401:
+            publish_note = 'Local mobile HTML and PDF written; sign in with `vw connect` to publish a /shoot/<token> mobile link.'
+        elif isinstance(pub_payload, dict) and pub_payload.get('status') == 404:
+            publish_note = 'Local mobile HTML and PDF written; public /shoot/<token> link will activate once server 0.151.0 is deployed.'
+        else:
+            publish_note = f'Local mobile HTML and PDF written; public /shoot/<token> link was not created ({why(pub_payload)}).'
+
+    save_json(ws / 'manifest.json', {
+        'contract_version': SL.CONTRACT,
+        'client_name': doc['meta']['client_name'],
+        'approved_quote': quote,
+        'rendered_at': datetime.now(timezone.utc).isoformat(),
+        'html_file': html_path.name,
+        'pdf_file': pdf_path.name,
+        'frames_embedded': require_frames,
+        'published': published,
+        'public_token': public_token,
+        'public_url': public_url,
+    })
+    msg = f'Wrote {html_path.name} and {pdf_path.name}' + (f'; mobile link: {public_url}' if public_url else '.')
+    emit({
+        'rendered': True,
+        'html_file': str(html_path),
+        'pdf_file': str(pdf_path),
+        'frames_embedded': require_frames,
+        'published': published,
+        'public_token': public_token,
+        'public_url': public_url,
+        **({'publish_note': publish_note} if publish_note else {}),
+        'message': msg,
+    }, 0)
+
+
 def main(argv=None):
     p = build_parser()
     a = p.parse_args(argv)
     global LAST_CMD
     LAST_CMD = '-'.join(str(x) for x in (a.cmd, getattr(a, 'what', None)) if x)
-    if a.cmd not in ('connect',) and not session().get('token'):
+    has_local_shotlist_srv = (Path(__file__).resolve().parents[2] / 'server' / 'app' / 'shotlist.py').is_file()
+    local_shotlist = a.cmd == 'shotlist' and (
+        getattr(a, 'what', None) in ('setup', 'check', 'render', 'install-codex')
+        or (getattr(a, 'what', None) == 'prepare' and (getattr(a, 'local', False) or has_local_shotlist_srv))
+    )
+    if a.cmd not in ('connect',) and not local_shotlist and not session().get('token'):
         need_connect()
     a.fn(a)
 
@@ -4534,6 +4861,25 @@ def build_parser():
     s.add_argument('--text'); s.add_argument('--quote'); s.add_argument('--again', action='store_true'); s.set_defaults(fn=cmd_music)
     s = sub.add_parser('language', help='the language stage of a language run (made by `vw convert`): start, the words, the narration, the language film'); s.add_argument('what', choices=['start', 'list', 'words', 'approve', 'status', 'make', 'accept'])
     s.add_argument('--language'); s.add_argument('--voice'); s.add_argument('--sample'); s.add_argument('--file'); s.add_argument('--quote'); s.add_argument('--text', help='the on-screen text: same (as in the base film) or language'); s.set_defaults(fn=cmd_language)
+    s = sub.add_parser('shotlist', help='standalone pre-shoot field Shoot Card (design/229): prepare, setup, check, render, revoke, install-codex (33%% to 67%% middle-third framing on both shapes)')
+    s.add_argument('what', choices=['prepare', 'setup', 'check', 'render', 'revoke', 'install-codex'])
+    s.add_argument('--client', help='prepare: Active directory client ID or name'); s.add_argument('--new-client', dest='new_client', help='prepare: unlisted client name')
+    s.add_argument('--client-name', dest='client_name', help='prepare --local: optional display name when --client holds a raw client ID')
+    s.add_argument('--local', action='store_true', help='prepare: run offline against local server/app/shotlist.py without contacting the live server')
+    s.add_argument('--script', help='prepare: path to the client-approved script (.txt, .md, .fountain, .pdf, .docx)')
+    s.add_argument('--stdin', action='store_true', help='prepare: read pasted script text directly from standard input (UTF-8)')
+    s.add_argument('--language', help='setup: card language code (e.g. ta for Tamilish or en for English)')
+    s.add_argument('--shape', choices=['16:9', '9:16', 'both'], help='setup: film frame shape')
+    s.add_argument('--speaking', choices=['voiceover_only', 'presenter_allowed'], help='setup: whether anyone may speak to the camera')
+    s.add_argument('--frames', choices=['must_have', 'none'], help='setup: generate 16:9 start frames for Must-have shots or text-only')
+    s.add_argument('--notes', help='setup: optional site notes or extra rules')
+    s.add_argument('--file', help='check, render: path inside the active shotlist folder (default out/shotlist.json)')
+    s.add_argument('--quote', help="setup, render: the operator's exact words")
+    s.add_argument('--no-frames', dest='no_frames', action='store_true', help='check, render: omit Must-have start-frame image requirement (text-only fallback)')
+    s.add_argument('--no-publish', dest='no_publish', action='store_true', help='render: write local HTML and PDF only without creating a /shoot/<token> mobile link')
+    s.add_argument('--token', help='revoke: public /shoot/<token> identifier to disable')
+    s.add_argument('--browser', help='render: optional path to Chrome, Edge, or Chromium binary')
+    s.add_argument('--dest', help='install-codex: optional target skills directory (default ~/.codex/skills)'); s.set_defaults(fn=cmd_shotlist)
     for key, helptext in (('category', "the film's video category, read from the script and confirmed by the operator (design/137)"),
                           ('shape', "the film's shape, then the AI video shape, from the clip count (design/139 R1); with no value: the count and the recommendation"),
                           ('colours', 'the colours the operator prefers when the client card has none, or "no preference" (design/139 R3)'),

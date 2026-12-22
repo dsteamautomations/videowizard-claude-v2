@@ -8,7 +8,7 @@ import hashlib
 from io import BytesIO
 
 from fastapi import APIRouter, Cookie, Form, Header, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from PIL import Image
 from fastapi.templating import Jinja2Templates
 
@@ -889,3 +889,63 @@ def _voices2_act(code, vw2_session, body):
             out = voices.finalise(conn, store, user, run, outputs, body['job_id'], body.get('quote') or '', 'page')
             return JSONResponse({'recorded': True, 'next': (out.get('next') or {}).get('stage')})
         raise Problem(404, 'NOT_FOUND', 'No such action.')
+
+
+# ---------- public mobile shoot card (`/shoot/{token}`, design/229) ----------
+
+SHOOT_HEADERS = {
+    'Cache-Control': 'no-store',
+    'X-Robots-Tag': 'noindex, nofollow',
+    'Referrer-Policy': 'no-referrer',
+}
+
+
+@router.get('/shoot/{token}', response_class=HTMLResponse)
+def public_shoot_card(token: str):
+    from . import shotlist
+    from .storage import storage
+    try:
+        html_doc = shotlist.load_public_card(storage(), token)
+        return HTMLResponse(html_doc, status_code=200, headers=SHOOT_HEADERS)
+    except Problem as exc:
+        msg = _html_escape(exc.message)
+        err_html = (
+            '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<title>Shoot Card Unavailable</title>'
+            '<style>body{font:16px/1.45 system-ui,sans-serif;background:#f1f5f9;color:#0f172a;padding:28px 16px;margin:0;}'
+            '.card{max-width:420px;margin:24px auto;background:#fff;border-radius:14px;padding:20px;border:1px solid #cbd5e1;}</style>'
+            f'</head><body><div class="card"><h2>Shoot card unavailable</h2><p>{msg}</p></div></body></html>'
+        )
+        return HTMLResponse(err_html, status_code=exc.status, headers=SHOOT_HEADERS)
+
+
+def _html_escape(s: str) -> str:
+    import html as _h
+    return _h.escape(str(s or ''))
+
+
+@router.get('/shoot/{token}/notes')
+def get_public_shoot_notes(token: str):
+    from . import shotlist
+    from .storage import storage
+    return JSONResponse(shotlist.load_notes(storage(), token), headers=SHOOT_HEADERS)
+
+
+@router.post('/shoot/{token}/notes')
+async def post_public_shoot_notes(token: str, request: Request):
+    import json
+    from . import shotlist
+    from .storage import storage
+    if int(request.headers.get('content-length') or 0) > shotlist.SHOTLIST_NOTES_MAX_BYTES:
+        raise Problem(413, 'BODY_TOO_LARGE', 'Shoot card notes exceed 64 KB.')
+    raw = await request.body()
+    if len(raw) > shotlist.SHOTLIST_NOTES_MAX_BYTES:
+        raise Problem(413, 'BODY_TOO_LARGE', 'Shoot card notes exceed 64 KB.')
+    try:
+        payload = json.loads(raw or b'{}')
+    except ValueError:
+        raise Problem(422, 'SHOTLIST_NOTES', 'Invalid JSON body.') from None
+    from starlette.concurrency import run_in_threadpool
+    merged = await run_in_threadpool(shotlist.save_notes, storage(), token, payload)
+    return JSONResponse(merged, headers=SHOOT_HEADERS)

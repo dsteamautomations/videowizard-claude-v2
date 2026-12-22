@@ -12,7 +12,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import Response as RawResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import analysis_jobs, auth, brandlib, connect, core, corrections, drawings, elevenlabs, film, files, guide, jobs, library, runlog, visuals_stage, voices, web, worker
+from . import analysis_jobs, auth, brandlib, connect, core, corrections, drawings, elevenlabs, film, files, guide, jobs, library, runlog, shotlist, visuals_stage, voices, web, worker
 from .stage2 import stage as stage2
 from .stage3 import assembly as stage3, delivery as deliv
 from .stage3 import assembly as stage3, delivery as deliv
@@ -831,6 +831,64 @@ def convert_run(body: Conversion, user=User, conn=DB):
 def clients(search: str = '', user=User):
     term = search.strip().lower()
     return Response([r for r in auth.client_directory() if not term or term in r['client_name'].lower()][:50])
+
+
+class ShotlistPrepare(Strict):   # design/229: read-only pre-shoot prepare (no run, no DB writes)
+    client: str | None = Field(default=None, max_length=200)
+    new_client: str | None = Field(default=None, max_length=200)
+
+
+class ShotlistPublish(Strict):   # design/229: storage-backed mobile `/shoot/<token>` publish (zero DB tables)
+    title: str = Field(min_length=1, max_length=200)
+    client_id: str = Field(default='', max_length=200)
+    client_name: str = Field(min_length=1, max_length=200)
+    shots_count: int = Field(default=0, ge=0, le=200)
+    must_have_count: int = Field(default=0, ge=0, le=200)
+    html: str = Field(min_length=40)
+    token: str | None = Field(default=None, max_length=64)
+
+
+class ShotlistRevoke(Strict):
+    token: str = Field(min_length=20, max_length=64)
+
+
+def shotlist_size_guard(request: Request):
+    if int(request.headers.get('content-length') or 0) > shotlist.SHOTLIST_PUBLISH_MAX_BYTES:
+        raise Problem(413, 'BODY_TOO_LARGE', f'Shoot card HTML exceeds {shotlist.SHOTLIST_PUBLISH_MAX_BYTES // (1024 * 1024)} MB.')
+
+
+def _request_origin(request: Request) -> str:
+    proto = (request.headers.get('x-forwarded-proto') or request.url.scheme or 'https').split(',')[0].strip()
+    host = (request.headers.get('x-forwarded-host') or request.headers.get('host') or request.url.netloc or '').split(',')[0].strip()
+    return f'{proto}://{host}' if host else settings().APP_ORIGIN
+
+
+@app.post('/api/shotlist/prepare')
+def post_shotlist_prepare(body: ShotlistPrepare, user=User, conn=DB):
+    return Response(shotlist.prepare(conn, client=body.client, new_client=body.new_client))
+
+
+@app.post('/api/shotlist/publish', dependencies=[Depends(shotlist_size_guard)])
+def post_shotlist_publish(body: ShotlistPublish, request: Request, user=User):
+    return Response(
+        shotlist.publish_card(
+            storage(),
+            user,
+            html=body.html,
+            title=body.title,
+            client_name=body.client_name,
+            client_id=body.client_id,
+            shots_count=body.shots_count,
+            must_have_count=body.must_have_count,
+            token=body.token,
+            origin=_request_origin(request),
+        )
+    )
+
+
+@app.post('/api/shotlist/revoke', dependencies=[Depends(size_guard)])
+def post_shotlist_revoke(body: ShotlistRevoke, user=User):
+    return Response(shotlist.revoke_card(storage(), user, body.token))
 
 
 @app.get('/api/runs')

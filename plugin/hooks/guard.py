@@ -65,11 +65,29 @@ def runs_dir(cwd):
     return Path(os.environ.get('VW2_RUNS') or cwd / 'runs').resolve()
 
 
+def shotlists_dir(cwd):
+    return Path(os.environ.get('VW2_SHOTLISTS') or runs_dir(cwd).parent / 'shotlists').resolve()
+
+
 def active_run(cwd):
     runs = runs_dir(cwd)
     marker = runs / '.active'
     code = marker.read_text(encoding='utf-8').strip() if marker.exists() else ''
     return (runs / code).resolve() if code else None
+
+
+def active_shotlist(cwd):
+    shots = shotlists_dir(cwd)
+    marker = shots / '.active'
+    slug = marker.read_text(encoding='utf-8').strip() if marker.exists() else ''
+    if not slug or slug in ('.', '..') or '/' in slug or '\\' in slug:
+        return None
+    target = (shots / slug).resolve()
+    return target if shots in target.parents else None
+
+
+def allowed_workspaces(cwd):
+    return [p for p in (active_run(cwd), active_shotlist(cwd)) if p is not None]
 
 
 def web_permission(cwd, tool, inp):
@@ -98,9 +116,12 @@ def web_permission(cwd, tool, inp):
 
 
 def own_record(target, cwd):
-    """design/48 O.4: guard.log anywhere, the run's manifest.json at its root, runs/.active."""
-    run = active_run(cwd)
-    return target.name == 'guard.log' or (run is not None and target == run / 'manifest.json') or target == runs_dir(cwd) / '.active'
+    """design/48 O.4, design/229: guard.log anywhere, the run/shotlist manifest.json at its root, runs/.active and shotlists/.active."""
+    run, shot = active_run(cwd), active_shotlist(cwd)
+    return (target.name == 'guard.log'
+            or (run is not None and target == run / 'manifest.json')
+            or (shot is not None and target == shot / 'manifest.json')
+            or target in (runs_dir(cwd) / '.active', shotlists_dir(cwd) / '.active'))
 
 
 def decide(tool, inp, cwd, vw):
@@ -122,16 +143,16 @@ def decide(tool, inp, cwd, vw):
             return ('Blocked: one vw command per call, and nothing else in it. Found ' + ' '.join(found) + ' outside quotes. Do not join commands (&&, ;), pipe (|), '
                     "redirect (>, <, 2>&1) or use backticks or $(...); put the operator's words inside double quotes; run the next command as its own call.")
         return None
-    if tool in FILE_TOOLS:   # design/49 V5: a file inside the run may be shown to the operator
-        allowed = active_run(cwd)
-        if allowed is None:
+    if tool in FILE_TOOLS:   # design/49 V5, design/229: a file inside the active run or active shotlist may be shown to the operator
+        allowed = allowed_workspaces(cwd)
+        if not allowed:
             return 'Blocked: no active run; only files inside runs/<code>/ can be shown.'
         raw = inp.get('files') if isinstance(inp.get('files'), list) else [inp.get('path') or inp.get('file_path') or '']
         for item in raw:
             target = Path(str(item)).expanduser()
             target = (target if target.is_absolute() else cwd / target).resolve()
-            if target != allowed and allowed not in target.parents:
-                return f'Blocked: only files inside {allowed} can be shown to the operator.'
+            if not any(target == a or a in target.parents for a in allowed):
+                return f"Blocked: only files inside {', '.join(str(a) for a in allowed)} can be shown to the operator."
         return None
     if tool in READ_TOOLS:   # design/130: the plugin's own skill files (the motion references) are readable; never writable
         raw0 = inp.get('file_path') or inp.get('path') or ''
@@ -149,18 +170,18 @@ def decide(tool, inp, cwd, vw):
             if projects in t1.parents and 'tool-results' in t1.parts:
                 return None
     if tool in WRITE_TOOLS or tool in READ_TOOLS:
-        allowed = active_run(cwd)
-        if allowed is None:
+        allowed = allowed_workspaces(cwd)
+        if not allowed:
             return 'Blocked: no active run. Start or pull a run with vw first; files may only be read or written inside runs/<code>/.'
         raw = inp.get('file_path') or inp.get('notebook_path') or inp.get('path') or ''
         if not raw:
-            return f'Blocked: give a path inside {allowed} (reads and searches are limited to the active run folder).'
+            return f"Blocked: give a path inside {allowed[0]} (reads and searches are limited to the active run folder)."
         target = Path(raw).expanduser()
         target = (target if target.is_absolute() else cwd / target).resolve()
         if tool in WRITE_TOOLS and own_record(target, cwd):
             return f"Blocked: {target.name} is the tool's own record, read-only for the assistant."
-        if target != allowed and allowed not in target.parents:
-            return f'Blocked: files may only be read or written inside {allowed}.'
+        if not any(target == a or a in target.parents for a in allowed):
+            return f"Blocked: files may only be read or written inside {', '.join(str(a) for a in allowed)}."
         return None
     if tool in ALWAYS:
         return None
