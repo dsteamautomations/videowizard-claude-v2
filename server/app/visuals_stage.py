@@ -858,12 +858,16 @@ def propose(conn, store, user, run, outputs, document, answers='', pictures=None
     need(session.get('treatment'), 'Record the treatment first (`vw visuals treatment`).')   # design/65 B6
     warnings = warnings + carried_warnings(session, run, plan, outputs)   # design/207 + design/226 R3 (route_departed warning)
     warnings = warnings + palette_due(session, plan)   # design/218 B
+    note = note_change(current_plan(store, session) if session.get('current') else None, plan)   # ticket 128: read before the new version is the one in force
     new = guarded(lambda: new_version(store, run, session, plan, user, warnings, answers))
     version, identity = new['version'], new['plan_digest']
     save_session(store, run, session)
     from . import runlog
     for e in plan_log(run, plan, version):   # design/145 L3
         runlog.write(conn, e)
+    if note:
+        runlog.write(conn, {'run_id': run['id'], 'stage': 'visuals', 'kind': 'decision', 'about': 'corner note', 'rule': f'visual plan v{version}', 'entry': _short_text(note[0], 3800),
+                            'by_kind': note[1], 'by_name': (user.get('name') or '') if note[1] == 'operator' else '', 'quote': note[2], 'request_id': None})
     said = []
     for q in new['quiet']:   # release 3, C1 and C2: a change that asked nothing is a line of the log: the operator's decision when their answer carried it, else the assistant's change
         mine = q['why'] == 'answer'
@@ -883,7 +887,7 @@ def propose(conn, store, user, run, outputs, document, answers='', pictures=None
     faults = {k: c['fault'] for k, c in (session.get('spec_corrections') or {}).items() if c.get('fault')}
     shared = sorted(session.get('shared_pending') or {})
     return {'version': version, 'plan_digest': identity, 'warnings': warnings, 'routes': routes(plan, _fps(session) or 25), 'gaps': [g['gap_id'] for g in plan['gaps']],
-            **({'tell': 'Tell the operator once, in one line each, and ask nothing: ' + ' '.join(r['line'] for r in new['spec_revised'])} if new['spec_revised'] else {}),
+            **({'tell': 'Tell the operator once, in one line each, and ask nothing: ' + ' '.join([r['line'] for r in new['spec_revised']] + ([note[0]] if note else []))} if new['spec_revised'] or note else {}),
             **({'spec_not_recorded': [f"{k}: the revised spec is not recorded as approved: {f} Revise it again." for k, f in faults.items()]} if faults else {}),
             **({'kept_without_asking': said} if said else {}),
             **({'asked_again': [f"gap {g}: a label in words the plan does not hold ({'; '.join(w)}): new wording on screen is the operator's to accept (`vw visuals next`)" for g, w in new['asked'].items()]
@@ -3260,6 +3264,20 @@ def sheet_lines(element):
             + [{'check': 'nothing but the thing', 'weight': 'must', 'pass_when': f'nothing in the frame but {who} on plain ground: no setting, no other people, no other objects'}])
 
 
+STILL_STATE = {'candidate': "waits for the operator's answer", 'generating': 'is still being made', 'failed': 'failed', 'rejected': 'was rejected',
+               'superseded': 'was replaced by a newer still of its shot', 'approved': 'has no stored file'}
+
+
+def film_picture(session, pid):
+    """Ticket 129 (VW-44, 23 Dec 2026; row 637): a picture of this film by its id: the reference, else the still of an AI video shot (a copy, with
+    kind `guide_still` and its shot; a still lives under its shot, in `guides`), else None. The one lookup for every place that may be handed a
+    still's id. (Until then: only `guide._input` looked under the shots, so the same approved still was "not a reference of this run" elsewhere.)"""
+    row = (session.get('references') or {}).get(pid)
+    if row is not None:
+        return row
+    return next(({**s, 'kind': 'guide_still', 'shot_id': sid} for sid, gd in (session.get('guides') or {}).items() for s in gd.get('stills') or [] if s.get('id') == pid), None)
+
+
 def _derived(session, p):
     """A picture made from another generated picture (a keyframe or a state among its parents)."""
     return any((session['references'].get(q.get('id')) or {}).get('kind') in ('keyframe', 'state') for q in (p.get('generation') or {}).get('parents') or [])
@@ -5412,7 +5430,12 @@ def generate_image(conn, store, user, run, outputs, body, round_set=False):
         body = {**body, 'prompt': with_composed(body['prompt'], block.format(name=element.get('name') or body['element_id']))}
     if body['kind'] == 'sheet' and body['element_id'] != STYLE and not is_set:   # design/119 rule 2: the server's lines on a reference sheet (not on a kept set: no labels in a picture)
         body = {**body, 'prompt': with_composed(body['prompt'], sheet_block(element))}
-    parents = [session['references'].get(p) for p in body.get('parents') or []]
+    # ticket 129: a start or end picture ordered for a named shot may be made from an approved still of an AI video shot (not a golden picture, not a fix: those keep their own parents)
+    takes_stills = body['kind'] == 'keyframe' and bool(body.get('shot_id')) and not body.get('golden') and not body.get('fix_of')
+    parents = [film_picture(session, p) if takes_stills else session['references'].get(p) for p in body.get('parents') or []]
+    for p in parents:
+        if p and p.get('kind') == 'guide_still':
+            need(p.get('status') == 'approved' and p.get('key'), f"{p['id']} is a still of AI video shot {p['shot_id']} and {STILL_STATE.get(p.get('status')) or 'is ' + str(p.get('status'))}: only an approved still goes into another picture.")
     crops = body.get('crops') or {}   # design/119 rule 1: {parent id: region}; the server crops before the upload
     for pid, region in crops.items():
         need(pid in (body.get('parents') or []), f'crops names {pid}, which is not among the parents.')
@@ -5506,7 +5529,7 @@ def generate_image(conn, store, user, run, outputs, body, round_set=False):
     if named is not None:   # design/119 rule 5: a reference goes in only when its thing is in the shot (the style, the start chain and a person in frame excepted)
         allowed = set(named.get('element_ids') or []) | {body['element_id'], STYLE}
         for p in parents:
-            if p and p.get('element_id') not in allowed and p.get('kind') not in ('keyframe', 'state'):
+            if p and p.get('element_id') not in allowed and p.get('kind') not in ('keyframe', 'state', 'guide_still'):   # ticket 129: a still is a picture of a scene, not of one thing
                 nm = next((e.get('name') for e in plan['elements'] if e['id'] == p.get('element_id')), p.get('element_id'))
                 need(False, f"{p['id']} is a picture of {p.get('element_id')} ({nm}), which is not in shot {named['id']}: add the element to the shot's element_ids or leave the picture out.")
     if body['kind'] == 'keyframe':
@@ -5795,7 +5818,7 @@ def _graphic_lines(session, plan, body, parents, answer, named=None):
             name = f"{r['part']} {r['measure']}"
             lines.append({'check': 'unknown: ' + name, 'pass_when': f'no figure is shown for the {name}', 'weight': 'must'} if r['status'] == 'unknown' else
                          {'check': f"size: {name} {r['size']}", 'pass_when': f"any figure shown for the {name} reads {r['size']}, and its proportion to the other parts looks right", 'weight': 'should'})
-        if spec.get('label'):
+        if spec.get('label') and not (note_off(plan) and corner_note(spec)):   # ticket 128: a film that leaves the corner note out is not checked for its words on a picture
             lines.append({'check': 'label: ' + spec['label'], 'pass_when': f"the drawing carries the words \"{spec['label']}\"", 'weight': 'must'})
         if view_line(sh):   # design/111 F19
             lines.append(view_line(sh))
@@ -6094,7 +6117,8 @@ def _queue_image(conn, store, session, run, outputs, element, body, parents, ans
     given = list(body.get('given') or [])   # S29: the operator's reference pictures for this try, after the film's own and the look board
     request = {'kind': 'image', 'op': op, 'provider': provider, 'model': model, 'prompt': body['prompt'] + board_line + given_lines(given, len(parents) + bool(board)), 'size': size,
                **({'background': 'transparent'} if body['kind'] == 'component' and provider == 'openai' else {}), **({'chroma_key': True} if body['kind'] == 'component' and provider == 'gemini' else {}),
-               'quality': body.get('quality') or 'high', 'parents': [cropped_parent(store, run, p, (body.get('crops') or {}).get(p['id'])) for p in parents] + ([board] if board else []) + given,
+               # ponytail: a still among the parents carries `look`, the mark that already means "not a reference of the run" to the model's check (image_check), so no worker code changes; give a still its own mark when a reader must tell it from the look board
+               'quality': body.get('quality') or 'high', 'parents': [{**cropped_parent(store, run, p, (body.get('crops') or {}).get(p['id'])), **({'look': True} if p.get('kind') == 'guide_still' else {})} for p in parents] + ([board] if board else []) + given,
                **({'set': True, 'views': list(body.get('views') or [])} if body.get('set') else {}), **({'search': True} if body.get('search') else {}),   # design/151; section 13: the views, one per turn
                **({'view_names': list(body['view_names'])} if body.get('set') and body.get('view_names') else {}),   # design/211: the short name of each view, written on its picture
                **({'edit': body['edit']} if body.get('edit') else {}),   # Minor corrections as an edit: the turns of the conversation (ref_sets._edit_order)
@@ -6305,7 +6329,11 @@ def set_push_place(store, user, run, outputs, shot_id, x=None, y=None, quote='',
 def approve_reference(store, user, run, outputs, ref_id, sha256, quote, conn=None, push_to=None, push_off=None):
     session = session_of(store, run, outputs)
     row = session['references'].get(ref_id)
-    need(row and row['status'] in ('candidate', 'approved'), f"{ref_id} is {(row or {}).get('status') or 'unknown'}: " + (   # correction 2 C (VW-26): the way back is named
+    st = None if row else film_picture(session, ref_id)   # ticket 129: a still's id: said as what it is (until then: "unknown")
+    need(not (st and st.get('status') == 'approved'), f"{ref_id} is the approved still of AI video shot {(st or {}).get('shot_id')}: it is approved already, under its shot; there is nothing to approve here.")
+    need(not (st and st.get('status') == 'candidate'), f"{ref_id} is a still of AI video shot {(st or {}).get('shot_id')}, not a reference: the operator answers it on its card in the chat (`vw visuals next`), "
+                                                         f"or with their words `vw guide approve --shot {(st or {}).get('shot_id')} --still {ref_id} --sha <its sha256> --quote \"<their words>\"`.")
+    need(row and row['status'] in ('candidate', 'approved'), f"{ref_id} is {(row or st or {}).get('status') or 'unknown'}: " + (   # correction 2 C (VW-26): the way back is named
         f'approve it again with `vw visuals approve --ref {ref_id} --again --quote "…"` while no later step has used it.' if (row or {}).get('status') == 'rejected'
         else 'only a candidate or approved picture is approved.'))
     _no_question(session, ref_id, made_for(session, row))   # design/110 rule 0
@@ -7844,6 +7872,32 @@ def corner_note(spec):
     return str((spec or {}).get('label') or '').strip() if (spec or {}).get('illustrative') else ''
 
 
+def note_off(plan):
+    """Ticket 128 (VW-44, 23 Dec 2026; row 636): the film leaves the corner note out: the plan holds the operator's own words for it
+    (`corner_note_off`). `corner_note` still gives the note's words, for everything that must know them (the label that is not a text on screen).
+    (Until then: the note was drawn on every illustrative drawing and no film could leave it out.)"""
+    return bool(str((plan or {}).get('corner_note_off') or '').strip())
+
+
+def noted_shots(plan):
+    """Ticket 128: the drawn shots whose spec carries a corner note, in the film's order: the ones to render again when the film's switch changes."""
+    return [sh['id'] for gap in plan.get('gaps') or [] for scene in all_scenes(gap) for sh in scene['shots'] if sh.get('visual_type') == 'drawn' and corner_note(sh.get('drawing_spec'))]
+
+
+def note_change(before, plan):
+    """Ticket 128: what a proposal says when the film's corner-note switch appears, changes or is gone against the plan in force: (the log's
+    line, whose decision it is, the operator's words), else None. A plan that comes back without the field (an older file, a rebuilt join) is said too:
+    the note never comes back unseen."""
+    was, now = (str((p or {}).get('corner_note_off') or '').strip() for p in (before, plan))
+    if was == now:
+        return None
+    shots = noted_shots(plan)
+    again = (f" Render again (free): {', '.join(shots)}; a render made before this change is the older one." if shots else '')
+    if now:
+        return ('The film shows no corner note ("illustrative, not to scale") on its drawings, on the operator\'s words; the plan still says which drawings are not to scale.' + again, 'operator', now)
+    return ('The plan no longer holds the operator\'s words against the corner note: the corner note is drawn again on every illustrative drawing.' + again, 'assistant', '')
+
+
 def ground_colour(plan, run):
     """design/221 rows 1 and 9: the film's ground: the colour the plan's palette, then the film record's colours, names for the ground (background,
     paper, canvas, page); '' when none is named."""
@@ -8297,7 +8351,7 @@ def _motion_request(store, session, run, shot_id, sha=None):
     exact = Fraction(frames) / Fraction(str(fps))
     labels = sm.get('labels') or [] if plans else []
     finish = motion.finish_in_force(motion.finish_of(files)[0], off=bool((session.get('motion_finish_off') or {}).get(shot['id'])))   # design/186: only when there is one, so an older shot's request is unchanged
-    note = corner_note(spec)   # design/221 row 9: from the spec, so a project not yet named in the plan gets it too
+    note = '' if note_off(plan) else corner_note(spec)   # design/221 row 9: from the spec, so a project not yet named in the plan gets it too; ticket 128: not when the film leaves it out (the one place that decides whether it is drawn)
     note_fonts = list(dict.fromkeys(list(film_font_files(run)) + ([Path(session['font']['name']).name] if session.get('font') else []) + ['NotoSans-Variable.ttf']))
     parts = parts_in_force(session, files)   # design/221 row 1: the approved parts it places, pasted by the server; a changed one changes this request
     return shot, spec, files, {

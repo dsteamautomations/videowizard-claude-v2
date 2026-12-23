@@ -71,7 +71,7 @@ def test_a_difference_of_nothing_to_nothing_is_not_listed(a, b, lines):
 
 # ---------- B1.2 ----------
 
-FIELDS = {'Beat': 11, 'Change': 2, 'Choice': 9, 'ClaimOut': 2, 'Dimension': 7, 'DrawingSpec': 8, 'DrawnAction': 8, 'Element': 12, 'Foundation': 9, 'Gap': 10, 'Gaze': 3, 'GraphicState': 3, 'GraphicStyle': 5, 'Group': 5, 'Heading': 3, 'ImageOut': 2, 'Landmark': 2, 'MaterialSpec': 12, 'MotionCue': 3, 'MotionScene': 3, 'ObjectInFrame': 3, 'Plan': 8, 'Position': 4, 'Prop': 4, 'PropEnd': 3, 'PushTo': 2, 'Rule': 4, 'Scene': 16, 'Shot': 58, 'SignOfUse': 2, 'SourceCandidate': 7, 'State': 7, 'Subject': 9, 'SvgScene': 2, 'VisualFact': 8, 'WarningAnswer': 2}   # the fields of every part of the plan on 3 Dec 2026
+FIELDS = {'Beat': 11, 'Change': 2, 'Choice': 9, 'ClaimOut': 2, 'Dimension': 7, 'DrawingSpec': 8, 'DrawnAction': 8, 'Element': 12, 'Foundation': 9, 'Gap': 10, 'Gaze': 3, 'GraphicState': 3, 'GraphicStyle': 5, 'Group': 5, 'Heading': 3, 'ImageOut': 2, 'Landmark': 2, 'MaterialSpec': 12, 'MotionCue': 3, 'MotionScene': 3, 'ObjectInFrame': 3, 'Plan': 9, 'Position': 4, 'Prop': 4, 'PropEnd': 3, 'PushTo': 2, 'Rule': 4, 'Scene': 16, 'Shot': 58, 'SignOfUse': 2, 'SourceCandidate': 7, 'State': 7, 'Subject': 9, 'SvgScene': 2, 'VisualFact': 8, 'WarningAnswer': 2}   # the fields of every part of the plan on 3 Dec 2026
 
 
 def test_a_new_field_anywhere_in_the_plan_is_decided_before_it_ships():
@@ -82,6 +82,7 @@ def test_a_new_field_anywhere_in_the_plan_is_decided_before_it_ships():
     now = {n: len(c.model_fields) for n, c in vars(VC).items() if inspect.isclass(c) and issubclass(c, VC.Model) and c is not VC.Model and c.__module__ == VC.__name__}
     assert now == FIELDS, 'the plan has a new field: ' + ', '.join(f'{n} {FIELDS.get(n)} -> {now.get(n)}' for n in sorted(set(now) | set(FIELDS)) if now.get(n) != FIELDS.get(n))
     assert set(V.LATER_FIELDS) <= set(VC.Shot.model_fields)
+    # Plan 8 -> 9 (ticket 128, 23 Dec 2026): `corner_note_off`, at the top of the plan: stored only when it holds words and in no gap's digest (test_ticket128_corner_note_off_pure)
 
 
 # ---------- B1.4: an answer to a decision that was shown before is taken in any order ----------

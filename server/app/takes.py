@@ -261,12 +261,15 @@ def render_due(session, plan):
 
 def _card_waits(g):
     """A card of this shot waits in the chat: a still to approve. (Until 25 Nov 2026 also its layout drawing, once the check passed; retired, A1.)"""
-    return any(s.get('status') == 'candidate' and s.get('guide_sha256') == g.get('sha256') and s.get('key') for s in g.get('stills') or [])
+    from . import guide
+    return bool(guide.waiting_still(g))   # ticket 127: as the chat asks it
 
 
 def _still_checking(session, g, now=None):
     """Release 1, A1: a still of the shot waits for Claude's look (`pictures.start_offered`): its card is not in the chat yet."""
-    return any(s.get('status') == 'candidate' and s.get('guide_sha256') == g.get('sha256') and s.get('key') and not P.start_offered(session, s, now) for s in g.get('stills') or [])
+    from . import guide
+    s = guide.waiting_still(g)
+    return bool(s and not P.start_offered(session, s, now))
 
 
 def question_open(session, shot_id):

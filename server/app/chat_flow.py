@@ -2282,7 +2282,7 @@ def _guide_items(ctx):
     for sid in [sid for sid in shots if sid in session['guides'] and V.route_of(shots[sid]) == 'video']:   # the critic's point 3: only the shots that are AI video today
         g = session['guides'][sid]
         title = V.coded(shot_names, sid)
-        still = next((s for s in g.get('stills') or [] if s.get('status') == 'candidate' and s.get('guide_sha256') == g['sha256'] and s.get('key')), None)
+        still = guide.waiting_still(g)   # ticket 127: the newest finished still, while it waits
         if still and not P.start_offered(session, still):
             checking = True   # a still is with Claude's look: its card comes first, so the words to shoot wait for it (30 minutes at most: then it is shown as not checked)
             continue   # release 1, A1: step 7's still is checked by Claude's look first; its card comes with the look, or after 30 minutes as not checked

@@ -552,9 +552,9 @@ def starts_due(session, plan):
     the guide as it is, with no look of its content yet. Only on a film whose round is v2, as every picture Claude checks."""
     if not plan or not V.round_v2(session):
         return []
-    from . import takes
+    from . import guide, takes
     return [(takes.name_of(gap, sh, n, of), sh, g, st) for gap, sh, n, of in takes.video_shots(plan, session) for g in [(session.get('guides') or {}).get(sh['id']) or {}]
-            for st in g.get('stills') or [] if st.get('status') == 'candidate' and st.get('key') and st.get('sha256') and st.get('guide_sha256') == g.get('sha256') and not looked(st)]
+            for st in [guide.waiting_still(g)] if st and st.get('sha256') and not looked(st)]   # ticket 127: only the still that waits (until then: every candidate, also an old one under an approved still)
 
 
 def start_offered(session, still, now=None):
@@ -634,6 +634,7 @@ def looks_due(store, run, outputs, take_rows=None):
     if stamp(session, plan) | asked(session, plan):
         V.save_session(store, run, session)
     out = []
+    made = {x['id']: x['key'] for gd in (session.get('guides') or {}).values() for x in gd.get('stills') or [] if x.get('status') == 'approved' and x.get('key')}   # the critic's point 6: a later still of a scene is made from the scene's approved stills, which are not references
     for r in due(session, plan):
         inputs = [{'ref': p.get('id'), 'role': 'step before' if r.get('kind') == 'state' and (session['references'].get(p.get('id')) or {}).get('kind') == 'state' else
                    'scene' if (session['references'].get(p.get('id')) or {}).get('kind') == 'frame' else 'parent'} for p in (r.get('generation') or {}).get('parents') or [] if p.get('id')]
@@ -643,8 +644,8 @@ def looks_due(store, run, outputs, take_rows=None):
             inputs += [{'ref': s['id'], 'role': 'scene'} for s in scene_pictures(session, plan, r)]
         out.append({'ref': r['id'], 'sha10': str(r['sha256'])[:10], 'kind': r.get('kind'), 'name': name_of(session, plan, r), 'shot_id': V.made_for(session, r),
                     **({'n': step_of(session, r)} if r.get('kind') == 'state' else {}), 'key': _big(store, session, r['id']),
-                    'inputs': [{**i, 'key': _big(store, session, i['ref'])} for i in inputs], 'request': (r.get('generation') or {}).get('prompt') or '', 'lines': lines(session, plan, r)})
-    made = {x['id']: x['key'] for gd in (session.get('guides') or {}).values() for x in gd.get('stills') or [] if x.get('status') == 'approved' and x.get('key')}   # the critic's point 6: a later still of a scene is made from the scene's approved stills, which are not references
+                    'inputs': [{**i, 'key': _big(store, session, i['ref']) or made.get(i['ref'])} for i in inputs],   # ticket 129: a start picture made from an approved still: Claude's look is handed the still's file
+                    'request': (r.get('generation') or {}).get('prompt') or '', 'lines': lines(session, plan, r)})
     for name, sh, g, st in starts_due(session, plan):   # release 1, A1: step 7's still: the picture, its overlay on the layout, the layout alone, the pictures it was made from
         out.append({'ref': st['id'], 'sha10': str(st['sha256'])[:10], 'kind': 'start', 'name': name, 'shot_id': sh['id'], 'key': st['key'],
                     'inputs': [{'ref': role, 'role': role, 'key': k} for role, k in (('overlay', st.get('overlay_key')), ('layout', (g.get('render') or {}).get('frame1_key'))) if k]

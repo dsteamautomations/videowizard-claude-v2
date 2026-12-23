@@ -427,6 +427,9 @@ class Plan(Model):
     gaps: list[Gap] = Field(default_factory=list, max_length=500)
     open_questions: list[str] = Field(default_factory=list, max_length=50)
     visual_facts: list[VisualFact] = Field(default_factory=list, max_length=100)   # design/91 N6
+    # Ticket 128 (row 636): at the top of the plan, so no gap's digest reads it and no accepted gap is asked again.
+    corner_note_off: str = Field(default='', max_length=300, description="The operator's own words that this film shows no corner note (\"illustrative, not to scale\") on its drawings. "
+                                 'Set only on their ruling, word for word; leave it out otherwise. The label and `illustrative` of a drawing spec stay as they are.')
 
 
 def _dimension_needs(label, dims, research=True):
@@ -1341,6 +1344,9 @@ def _validate_plan(document, source_gaps, fps=None, film_frames=None, frozen_lim
                     shot.pop('supplied', None)
     if not result.get('images_not_used'):
         result.pop('images_not_used', None)
+    result['corner_note_off'] = str(result.get('corner_note_off') or '').strip()   # ticket 128: the operator's words; none: the key is not stored, so a film without it keeps the plan it has
+    if not result['corner_note_off']:
+        result.pop('corner_note_off')
     warnings.extend(supplied_warnings(result))
     warnings.extend(unknown_answers(result))   # idle set of 5 Dec 2026 (item 12): said here once, never by the later calls of answer_warnings
     answer_warnings(result, warnings)   # design/124 Change 7

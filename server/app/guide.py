@@ -434,9 +434,7 @@ def _input(store, run, session, shot_id, p, people):
     """One input picture of a still: an approved reference of the film, or an approved still of this film's guides (a crop of the scene's first still).
     design/207 (D1): a picture of a person goes in only as it would into any other picture (VS.person_picture_refused; people: {person id: name})."""
     pid = p.get('id')
-    row = (session.get('references') or {}).get(pid)
-    if row is None:
-        row = next((s for g in (session.get('guides') or {}).values() for s in g.get('stills') or [] if s['id'] == pid), None)
+    row = VS.film_picture(session, pid)   # ticket 129: the one lookup (a reference, else a still of a shot)
     need(row is not None, f'{pid} is not a picture of this film.')
     need(row.get('status') == 'approved' and row.get('key'), f'{pid} is not approved; only approved pictures go into a still.')
     need(not VS.person_picture_refused(session, people, row), VS.person_picture_refused(session, people, row))
@@ -588,6 +586,14 @@ SHOOT_REFUSED = '{name} ({shot}): its take was not ordered: {words} When that is
 SHOOT_WAITS = '{name} ({shot}): its picture is approved and everything for its take is ready, but its take is not ordered: the operator has not given the word for it. On their word: `vw guide shoot --shot {shot} --quote "…"`.'
 
 
+def waiting_still(g):
+    """Ticket 127 (VW-44, 23 Dec 2026; row 635): the still of this shot that waits for the operator's answer: the newest finished still of the
+    scene as it is, and only while it is a candidate. A repair that landed is asked, not the still it repairs; under a newer approved still an
+    older candidate is never asked again, also in a record written before this. (Until then: the oldest candidate, so a repair never got its card.)"""
+    s = next((s for s in reversed(g.get('stills') or []) if s.get('status') in ('candidate', 'approved') and s.get('guide_sha256') == g.get('sha256') and s.get('key')), None)
+    return s if s and s['status'] == 'candidate' else None
+
+
 def approve_still(conn, store, user, run, outputs, shot_id, still_id, sha256, quote, shoot=False):
     """The operator approves the exact file. One approved still per guide. Release 1 of 27 Nov 2026, phase 4 part B (SK: one approving button):
     with `shoot` the approval is also the operator's word for the paid first take (the price is on the card they answered): `order_due` orders it
@@ -603,8 +609,8 @@ def approve_still(conn, store, user, run, outputs, shot_id, still_id, sha256, qu
         raise Problem(409, 'REFERENCE_MISMATCH', 'The still changed since it was looked at; look at the current file and approve that.')
     need(s.get('overlay_key'), 'This still is not ready yet: its check has not got its files. Run `vw guide status` and try again.')
     need(s.get('guide_sha256') == g['sha256'], 'The scene changed since this still was made; make the still again from the current guide.')
-    for other in g['stills']:
-        if other is not s and other.get('status') == 'approved':
+    for other in g['stills']:   # ticket 127 (row 635): a waiting still is retired too, never one being made (it is paid: it lands as a card). (Until then: only an approved one, so a still that was repaired stayed a waiting decision.)
+        if other is not s and other.get('status') in ('approved', 'candidate'):
             other['status'] = 'superseded'
     s.update(status='approved', approval={'by': user['id'], 'by_name': user.get('name') or '', 'at': now(), 'sha256': sha256, 'quote': VS.said(quote, 'Approved', user), **({'shoot': True} if shoot else {})})
     VS.save_session(store, run, session)
