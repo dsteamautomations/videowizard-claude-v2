@@ -204,17 +204,9 @@ def gaps_source(store, outputs):
 
 # ---------- direction ----------
 
-def prepare(conn, store, user, run, outputs):
-    session = session_of(store, run, outputs, create=True)
-    new = not session.get('updated_at') and not session.get('cap_inr') and not session.get('cap_from')   # never saved (save_session stamps it) and no limit yet: read from the session itself, never from a second storage call that may fail
-    if new or session.get('cap_from') == 'length':   # design/207: a new film's limit follows its length and only ever rises with it; a film in progress and the owner's figure are left alone
-        session.update(cap_inr=max(float(session.get('cap_inr') or 0), cap_for(film_seconds(session, outputs))), cap_from='length')
-    mark_kept(session, run)   # design/151 hotfix: the kept decision from the first step
-    session.setdefault('library_version', library.latest())   # design/68 L2: the library a run reads, kept like the procedure version
-    procedure = core.procedure_for(run, STAGE)
-    brief = next((o for o in outputs if o['stage'] == 'brief' and o['unit'] is None), None)
-    script = next((o for o in outputs if o['stage'] == 'script' and o['unit'] is None), None)
-    intake = next((o for o in outputs if o['stage'] == 'intake' and o['unit'] is None), None)
+def clip_logs(store, outputs):
+    """The known world and the log of every analysed clip. A photo's analysis (image-log-v1) is skipped: photos reach the step through
+    client_images_for_visuals (ticket 130, row 643). Any other format is refused."""
     world, logs = [], {}
     for o in outputs:
         if o['stage'] == 'analysis' and not o['summary'].get('excluded'):
@@ -226,8 +218,23 @@ def prepare(conn, store, user, run, outputs):
                     logs[o['unit']] = log   # design/88: movement and contrast per clip
                     world.append({'clip': o['unit'], 'entities': log.get('entities'), 'unavailable_or_uncertain': log.get('unavailable_or_uncertain'),
                                   'landmarks': sorted({l for s in log.get('sub_clips') or [] for l in (s.get('continuity_and_story') or {}).get('world_landmarks_and_props', [])})})
-                else:   # design/125: the version-1 evidence contract is retired
+                elif doc.get('contract_version') != 'image-log-v1':   # design/125: the version-1 evidence contract is retired
                     raise Problem(409, 'RETIRED', f"Clip {o['unit']}: the version-1 evidence contract is retired; analysis uses the clip log (clip-log-v1).")
+    return world, logs
+
+
+def prepare(conn, store, user, run, outputs):
+    session = session_of(store, run, outputs, create=True)
+    new = not session.get('updated_at') and not session.get('cap_inr') and not session.get('cap_from')   # never saved (save_session stamps it) and no limit yet: read from the session itself, never from a second storage call that may fail
+    if new or session.get('cap_from') == 'length':   # design/207: a new film's limit follows its length and only ever rises with it; a film in progress and the owner's figure are left alone
+        session.update(cap_inr=max(float(session.get('cap_inr') or 0), cap_for(film_seconds(session, outputs))), cap_from='length')
+    mark_kept(session, run)   # design/151 hotfix: the kept decision from the first step
+    session.setdefault('library_version', library.latest())   # design/68 L2: the library a run reads, kept like the procedure version
+    procedure = core.procedure_for(run, STAGE)
+    brief = next((o for o in outputs if o['stage'] == 'brief' and o['unit'] is None), None)
+    script = next((o for o in outputs if o['stage'] == 'script' and o['unit'] is None), None)
+    intake = next((o for o in outputs if o['stage'] == 'intake' and o['unit'] is None), None)
+    world, logs = clip_logs(store, outputs)
     media = next((o for o in outputs if o['stage'] == 'media' and o['unit'] is None), None)   # design/88: measured, not asked
     session['footage_measured'] = FM.measure(((media or {}).get('summary') or {}).get('clips') or [], logs, ((media or {}).get('summary') or {}).get('shot_on'))   # design/146
     session['clip_safe_zoom'] = {cid: float(log.get('max_safe_zoom_limit') or 1.0) for cid, log in logs.items()}   # design/89 H4: how far a reuse may be cropped
