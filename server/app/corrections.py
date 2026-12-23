@@ -1,6 +1,6 @@
 """design/223 (SK, 22 Nov 2026): the versions of a take. The first take is made once at 360p and shown as it is. The operator accepts it or says
 what is wrong, in plain words; the assistant chooses the route (`RULE`, the one place the rule is written) and sends it here; every version is
-720p. An accepted 360p take gets its full-size copy (`copy_text`, `COPY_WAY`: the one place to change how). Nobody checks a video: the frames
+1080p (SK, 23 Dec 2026, design/230; until then 720p). An accepted 360p take gets its final version from the take and its start picture (`copy`, `copy_text`, `COPY_WAY`). Nobody checks a video: the frames
 the server keeps of each are only for the assistant to choose the route and to place the cut.
 
 One flow, two front ends: the page's answers and the chat's reach this module through `takes.answer`; the assistant's route through `send`.
@@ -24,10 +24,10 @@ from .errors import Problem
 from .visual_contract import need
 
 # ---------- the settings, each in one place ----------
-VERSION_SIZE = '720p'               # every version (an edit, a remake, the full-size copy); 1080p on SK's word
+VERSION_SIZE = '1080p'              # every version (an edit, a remake, the final version of an accepted take). SK, 23 Dec 2026 (design/230); until then 720p, stretched to 1080 in the film
 CLIP_MIN_S, CLIP_MAX_S = 1.0, 3.0   # a remake's clip: from the video's start to just before the fault
 PICTURES_MAX, PICTURE_SIDE = 6, 1536
-COPY_WAY = 'edit'                   # how an accepted 360p take gets its full-size video; SK will test another way (the first seconds as a reference)
+COPY_WAY = 'edit'                   # how an accepted 360p take gets its final version: the whole take, its start picture and the words (tested 23 Dec 2026, shots 11.7 and 13.2 of VW-43)
 ROUTES = ('edit', 'remake', 'both', 'first_take', 'none')
 OPEN = ('queued', 'running', 'submitted', 'storage_pending', 'submission_unknown')
 HOW = guide.HOW
@@ -59,6 +59,10 @@ W = {
     'copy': ('Edit the video. Make only this change: the picture becomes true {to} footage with sharp, fine detail: skin, cloth, surfaces, textures and edges '
              'as a camera records them at {to}. The video given is a small {was} picture; do not simply enlarge it.\n\n'
              'Keep everything else exactly the same, frame for frame: the people and what they do, every object, the place, the camera, the light and the timing.'),
+    # design/230 (SK, 23 Dec 2026): said after the copy's first paragraph when the take's start picture is sent with it; the sentence of the test on shot 13.2
+    'copy_picture': ('The image is this same shot as a sharp photograph, the first frame of the video: take the face, the skin, the cloth and the fine detail '
+                     'of every surface from the image.'),
+    'picture_job': 'the start picture of the shot', 'log_no_picture': 'the start picture of the accepted take is not in the store: its final version is made from the video and the words only',
     'remake_open': 'Make a new {s}-second video that begins as the reference video does.', 'remake_close': 'One continuous shot. No cut. No dialogue. No music.',
     'no_correction': 'No correction of {shot} waits for its route: the operator has said nothing is wrong with its video, or its route was already sent (`vw guide corrections`).',
     'being_made': 'A video of this shot is being made: say it again when it is back.',
@@ -90,8 +94,9 @@ def size_of(job):
 
 
 def final(job):
-    """A video the film can take: one at the version size. A 360p take never goes into the film."""
-    return size_of(job) == VERSION_SIZE
+    """A video the film can take: any but one at the first take's size. A 360p take never goes into the film; a 720p version made before design/230
+    (a film in progress on 23 Dec 2026) stays final and is never made again."""
+    return size_of(job) != video_generators.GUIDE['resolution']
 
 
 def price(seconds, calls=1):
@@ -106,9 +111,11 @@ def edit_text(changes, keep):
     return head + '\n\n' + W['keep'].format(keep=' '.join(str(keep).split()).rstrip('.'))
 
 
-def copy_text(was=None, to=None):
-    """The words of the full-size copy of an accepted take: `was` is the take's size, `to` the size of a version (both from the settings)."""
-    return W['copy'].format(was=was or video_generators.GUIDE['resolution'], to=to or VERSION_SIZE)
+def copy_text(was=None, to=None, picture=False):
+    """The words of the final version of an accepted take: `was` is the take's size, `to` the size of a version (both from the settings);
+    `picture`: the take's start picture goes with it, and the words say what it is for."""
+    first, keep = W['copy'].format(was=was or video_generators.GUIDE['resolution'], to=to or VERSION_SIZE).split('\n\n')
+    return first + (' ' + W['copy_picture'] if picture else '') + '\n\n' + keep
 
 
 def remake_text(seconds, picture_jobs, prompt):
@@ -308,15 +315,29 @@ def copied(g, job):
     return any(c.get('route') == 'copy' and c['job_id'] == str(job['id']) for c in rows(g))
 
 
+def start_picture(store, job):
+    """The start picture an accepted take was made from, as a version's picture: read from the take's own request. None when the request names none
+    (a take made another way) or the file is gone from the store: the version is then made without it, and never held."""
+    still = ((VS.load_json(store, job['request'].get('request_key')) if job['request'].get('request_key') else None) or {}).get('start_image') or {}
+    if not still.get('key'):
+        return None, False
+    if not store.exists(still['key']):
+        return None, True
+    return {'id': still.get('reference_id') or 'start', 'key': still['key'], 'sha256': still.get('sha256'), 'mime_type': still.get('mime_type') or 'image/png', 'job': W['picture_job']}, False
+
+
 def copy(conn, store, user, run, session, shot_id, job, quote=''):
-    """The full-size video of an accepted 360p take: the whole take sent as an edit that asks for the same video at the version's size, with its detail
-    (`copy_text`). The caller saves the session."""
+    """The final version of an accepted 360p take: the whole take sent as an edit that asks for the same video at the version's size, with its detail
+    (`copy_text`), and the take's start picture with it (design/230). The caller saves the session."""
     g = session['guides'][shot_id]
     need(not copied(g, job), W['already'])
     c = _new(job, user, route='copy', source=_source(job))
     g.setdefault('corrections', []).append(c)
-    _go(conn, store, run, session, shot_id, c, {'kind': COPY_WAY, 'text': copy_text(size_of(job)), 'pictures': []})
+    pic, gone = start_picture(store, job)
+    _go(conn, store, run, session, shot_id, c, {'kind': COPY_WAY, 'text': copy_text(size_of(job), picture=bool(pic)), 'pictures': [pic] if pic else []})
     _log(conn, run, shot_id, W['log_copy'], user, quote, 'operator')
+    if gone:
+        _log(conn, run, shot_id, W['log_no_picture'], user, '', 'server')
     return c
 
 
@@ -487,7 +508,7 @@ def listed(store, session, plan, take_rows):
 
 def ordered(session, plan):
     """The one line the chat says after done: the full-size videos and the corrections the operator's answers ordered, with the seconds and the
-    amount (a correction at one 720p video; two, when it needs both routes, is said when its route is sent). Said once: each is marked `told`."""
+    amount (a correction at one video of the version's size; two, when it needs both routes, is said when its route is sent). Said once: each is marked `told`."""
     copies = asked = secs = 0
     for _, sh in _shots(session, plan):
         g = (session.get('guides') or {}).get(sh['id']) or {}

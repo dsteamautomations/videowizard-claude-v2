@@ -319,19 +319,22 @@ def process_image(job):
     req, jid = job['request'], str(job['id'])
     store = storage()
     raw_path = SPOOL / f'{jid}.image.json'
-    dispatched = False
+    dispatched, r = False, None   # r: no call is made when the paid answer is already saved (a job put back after a stop)
     try:
         if not raw_path.exists():
-            dispatched = True
             if req.get('provider') == 'gemini':   # design/120
-                r = _gemini_image(req, [(p['id'], store.get(p['key'])) for p in req.get('parents') or []])
+                parents = [(p['id'], store.get(p['key'])) for p in req.get('parents') or []]
+                dispatched = True
+                r = _gemini_image(req, parents)
             elif req['op'] == 'generate':
+                dispatched = True
                 r = _openai('/images/generations', json={'model': req['model'], 'prompt': req['prompt'], 'size': req['size'], 'quality': req['quality'], 'output_format': 'png', 'n': 1,
                                                          **({'background': req['background']} if req.get('background') else {})})   # design/117 P1: a component's transparent background
             else:
                 files = [('image[]', (p['id'] + '.png', store.get(p['key']), 'image/png')) for p in req['parents']]
                 if req.get('region'):   # design/111 F11: the edit is masked to its region
                     files.append(('mask', ('mask.png', region_mask(store.get(req['parents'][0]['key']), req['region']), 'image/png')))
+                dispatched = True
                 r = _openai('/images/edits', data={'model': req['model'], 'prompt': req['prompt'], 'size': req['size'], 'quality': req['quality'],
                                                    **({'background': req['background']} if req.get('background') else {})}, files=files)
             if r.status_code == 404 or (r.status_code == 400 and 'model' in r.text.lower() and 'not' in r.text.lower()):
@@ -413,8 +416,10 @@ def process_image(job):
     except (Problem, OSError, ValueError, KeyError, TypeError, httpx.RequestError) as exc:
         if raw_path.exists():
             return 'storage_pending', {'phase': 'store'}, f'Image saved locally; storage will be retried ({exc.__class__.__name__}).', None, 10
-        if dispatched:
-            return 'submission_unknown', {'phase': 'generate'}, f'Outcome unknown after dispatch ({exc.__class__.__name__}).', None, None
+        if dispatched and not isinstance(exc, (Problem, KeyError, httpx.ConnectError, httpx.ConnectTimeout)):   # never sent (no key, no route, a missing field): not charged, so not counted (row 644). ticket 126 (SK, 22 Dec 2026; design/35 row 625): lost connection after dispatch fails at once with plain words; never retried automatically
+            return ('failed', {'phase': 'generate', 'failure': 'connection_lost'},
+                    f"The connection to {_who(req)} was lost after the order was sent, and no picture came back. It may have been charged. It can be ordered again on the operator's word.",
+                    None, None)
         return 'failed', {'phase': 'prepare'}, (exc.message if isinstance(exc, Problem) else f'{exc.__class__.__name__}: {exc}'), None, None
 
 
@@ -488,7 +493,9 @@ def composite_back(parent_png, result_png, region):
 
 
 def apply_image_result(conn, run_id, ref, status, result, error, cost):
-    """A finished image job's outcome on its reference: retained → candidate, rejected/failed → failed. Returns True when it changed."""
+    """A finished image job's outcome on its reference: retained → candidate, rejected/failed/submission_unknown → failed. Returns True when it changed."""
+    if ref.get('status') != 'generating':
+        return False
     if status == 'retained':
         ref.update(status='candidate', key=result['key'], sha256=result['sha256'], bytes=result['bytes'], width=result['width'], height=result['height'], **({'edit': result['edit']} if result.get('edit') else {}))
         ref['generation'] = {**ref.get('generation', {}), 'cost': cost, 'revised_prompt': result.get('revised_prompt')}
@@ -497,8 +504,8 @@ def apply_image_result(conn, run_id, ref, status, result, error, cost):
             keep_search(ref, result)   # design/215
         jobs.record_file(conn, run_id, 'visuals', result['key'], Path(result['key']).name, result['sha256'], result['bytes'], 'image/png')
         return True
-    if status in ('rejected', 'failed'):
-        ref.update(status='failed', error=error)
+    if status in ('rejected', 'failed', 'submission_unknown'):
+        ref.update(status='failed', error=error or 'The connection was lost after the order was sent, and no picture came back.')
         if (result or {}).get('failure'):   # design/211: what failed, for the sentence the operator reads (ref_sets.fail_of)
             ref['failure'] = {k: result[k] for k in ('failure', 'http_status') if k in result}
         return True

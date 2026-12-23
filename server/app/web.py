@@ -309,6 +309,82 @@ def run_audio(request: Request, code: str, key: str, vw2_session: str | None = C
     return _stored_file(request, code, key, vw2_session)
 
 
+MUSIC_CACHE = 'private, max-age=31536000, immutable'
+
+
+def music_audio_response(store, run_id, key, if_none_match=None):
+    """Item 2 (SK, 22 Dec 2026; row 626): serve immutable music MP3 bytes from the server with an ETag derived from
+    the immutable job-scoped key BEFORE touching storage, so browser replays return 304 with zero storage downloads."""
+    if not own_key(run_id, key) or not str(key).startswith(f'{run_id}/music/'):
+        raise Problem(404, 'FILE_MISSING', 'No such music file on this run.')
+    etag = '"' + hashlib.sha256(key.encode('utf-8')).hexdigest()[:32] + '"'
+    headers = {'Cache-Control': MUSIC_CACHE, 'ETag': etag}
+    if if_none_match == etag:
+        return Response(status_code=304, headers=headers)
+    try:
+        data = store.get(key)
+    except Problem:
+        raise Problem(404, 'FILE_MISSING', 'The music file is lost from storage. Make it again (paid) or choose no music.') from None
+    return Response(content=data, media_type='audio/mpeg', headers=headers)
+
+
+@router.get('/runs/{code}/music/audio/{key:path}')
+def run_music_audio(request: Request, code: str, key: str, vw2_session: str | None = Cookie(default=None), if_none_match: str | None = Header(default=None)):
+    from .storage import storage
+    user = page_user(vw2_session)
+    if not user:
+        return login_redirect(request)
+    with db_connect() as conn:
+        run = _run_by_code(conn, user, code)
+    return music_audio_response(storage(), run['id'], key, if_none_match)
+
+
+@router.get('/runs/{code}/music', response_class=HTMLResponse)
+def run_music_page(request: Request, code: str, vw2_session: str | None = Cookie(default=None)):
+    """Short music sample & full-piece listening page (SK, 22 Dec 2026; row 626)."""
+    from . import music as MU
+    from .storage import storage
+    user = page_user(vw2_session)
+    if not user:
+        return login_redirect(request)
+    with db_connect() as conn:
+        run = _run_by_code(conn, user, code)
+        state = MU.step(conn, storage(), run, user, 'status')
+    return render(request, 'music.html', user=user, run=run, state=state)
+
+
+@router.post('/runs/{code}/music/answer')
+async def run_music_answer(request: Request, code: str, vw2_session: str | None = Cookie(default=None)):
+    """design/92: the body is read here; the work, which blocks (database, storage), runs on a worker thread."""
+    from starlette.concurrency import run_in_threadpool
+    body = await request.json()
+    return await run_in_threadpool(_music_answer, code, vw2_session, body if isinstance(body, dict) else {})
+
+
+def _music_answer(code, vw2_session, body):
+    """One click on the music page, behind the gate of the assembly step and under the run's lock, as the API (`main.music_step`); every answer goes
+    through the function the vw tool calls. "Another sample" keeps the operator's words for the assistant: the description is the assistant's to change."""
+    from . import music as MU
+    from .storage import storage
+    user = page_user(vw2_session)
+    if not user:
+        raise Problem(401, 'SIGN_IN', 'Sign in first.')
+    choice, store = str(body.get('choice') or '').strip(), storage()
+    with db_connect() as conn:
+        run = _run_at(conn, user, code, 'assembly')
+        film_s = MU.film_seconds(store, run)
+        if choice == 'make':
+            MU.accept_sample(conn, store, run, 'Make the full piece', user, sample_job_id=body.get('sample_job_id'), via='page')
+            MU.make(conn, store, run, film_s)
+        elif choice == 'another':
+            MU.ask_change(store, run, body.get('words'), user)
+        elif choice == 'none':
+            MU.none(store, run, 'No music', user, via='page')
+        else:
+            raise Problem(422, 'INVALID', 'Choice must be make, another, or none.')
+        return MU.view(conn, store, run, film_s)
+
+
 @router.get('/runs/{code}/film/{key:path}')
 def run_film(request: Request, code: str, key: str, vw2_session: str | None = Cookie(default=None)):
     return _stored_file(request, code, key, vw2_session)

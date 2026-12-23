@@ -146,12 +146,12 @@ class Provider:
             raise Problem(502,'VIDEO_PROVIDER',"The guide's upload was interrupted. Nothing was charged; no take was made.") from None
 
     def build(self,snapshot,store):
-        if snapshot.get('kind') in ('edit','remake'):   # design/223 (SK, 22 Nov 2026): a version of a take. An edit: the whole video and the words, no picture, no task
+        if snapshot.get('kind') in ('edit','remake'):   # design/223 (SK, 22 Nov 2026): a version of a take. An edit: the whole video and the words, no task; design/230 (23 Dec 2026): with the pictures it carries (the final version: the take's start picture)
             # (the request of the trial's `oe_edit.py`). A remake: the clip, the pictures and the words, task `reference_to_video` (`oe_ref3.py`). The same length as the take.
             from . import corrections
             remake=snapshot['kind']=='remake'
             video=corrections.clip(store,snapshot) if remake else store.get(snapshot['source']['key'])
-            images=[{'type':'image','mime_type':p['mime_type'],'data':base64.b64encode(store.get(p['key'])).decode()} for p in (snapshot.get('pictures') or [])] if remake else []
+            images=[{'type':'image','mime_type':p['mime_type'],'data':base64.b64encode(store.get(p['key'])).decode()} for p in (snapshot.get('pictures') or [])]
             return {'model':snapshot['model'],'background':True,'store':True,
                 'input':[{'type':'video','uri':self.upload(video)}]+images+[{'type':'text','text':snapshot['effective_prompt']}],
                 **({'generation_config':{'video_config':{'task':'reference_to_video'}}} if remake else {}),

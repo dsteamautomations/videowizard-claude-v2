@@ -19,7 +19,9 @@ from .stage3 import assembly as stage3, delivery as deliv
 from .stage3 import assembly as stage3, delivery as deliv
 from .storage import storage
 from .config import settings
+from . import db as db_module
 from .db import connect as db_connect, migrate
+from psycopg_pool import PoolTimeout
 from .errors import Problem
 
 
@@ -123,6 +125,17 @@ async def page_ticket_gate(request, call_next):
     if token:
         response.set_cookie(web.COOKIE, token, httponly=True, samesite='strict', secure=settings().APP_ORIGIN.startswith('https'), max_age=settings().SESSION_HOURS * 3600)
     return response
+
+
+db_module.SIZE = settings().DB_POOL_WEB
+
+
+@app.exception_handler(PoolTimeout)
+def pool_busy(request, exc):   # row 638: every connection is out; the plain busy answer, never a server error
+    stats = db_module._pool().get_stats()
+    if stats.get('pool_size', 0) < stats.get('pool_max', 0):   # not full: the database itself did not answer, which is a fault to report
+        return Response({'code': 'SERVER_ERROR', 'message': 'The server could not reach its database.'}, status_code=500)
+    return Response({'code': 'RUN_BUSY', 'message': 'The server is busy with earlier requests, so this one was not done. Wait a minute and send it again. This is not a defect.'}, status_code=409)
 
 
 @app.exception_handler(Problem)
@@ -404,6 +417,13 @@ class Ask(Write):   # design/110 rule 0
     choices: list[str]
     cost_inr: float | None = None
     keeps: str | None = None   # release 1 of 27 Nov 2026, part F
+
+
+class CorrectionAnswer(Write):   # row 627, fix 6: the operator's answer after a correction on a reference
+    elements: list[str]
+    decision: str
+    quote: str = ''
+    shots: list[str] = []
 
 
 class Answer(Write):   # design/110 rule 0
@@ -2268,6 +2288,11 @@ def visuals_answer(run_id: UUID, body: Answer, user=User, conn=DB):
     return _visuals_call(conn, user, run_id, body, lambda run, outputs: visuals_stage.answer(storage(), user, run, outputs, body.item, body.answer))   # design/110 rule 0
 
 
+@app.post('/api/runs/{run_id}/visuals/correction')
+def visuals_correction(run_id: UUID, body: CorrectionAnswer, user=User, conn=DB):   # row 627, fix 6: one server function for the chat and for a page
+    return _visuals_call(conn, user, run_id, body, lambda run, outputs: visuals_stage.ref_correction_answer(conn, storage(), user, run, outputs, body.elements, body.decision, body.quote, body.shots))
+
+
 @app.post('/api/runs/{run_id}/visuals/round/undo')
 def visuals_round_undo(run_id: UUID, body: RoundUndo, user=User, conn=DB):
     return _visuals_call(conn, user, run_id, body, lambda run, outputs: visuals_stage.round_undo(storage(), user, run, outputs, body.quote))   # design/110 rule 0
@@ -2541,10 +2566,11 @@ def assembly_build(run_id: UUID, body: Write, user=User, conn=DB):
 
 
 class MusicStep(Write):
-    what: Literal['words', 'approve', 'none', 'make']
+    what: Literal['words', 'approve', 'sample', 'accept', 'none', 'make']
     words: str = Field(default='', max_length=2000)
     quote: str = Field(default='', max_length=2000)
     again: bool = False
+    sample_job_id: str | None = Field(default=None, max_length=128)
 
 
 @app.get('/api/runs/{run_id}/music')
@@ -2558,7 +2584,7 @@ def music_status(run_id: UUID, user=User, conn=DB):
 @app.post('/api/runs/{run_id}/music')
 def music_step(run_id: UUID, body: MusicStep, user=User, conn=DB):
     from . import music
-    return _s2(conn, user, run_id, 'assembly', body, lambda run, outputs: music.step(conn, storage(), run, user, body.what, body.words, body.quote, body.again))
+    return _s2(conn, user, run_id, 'assembly', body, lambda run, outputs: music.step(conn, storage(), run, user, body.what, body.words, body.quote, body.again, sample_job_id=body.sample_job_id))
 
 
 @app.post('/api/runs/{run_id}/assembly/render', status_code=201)

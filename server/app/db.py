@@ -1,4 +1,5 @@
-"""Postgres access: one connection per request, plain SQL, migrations applied in order, procedures seeded from JSON."""
+"""Postgres access: one small pool of connections per process (row 638), plain SQL, migrations applied in order, procedures seeded from JSON."""
+import atexit
 import json
 from functools import lru_cache
 from pathlib import Path
@@ -6,14 +7,29 @@ from pathlib import Path
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Json
+from psycopg_pool import ConnectionPool
 
 from .config import settings
 
 ROOT = Path(__file__).resolve().parents[1]
+SIZE = None   # the web process sets its own larger size before its first call (main.py); a worker keeps DB_POOL
+
+
+@lru_cache(maxsize=1)
+def _pool():
+    """Row 638 (SK, 23 Dec 2026): connections are kept open and reused; each new one is a line in Supabase's logs. Before: a new connection on
+    every call. `prepare_threshold=None`: the transaction pooler (port 6543) cannot keep prepared statements. `check`: a connection that died
+    while idle is replaced before it is handed out. `timeout`: with no database a call fails in 10 s, as a refused connection did before."""
+    pool = ConnectionPool(settings().DATABASE_URL, min_size=1, max_size=SIZE or settings().DB_POOL, max_idle=300, timeout=10, open=True,
+                          check=ConnectionPool.check_connection, kwargs={'row_factory': dict_row, 'prepare_threshold': None})
+    atexit.register(pool.close)
+    return pool
 
 
 def connect(url=None):
-    return psycopg.connect(url or settings().DATABASE_URL, row_factory=dict_row)
+    """`with connect() as conn:` as before: commit or roll back at the end, then the connection goes back to the pool (it was closed before).
+    Another address (the tests' own database) is a plain connection."""
+    return psycopg.connect(url, row_factory=dict_row) if url else _pool().connection()
 
 
 def migrate(url=None):

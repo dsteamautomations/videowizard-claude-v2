@@ -13,20 +13,23 @@ from test_visuals_stage_pure import USER as SK, saved
 
 def test_accepting_the_small_take_orders_its_copy_and_the_copy_goes_in_the_film(film):
     store, conn, job_id, wrote = film
+    still = next(d['start_image'] for d in (json.loads(v) for k, v in store.files.items() if k.endswith('.request.json')) if d.get('start_image'))
+    store.put(still['key'], b'PNG', 'image/png')   # design/230: the start picture the first video was made from is in the store
     said, _ = on_page(store, conn, 'select')
     s, q = saved(store), conn.queued[-1]
     c = s['guides']['VS1']['corrections'][0]
     assert said == 'Accept' and 'VS1' not in s['selections'] and s['reviews'][job_id][-1]['decision'] == 'accepted'   # U3: the 360p take is not in the film
-    assert q['request']['route'] == 'copy' and q['request']['resolution'] == '720p' and q['request']['from_job'] == job_id and c['route'] == 'copy' and len(c['jobs']) == 1
+    assert q['request']['route'] == 'copy' and q['request']['resolution'] == C.VERSION_SIZE and q['request']['from_job'] == job_id and c['route'] == 'copy' and len(c['jobs']) == 1
     sn = json.loads(store.files[q['request']['request_key']])
-    assert sn['kind'] == 'edit' and sn['source']['key'] == f'run-1/visuals/takes/{job_id}.mp4' and sn['effective_prompt'] == C.copy_text() and sn['duration_seconds'] == 10
+    assert sn['kind'] == 'edit' and sn['source']['key'] == f'run-1/visuals/takes/{job_id}.mp4' and sn['effective_prompt'] == C.copy_text(picture=True) and sn['duration_seconds'] == 10
+    assert sn['pictures'] == [{'id': still['reference_id'], 'key': still['key'], 'sha256': still['sha256'], 'mime_type': 'image/png', 'job': C.W['picture_job']}]   # design/230: the picture goes with the video
     assert sn['placement']['exact_seconds'] == 10.0 and sn['plan_digest'] == V.digest(V.current_plan(store, s))   # its place in the film is the take's
     assert any('full-size video ordered' in w['entry'] for w in wrote)   # a decision of the operator in the run's log
     assert '1 final version' in C.ordered(s, V.current_plan(store, s))
     landed(conn, store, c['jobs'][0], 'sha-copy')
     _, it = item(store, conn)
     line = it['_line']
-    assert it['id'] == f"take:{c['jobs'][0]}" and line['compare'] == {'from': 1, 'new': 2, 'play': 'Play both together'} and line['takes'][1]['how'] == 'The final version, made from version 1: the same video, sharper, at 720p.'
+    assert it['id'] == f"take:{c['jobs'][0]}" and line['compare'] == {'from': 1, 'new': 2, 'play': 'Play both together'} and line['takes'][1]['how'] == f'The final version, made from version 1: the same video, sharper, at {C.VERSION_SIZE}.'
     on_page(store, conn, 'select')
     s = saved(store)
     assert s['selections']['VS1']['job_id'] == c['jobs'][0] and conn.rows[-1]['verdict'] == 'accepted'   # A4: the copy the operator saw goes in the film

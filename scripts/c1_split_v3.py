@@ -231,6 +231,10 @@ if __name__ == '__main__':
         prompt = seven_decisions(prompt, parts)
         from two_hands_wording import apply as two_hands   # SK, 18 Dec 2026 (VW-40 fix 11): a thing too heavy for one hand is held with both
         prompt = two_hands(prompt, parts)
+        from ticket126_wording import apply as ticket126   # SK, 22 Dec 2026 (ticket 126, row 625): lost connection on a picture order
+        prompt = ticket126(prompt, parts)
+        from ref_correction_wording import apply as ref_correction   # SK, 22 Dec 2026 (row 627): reference correction reaches the shots
+        prompt = ref_correction(prompt, parts)
         from shortshots_wording import check as shortshots   # short shots and list items (VW-25 issues 3b and 2), 25 Nov 2026: the options and the master, not the visuals; v3.json holds its sentences
         shortshots(d)
         from d132_wording_v3 import apply_steps as d132   # design/132: the editor's package before the assembly
@@ -246,6 +250,8 @@ if __name__ == '__main__':
         music(list(later.values()))
         from music_gate_wording import apply_steps as music_gate   # SK, 21 Dec 2026 (0.150.0, row 623, retiring row 576): yes/no music question before first render
         music_gate(list(later.values()))
+        from music_sample_wording import apply_steps as music_sample   # SK, 22 Dec 2026 (0.151.0, row 626): 30-second music sample heard before full piece
+        music_sample(list(later.values()))
         from rel0150_wording import apply_steps as rel0150s   # SK, 18 Dec 2026 (0.150.0, row 621): shaky-shot block at assembly
         rel0150s(list(later.values()))
         assert all(later[s['name']] == s for s in d['stages'] if s['name'] in later), 'v3.json assembly and delivery are not design/132\'s'

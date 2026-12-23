@@ -3005,7 +3005,8 @@ def next_item(conn, store, user, run, outputs, one=False, many=False):
         if show:
             V.save_session(store, run, session)
             out['show'], out['show_how'] = show, SHOW_FIRST
-    due = ' '.join(x for x in (V.unapplied_line(session or {}), gap_waits(session or {})) if x)   # release 1 of 27 Nov 2026, parts F and H: an answer not applied, a gap that waits for a change: said first, every time
+    stale = V.stale_ref_shots(session, plan, visuals_closed=any(o.get('stage') == 'visuals' and o.get('unit') is None for o in outputs or []), take_rows=V.take_jobs(conn, run)) if session and plan and session.get('ref_corrections') and conn is not None else []   # row 627, fix 3: the reminder, at the open step
+    due = ' '.join(x for x in (V.unapplied_line(session or {}), gap_waits(session or {}), *stale) if x)   # release 1 of 27 Nov 2026, parts F and H: an answer not applied, a gap that waits for a change: said first, every time
     if due:
         out['then'] = due + (' ' + out['then'] if out.get('then') else '')
     return out
@@ -3302,8 +3303,10 @@ def answer(conn, store, user, run, outputs, item_id, choice, quote='', notes='',
     words = str(notes or '').strip() or str(quote or '').strip()
     words = '' if words.lower() == button['label'].lower() else words
     V.need(not button.get('needs_words') or words, button.get('tell') or 'Ask the operator what to change, in their own words.')
+    since = V.now_iso()
     out = current['_run'](choice, str(quote or '').strip() or button['label'], words)
     session = V.session_of(store, run, outputs)
+    aff = V.affected_since(conn, session, ctx.get('plan'), run, since)   # row 627, fix 3: a correction on a reference in this answer: the shots that show the thing
     if item_id in open_ids:
         session.pop('chat_item', None)   # B1.4: an answer to an earlier decision leaves the one in front open
     for k in ('chat_shown', 'chat_seen'):   # the code the assistant sent and the code it waits under now (B)
@@ -3320,7 +3323,7 @@ def answer(conn, store, user, run, outputs, item_id, choice, quote='', notes='',
     if again:
         it = nxt['item']
         it['how'] = SEEN_SAME + it['how'].replace(SEEN_HOW.format(ago=_ago(it['shown_before'])), '', 1).replace(SHOW_FILES, '', 1)
-    return {'answered': item_id, 'choice': choice, **done, **nxt,
+    return {'answered': item_id, 'choice': choice, **done, **({'affected_shots': aff} if aff else {}), **nxt,
             'then': (str(said) + ' ' if said else '')
                     + ('If the operator answered other pictures of the same message, record those first; show only what the last record returns. ' if len(open_ids) > 1 else '')
                     + (NEXT_REFUSED.format(why=nxt['next_refused']) if nxt.get('next_refused')

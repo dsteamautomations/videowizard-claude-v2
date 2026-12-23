@@ -348,7 +348,7 @@ def main():
     if os.environ.get('VW2_WORKER_CHILD') != '1':
         try:
             with connect() as conn:
-                for j in jobs.requeue_cut_off(conn):
+                for j in jobs.requeue_cut_off(conn) + jobs.fail_cut_off_pictures(conn):
                     print(f"cut off, now {j['status']}: {j['provider']} {j['unit']} {j['id']}", flush=True)
         except Exception as exc:   # no connection yet: the loop below waits for it, as before
             print(f'cut-off jobs not checked ({exc.__class__.__name__})', flush=True)

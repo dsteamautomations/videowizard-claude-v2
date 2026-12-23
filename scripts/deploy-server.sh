@@ -51,11 +51,11 @@ git bundle create -q "$TMP/vw2.bundle" main
 
 # 3. Pull, install, restart (restart blocks while the workers drain).
 "$GCLOUD" compute ssh "$VM" --zone "$ZONE" --project "$PROJECT" --tunnel-through-iap --command \
-  "set -e; chmod a+r $REMOTE; sudo -u vw2 git -C /opt/vw2/app pull $REMOTE main \
+  "chmod a+r $REMOTE; sudo -u vw2 git -C /opt/vw2/app pull $REMOTE main \
    && sudo -u vw2 /opt/vw2/venv/bin/pip install -q -r /opt/vw2/app/server/requirements.txt \
    && sudo systemctl restart $SERVICES \
    && echo \"VM now at \$(sudo -u vw2 git -C /opt/vw2/app rev-parse --short HEAD)\" \
-   && systemctl is-active $SERVICES; rm -f $REMOTE"
+   && systemctl is-active $SERVICES; rc=\$?; rm -f $REMOTE; exit \$rc"   # a failed pull, install or restart stops the deploy (before 0.152.0 it was reported as deployed)
 
 # 4. Poll the public health route and print server_version.
 echo "polling $URL/api/meta ..."

@@ -7,7 +7,7 @@ touches the older pictures of a film. Paid steps check the film's cap first; the
 import hashlib
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from psycopg.types.json import Jsonb
 
@@ -17,6 +17,9 @@ from .config import settings
 from .errors import Problem
 from .planning.digest import digest
 from .visual_contract import need, route_of, video_move
+from .visual_workers import WAIT_HOURS
+
+MAKING_HOURS = WAIT_HOURS + 1   # row 642: how long a still counts as being made: the longest a picture waits at the provider, plus one hour
 
 HOW = 'guide'   # the kind of attempt in the record of generations
 
@@ -586,10 +589,28 @@ SHOOT_REFUSED = '{name} ({shot}): its take was not ordered: {words} When that is
 SHOOT_WAITS = '{name} ({shot}): its picture is approved and everything for its take is ready, but its take is not ordered: the operator has not given the word for it. On their word: `vw guide shoot --shot {shot} --quote "…"`.'
 
 
-def waiting_still(g):
+def _being_made(g, now=None):
+    """Row 642 (VW-44, 23 Dec 2026): a still of the scene as it is is being made, ordered less than MAKING_HOURS ago. A still whose job was lost
+    stays `generating` in the record for ever; past that time, or with no readable time, it no longer counts, so a card is never hidden for ever."""
+    now = now or datetime.now(timezone.utc)
+    for s in g.get('stills') or []:
+        if s.get('status') == 'generating' and s.get('guide_sha256') == g.get('sha256'):
+            try:
+                if now - datetime.fromisoformat(s.get('at')) < timedelta(hours=MAKING_HOURS):
+                    return True
+            except (TypeError, ValueError):
+                pass
+    return False
+
+
+def waiting_still(g, now=None):
     """Ticket 127 (VW-44, 23 Dec 2026; row 635): the still of this shot that waits for the operator's answer: the newest finished still of the
     scene as it is, and only while it is a candidate. A repair that landed is asked, not the still it repairs; under a newer approved still an
-    older candidate is never asked again, also in a record written before this. (Until then: the oldest candidate, so a repair never got its card.)"""
+    older candidate is never asked again, also in a record written before this. (Until then: the oldest candidate, so a repair never got its card.)
+    Row 642: while a still of the shot is being made, nothing waits: the older still is not offered (and not paid for) while its repair is on the
+    way. (Until then the older waiting still kept its card meanwhile.)"""
+    if _being_made(g, now):
+        return None
     s = next((s for s in reversed(g.get('stills') or []) if s.get('status') in ('candidate', 'approved') and s.get('guide_sha256') == g.get('sha256') and s.get('key')), None)
     return s if s and s['status'] == 'candidate' else None
 
@@ -872,7 +893,7 @@ def apply_result(session, job, status, result, error):
         return {'kind': 'guide rendered', 'ok': ok, **({'guide_key': result['guide_key'], 'sha256': result['sha256'], 'render_seconds': result['render_seconds']} if ok else {'error': error})}
     if req['kind'] == 'guide-still':
         s = next((s for s in g.get('stills') or [] if s['id'] == req['reference']['id']), None)
-        if s is None:
+        if s is None or s.get('status') != 'generating':
             return None
         if ok:
             s.update(status='candidate', **{k: result.get(k) for k in ('key', 'sha256', 'bytes', 'width', 'height', 'overlay_key')}, cost=result.get('cost'))

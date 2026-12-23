@@ -24,7 +24,7 @@ class Conn(Jobs):
     def execute(self, sql, params=()):
         self.sql.append(' '.join(sql.split()))
         if 'cost is not null' in sql:
-            return types.SimpleNamespace(fetchall=lambda: [{'cost': r['cost']} for r in self.rows if r.get('cost')])
+            return types.SimpleNamespace(fetchall=lambda: [{'request': r.get('request'), 'cost': r['cost']} for r in self.rows if r.get('cost')])
         return super().execute(sql, params)
 
 
@@ -32,6 +32,10 @@ def approved(store=None, words=WORDS):
     store = store or Store()
     M.put_words(store, RUN, words, USER)
     M.approve(store, RUN, 'yes, that music', USER)
+    m = M.load(store, RUN)
+    m['sample_approval'] = M._said('yes, make the full piece', USER, words=words, job_id='sample-0', via='chat')
+    m.setdefault('sample_approvals', {})[words] = m['sample_approval']
+    M._save(store, RUN, m)
     return store
 
 
@@ -203,11 +207,15 @@ def test_every_music_step_is_one_server_function_and_answers_where_the_music_sta
     out = M.step(conn, store, RUN, USER, 'status')
     assert "operator's choice" in out['next'] and out['film_seconds'] == 200.0
     out = M.step(conn, store, RUN, USER, 'words', words=WORDS)
-    assert WORDS in out['next'] and 'about 0.57 US dollars' in out['next'] and conn.rows == []   # the cost is said before the call: 230 s at 0.15 dollars a minute
+    assert WORDS in out['next'] and 'about 0.58 US dollars' in out['next'] and conn.rows == []   # the cost is said before the call: 230 s at 0.15 dollars a minute, 57.5 cents, shown up to the next cent (23 Dec 2026)
     out = M.step(conn, store, RUN, USER, 'approve', quote='yes, that music')
-    assert '`vw music make`' in out['next'] and conn.rows == []
+    assert '`vw music sample`' in out['next'] and conn.rows == []
+    out = M.step(conn, store, RUN, USER, 'sample')
+    assert len(conn.rows) == 1 and 'being made' in out['next'] and out['sample_job']['status'] == 'queued'
+    conn.rows[0].update(status='ready', result={'key': 'k-s', 'sha256': 's' * 64, 'bytes': 9, 'duration_s': 30.0})
+    M.step(conn, store, RUN, USER, 'accept', quote='yes, full piece')
     out = M.step(conn, store, RUN, USER, 'make')
-    assert len(conn.rows) == 1 and 'being made' in out['next'] and out['job']['status'] == 'queued'
+    assert len(conn.rows) == 2 and 'being made' in out['next'] and out['job']['status'] == 'queued'
     with pytest.raises(Problem):
         M.step(conn, store, RUN, USER, 'sing')
 
@@ -217,11 +225,12 @@ def test_the_cost_line_carries_the_music(monkeypatch):
     store, conn = approved(), Conn()
     monkeypatch.setattr(M, 'film_seconds', lambda st, run: FILM_S)
     M.step(conn, store, RUN, USER, 'make')
-    assert M.spend(conn, RUN) == {'pieces': 0, 'seconds': 0.0, 'usd': 0.0}
+    assert {k: M.spend(conn, RUN)[k] for k in ('pieces', 'seconds', 'usd')} == {'pieces': 0, 'seconds': 0.0, 'usd': 0.0}
     conn.rows[0].update(status='ready', result={'key': 'k', 'sha256': 'a' * 64, 'bytes': 9, 'duration_s': 230.0}, cost={'seconds': 230.0, 'usd': 0.575, 'model': M.MODEL})
-    assert M.spend(conn, RUN) == {'pieces': 1, 'seconds': 230.0, 'usd': 0.57} or M.spend(conn, RUN) == {'pieces': 1, 'seconds': 230.0, 'usd': 0.58}
+    sp = {k: M.spend(conn, RUN)[k] for k in ('pieces', 'seconds', 'usd')}
+    assert sp == {'pieces': 1, 'seconds': 230.0, 'usd': 0.57} or sp == {'pieces': 1, 'seconds': 230.0, 'usd': 0.58}
     out = M.step(conn, store, RUN, USER, 'status')
-    assert out['spent']['pieces'] == 1 and '1 piece' in out['next'] and 'US dollars' in out['next']
+    assert out['spent']['pieces'] == 1 and '1 full piece' in out['next'] and 'US dollars' in out['next']
     row = {'run_id': 'run-1', 'stage': 'music', 'unit': 'music', 'request': {'kind': 'music'}}
     assert '0.57 US dollars' in jobs.job_entry(row, 'ready', {'duration_s': 230.0}, None, {'seconds': 230.0, 'usd': 0.575})['entry'] or '0.58 US dollars' in jobs.job_entry(row, 'ready', {'duration_s': 230.0}, None, {'seconds': 230.0, 'usd': 0.575})['entry']
 
@@ -300,10 +309,13 @@ def test_a_changed_description_keeps_the_old_piece_until_the_new_one_is_approved
     assert M.piece(conn, store, RUN, FILM_S) == old and 'ask for their yes' in M.view(conn, store, RUN, FILM_S)['next']   # the new words wait for the operator's yes; the old piece plays on
     M.approve(store, RUN, 'yes, slower', USER)
     assert M.piece(conn, store, RUN, FILM_S) == old and len(conn.rows) == 1                # approved, nothing paid yet
+    M.make_sample(conn, store, RUN, FILM_S)
+    conn.rows[-1].update(status='ready', result={'key': 'run-1/music/sample-2.mp3', 'sha256': 's' * 64, 'bytes': 9, 'duration_s': 30.0})
+    M.accept_sample(conn, store, RUN, 'yes, slower full piece', USER)
     M.make(conn, store, RUN, FILM_S)
-    assert len(conn.rows) == 2 and conn.rows[1]['request']['prompt'].endswith('A little slower.')
+    assert len(conn.rows) == 3 and conn.rows[2]['request']['prompt'].endswith('A little slower.')
     assert M.piece(conn, store, RUN, FILM_S) is None                                       # the new piece is being made: a film rendered now has no music
     M.put_words(store, RUN, WORDS, USER, quote='the first one was better')                 # the way back: the first words again
     M.approve(store, RUN, 'yes, the first one', USER)
     M.make(conn, store, RUN, FILM_S)
-    assert len(conn.rows) == 2 and M.piece(conn, store, RUN, FILM_S) == old                # the piece that was paid for, not a new call
+    assert len(conn.rows) == 3 and M.piece(conn, store, RUN, FILM_S) == old                # the piece that was paid for, not a new call

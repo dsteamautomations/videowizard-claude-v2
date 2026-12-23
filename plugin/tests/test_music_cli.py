@@ -44,4 +44,4 @@ def test_a_yes_or_a_no_without_the_operators_words_is_refused_before_the_server(
 
 def test_the_command_is_registered_with_its_steps():
     src = open(vw.__file__, encoding='utf-8').read()
-    assert "sub.add_parser('music'" in src and "choices=['status', 'words', 'approve', 'none', 'make']" in src and 'set_defaults(fn=cmd_music)' in src
+    assert "sub.add_parser('music'" in src and "choices=['status', 'words', 'approve', 'sample', 'accept', 'listen', 'none', 'make']" in src and 'set_defaults(fn=cmd_music)' in src

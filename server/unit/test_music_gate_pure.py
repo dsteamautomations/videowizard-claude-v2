@@ -46,39 +46,51 @@ def test_1_and_2_every_unsettled_gate_text_names_vw_music_none_and_short_piece_w
     M.step(c3, s3, RUN, USER, 'approve', quote='yes, make it')
     g3 = M.gate(c3, s3, RUN)
 
-    # 4. Job queued / running / storage_pending
+    # 4. Job queued / running / storage_pending (sample accepted first, row 626)
     s4, c4 = MStore(), MConn()
     M.step(c4, s4, RUN, USER, 'words', words=WORDS)
     M.step(c4, s4, RUN, USER, 'approve', quote='yes, make it')
+    M.step(c4, s4, RUN, USER, 'sample')
+    c4.rows[0].update(status='ready', result={'key': 'ks', 'sha256': 's' * 64, 'bytes': 5, 'duration_s': 30.0})
+    M.step(c4, s4, RUN, USER, 'accept', quote='yes, full piece')
     M.step(c4, s4, RUN, USER, 'make')
     g4_q = M.gate(c4, s4, RUN)
-    c4.rows[0]['status'] = 'running'
+    c4.rows[1]['status'] = 'running'
     g4_r = M.gate(c4, s4, RUN)
-    c4.rows[0]['status'] = 'storage_pending'
+    c4.rows[1]['status'] = 'storage_pending'
     g4_sp = M.gate(c4, s4, RUN)
 
     # 5. Lost connection (submission_unknown)
     s5, c5 = MStore(), MConn()
     M.step(c5, s5, RUN, USER, 'words', words=WORDS)
     M.step(c5, s5, RUN, USER, 'approve', quote='yes')
+    M.step(c5, s5, RUN, USER, 'sample')
+    c5.rows[0].update(status='ready', result={'key': 'ks', 'sha256': 's' * 64, 'bytes': 5, 'duration_s': 30.0})
+    M.step(c5, s5, RUN, USER, 'accept', quote='yes')
     M.step(c5, s5, RUN, USER, 'make')
-    c5.rows[0].update(status='submission_unknown', error='timeout')
+    c5.rows[1].update(status='submission_unknown', error='timeout')
     g5 = M.gate(c5, s5, RUN)
 
     # 6. Refused / failed call
     s6, c6 = MStore(), MConn()
     M.step(c6, s6, RUN, USER, 'words', words=WORDS)
     M.step(c6, s6, RUN, USER, 'approve', quote='yes')
+    M.step(c6, s6, RUN, USER, 'sample')
+    c6.rows[0].update(status='ready', result={'key': 'ks', 'sha256': 's' * 64, 'bytes': 5, 'duration_s': 30.0})
+    M.step(c6, s6, RUN, USER, 'accept', quote='yes')
     M.step(c6, s6, RUN, USER, 'make')
-    c6.rows[0].update(status='failed', error='bad_prompt')
+    c6.rows[1].update(status='failed', error='bad_prompt')
     g6 = M.gate(c6, s6, RUN)
 
     # 7. Piece ready, but shorter than the film (line 205)
     s7, c7 = MStore(), MConn()
     M.step(c7, s7, RUN, USER, 'words', words=WORDS)
     M.step(c7, s7, RUN, USER, 'approve', quote='yes')
+    M.step(c7, s7, RUN, USER, 'sample')
+    c7.rows[0].update(status='ready', result={'key': 'ks', 'sha256': 's' * 64, 'bytes': 5, 'duration_s': 30.0})
+    M.step(c7, s7, RUN, USER, 'accept', quote='yes')
     M.step(c7, s7, RUN, USER, 'make')
-    c7.rows[0].update(status='ready', result={'key': 'k', 'sha256': 'a' * 64, 'bytes': 9, 'duration_s': 120.0})
+    c7.rows[1].update(status='ready', result={'key': 'k', 'sha256': 'a' * 64, 'bytes': 9, 'duration_s': 120.0})
     g7 = M.gate(c7, s7, RUN)
     assert 'made without it' not in g7 and 'waits' in g7
 
@@ -94,8 +106,11 @@ def test_1_and_2_every_unsettled_gate_text_names_vw_music_none_and_short_piece_w
     s_ok, c_ok = MStore(), MConn()
     M.step(c_ok, s_ok, RUN, USER, 'words', words=WORDS)
     M.step(c_ok, s_ok, RUN, USER, 'approve', quote='yes')
+    M.step(c_ok, s_ok, RUN, USER, 'sample')
+    c_ok.rows[0].update(status='ready', result={'key': 'ks', 'sha256': 's' * 64, 'bytes': 5, 'duration_s': 30.0})
+    M.step(c_ok, s_ok, RUN, USER, 'accept', quote='yes')
     M.step(c_ok, s_ok, RUN, USER, 'make')
-    c_ok.rows[0].update(status='ready', result={'key': 'k', 'sha256': 'a' * 64, 'bytes': 9, 'duration_s': 230.0})
+    c_ok.rows[1].update(status='ready', result={'key': 'k', 'sha256': 'a' * 64, 'bytes': 9, 'duration_s': 230.0})
     assert M.gate(c_ok, s_ok, RUN) == ''
 
     # Film over LONGEST_S (300 s) is settled without asking
@@ -167,6 +182,10 @@ def test_5_order_in_render_ready_first_then_gate_then_job_open_and_twice_while_m
     # Start making music (queued / running): asking render twice refuses BOTH times with MUSIC_UNSETTLED and queues no render job
     M.step(conn, store, RUN, USER, 'words', words=WORDS)
     M.step(conn, store, RUN, USER, 'approve', quote='yes, make music')
+    M.step(conn, store, RUN, USER, 'sample')
+    s_id = M.load(store, RUN)['sample_job_id']
+    conn.jobs[s_id].update(status='ready', result={'key': 'ks', 'sha256': 's' * 64, 'bytes': 5, 'duration_s': 30.0})
+    M.step(conn, store, RUN, USER, 'accept', quote='yes, make full piece')
     m_out = M.step(conn, store, RUN, USER, 'make')
     music_job_id = m_out['job']['id']
     conn.jobs[music_job_id]['status'] = 'running'
@@ -175,13 +194,13 @@ def test_5_order_in_render_ready_first_then_gate_then_job_open_and_twice_while_m
         with pytest.raises(Problem) as exc:
             A.render(conn, store, USER, RUN)
         assert exc.value.code == 'MUSIC_UNSETTLED' and 'being made' in exc.value.message and 'vw music none --quote' in exc.value.message
-    assert list(conn.jobs) == [music_job_id]   # zero render jobs queued
+    assert list(conn.jobs) == [s_id, music_job_id]   # zero render jobs queued
 
     # Now music finishes covering the 4.0 s film -> first render queues render job, second render while running raises JOB_OPEN
     conn.jobs[music_job_id].update(status='ready', result=dict(PIECE))
     r1 = A.render(conn, store, USER, RUN)
-    assert r1['job_id'] == 'job-2' and not r1.get('ready')
-    conn.jobs['job-2']['status'] = 'running'
+    assert r1['job_id'] == 'job-3' and not r1.get('ready')
+    conn.jobs['job-3']['status'] = 'running'
     with pytest.raises(Problem) as exc2:
         A.render(conn, store, USER, RUN)
     assert exc2.value.code == 'JOB_OPEN'

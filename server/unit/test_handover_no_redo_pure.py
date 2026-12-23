@@ -69,7 +69,7 @@ class Conn:
     def execute(self, sql, params=()):
         if sql.startswith('insert into vw2_jobs'):
             jid = f'job-{len(self.jobs) + 1}'
-            self.jobs[jid] = {'id': jid, 'status': 'queued', 'result': None, 'error': None, 'cost': None}
+            self.jobs[jid] = {'id': jid, 'status': 'queued', 'result': None, 'error': None, 'cost': None, 'request': next((p.obj for p in params if hasattr(p, 'obj')), None)}   # the request, as the table keeps it (music reads a job's words)
             return Rows({'id': jid})
         if 'from vw2_jobs where id' in sql:
             return Rows(self.jobs.get(params[0]))

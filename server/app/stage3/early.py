@@ -219,7 +219,7 @@ def _open_edit_text(code, pieces=1):
             "3. `Cut-list.csv` is the same timeline as a table: one row per cut, source and film in and out in seconds and timecode, and a note per AI picture with its planned move (push in or pan), which the server would have applied; apply it or not as you judge. "
             "Each camera cut's marker, and its note in the cut list, says its scene and shot, the words spoken under it, whether it is B-roll, the crop and what the crop is for, any warning (a soft picture, a glance at the camera) "
             "and what the operator decided at review (a trim, another clip). The cut list also carries the position and the rotation, in case the import drops them. A cut marked \"hold the last frame\" is frozen on its last frame to fill its length.\n"
-            "4. AI takes are 720p: Super Scale 2x before the final render. A still shorter than its slot is held on its last frame.\n"
+            "4. An AI take made at 720p: Super Scale 2x before the final render; a 1080p one needs none. A still shorter than its slot is held on its last frame.\n"
             "5. An AI take is placed from the point chosen when it was selected, and without its own sound: the generator's sound is not part of the film. "
             "A take of a walk that looks slow may be sped up to 1.15 times, never above 1.2. Grain on an AI take: light, or none. A small error in lettering is patched frame by frame, and the shot ends before anyone crosses the patch.\n\n"
             "Nothing is applied for you beyond the cuts: grade, sound, VFX and the end card are yours.\n")

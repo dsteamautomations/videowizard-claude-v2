@@ -868,6 +868,8 @@ def propose(conn, store, user, run, outputs, document, answers='', pictures=None
     note = note_change(current_plan(store, session) if session.get('current') else None, plan)   # ticket 128: read before the new version is the one in force
     new = guarded(lambda: new_version(store, run, session, plan, user, warnings, answers))
     version, identity = new['version'], new['plan_digest']
+    placed = moved_lines(session, plan, follow_plan(session, plan))   # 23 Dec 2026: placed media follows the plan's place, or is named to be placed again
+    warnings = warnings + placed[1]
     save_session(store, run, session)
     from . import runlog
     for e in plan_log(run, plan, version):   # design/145 L3
@@ -879,10 +881,14 @@ def propose(conn, store, user, run, outputs, document, answers='', pictures=None
     for q in new['quiet']:   # release 3, C1 and C2: a change that asked nothing is a line of the log: the operator's decision when their answer carried it, else the assistant's change
         mine = q['why'] == 'answer'
         entry = (_short_text(f"the plan change that follows the operator's answer on {q['item']} (\"{q['question']}\"): " + '; '.join(q['changes']), 3800) + ': accepted with that answer, no second question'
-                 if mine else f"{', '.join(q['shots'])}: {QUIET[q['why']]}")
+                 if mine else quiet_line(q))
         runlog.write(conn, {'run_id': run['id'], 'stage': 'visuals', 'kind': 'decision', 'about': f"gap {q['gap']}", 'rule': f'visual plan v{version}', 'entry': entry,
                             'by_kind': 'operator' if mine else 'assistant', 'by_name': (user.get('name') or '') if mine else '', 'quote': q['answer'] if mine else '', 'request_id': None})
         said.append(f"gap {q['gap']}: " + (f"accepted with the operator's answer on {q['item']}" if mine else entry))
+    for line in placed[0]:
+        runlog.write(conn, {'run_id': run['id'], 'stage': 'visuals', 'kind': 'decision', 'about': 'placed media', 'rule': f'visual plan v{version}', 'entry': _short_text(line, 3800),
+                            'by_kind': 'server', 'by_name': '', 'quote': '', 'request_id': None})
+        said.append(line)
     if new['kept_recorded']:   # design/191 A5
         runlog.write(conn, {'run_id': run['id'], 'stage': 'visuals', 'kind': 'decision', 'about': 'gap ' + ', '.join(new['kept_recorded']), 'rule': f'visual plan v{version}',
                             'entry': 'already recorded into the film and its own shots unchanged: the acceptance is kept through a change of the shared part, without asking again',
@@ -905,7 +911,8 @@ def propose(conn, store, user, run, outputs, document, answers='', pictures=None
 
 
 QUIET = {'labels': "labels added in the plan's own words: no decision; the acceptance is kept",   # release 3, C1 and C2: a change that asks the operator nothing, as the log says it
-         'no_text': 'carries_text set to false (its only text is the corner note or a logo): no decision; the acceptance is kept'}
+         'no_text': 'carries_text set to false (its only text is the corner note or a logo): no decision; the acceptance is kept',
+         'ref_correction': 'the description of {things} brought in line with the operator\'s correction on its reference ("{words}"): no decision; the acceptance is kept'}   # row 627, fix 1
 LOGO = re.compile(r'\b(?:logo|wordmark|brand\s*mark)\b', re.I)   # an element named as a logo: a picture the operator supplies
 
 
@@ -938,6 +945,228 @@ def _own_without(plan, gap, shots, element):
     g = {**g, **({'scenes': strip(g['scenes'])} if g.get('scenes') else {}), **({'choices': [{**c, 'scenes': strip(c['scenes'])} for c in g['choices']]} if g.get('choices') else {})}
     used = {eid for sc in all_scenes(g) for s in sc['shots'] for eid in s['element_ids']} - {element}
     return digest({'gap': g, 'elements': note_free_elements([e for e in plan['elements'] if e['id'] in used])})
+
+
+THING_WORDS = ('description', 'requirements')   # what the plan says a thing is and how it looks: "the description of the thing" (row 627)
+FIVE = ('not started', 'layout made', 'still made', 'take made', 'accepted by the operator')   # how far a shot has got, in the requirement's words
+DRAWN_REDO = 'a new build and render, no paid call'
+NO_LIST = 'The list of the shots that show it could not be made: {why}'
+STALE_REF = '{shot} was {how} before the correction to the {thing}, and nobody has said whether to change it.'
+CHANGE_DUE = 'The operator asked to change {shot} after the correction to the {thing}, and its lines in the plan are not changed yet.'
+
+
+def now_iso():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _own_without_words(plan, gap, eids):
+    """Row 627, fix 1 (SK's Option A, point 5): the gap's own content (as `gap_own_digest`) without the describing words of these things. Their
+    every other field, every other thing and every line of every shot stay: any of them changed is still a change."""
+    used = {eid for scene in all_scenes(gap) for shot in scene['shots'] for eid in shot['element_ids']}
+    return digest({'gap': note_free_gap(gap), 'elements': note_free_elements([{k: v for k, v in e.items() if not (e['id'] in eids and k in THING_WORDS)}
+                                                                               for e in plan['elements'] if e['id'] in used])})
+
+
+def _thing_words(plan, eid):
+    e = next((e for e in (plan or {}).get('elements') or [] if e['id'] == eid), None) or {}
+    return [e.get(k) for k in THING_WORDS]
+
+
+def _reworded(session, prev, plan):
+    """The things whose reference the operator corrected, the correction not yet used by a plan version, and whose describing words this plan changes."""
+    return sorted(eid for eid, rows in (session.get('ref_corrections') or {}).items()
+                  if any(not c.get('plan_version') for c in rows) and _thing_words(prev, eid) != _thing_words(plan, eid))
+
+
+def quiet_line(q):
+    """What the log and the answer say of a change that asked nothing. A kind this table does not know never fails the proposal."""
+    said = QUIET.get(q.get('why'))
+    return f"{', '.join(q.get('shots') or [])}: " + said.format(things=q.get('things') or '', words=q.get('words') or '') if said else 'no decision; the acceptance is kept'
+
+
+def _shot_element_ids(shot):
+    """All element IDs a shot shows: both `element_ids` and `subjects[].element_id` (matching pictures._people)."""
+    ids = list((shot or {}).get('element_ids') or [])
+    ids += [s.get('element_id') for s in (shot or {}).get('subjects') or [] if isinstance(s, dict) and s.get('element_id')]
+    return list(dict.fromkeys(ids))
+
+
+def shot_progress(session, sh, take_rows=None):
+    """Row 627, fix 4: how far a shot has got (`FIVE`), from what the server writes: the operator's selection or own file, the take and render
+    jobs (`take_rows`, the jobs table: a take's own record in the guide holds no state), the stills of the guide, the pictures made for the
+    shot, a drawn graphic's projects, checks and still. Without `take_rows` a made take cannot be known and is not claimed."""
+    sid, rt = sh['id'], route_of(sh)
+    if sid in (session.get('selections') or {}) or sid in (session.get('assets') or {}):
+        return FIVE[4]
+    gone = lambda j: ((session.get('reviews') or {}).get(str(j['id'])) or [{}])[-1].get('decision') == 'rejected'
+    take = any(j.get('unit') == sid and j.get('provider') in ('video', 'drawn') and j.get('status') == 'ready' and not gone(j) for j in take_rows or [])
+    pics = _shot_pictures(session, sid)
+    if rt == 'drawn':
+        built = (session.get('motion_checks') or {}).get(sid) or any(p.get('shot_id') == sid for p in (session.get('motion_projects') or {}).values())
+        return FIVE[3] if take else FIVE[2] if (session.get('motion_stills') or {}).get(sid) else FIVE[1] if built else FIVE[0]
+    if rt == 'video':
+        g = (session.get('guides') or {}).get(sid) or {}
+        still = pics or any(s.get('status') in ('candidate', 'approved') for s in g.get('stills') or [])
+        return FIVE[3] if take else FIVE[2] if still else FIVE[1] if g.get('sha256') else FIVE[0]
+    return FIVE[4] if any(r['status'] == 'approved' for r in pics) else FIVE[2] if pics else FIVE[0]   # a still, a graphic in steps: approved by the operator's words
+
+
+def _shot_pictures(session, sid):
+    """The pictures made for a shot that stand (waiting for an answer, or approved). An operator's own reference of a thing is never one (`made_for`)."""
+    return [r for r in (session.get('references') or {}).values()
+            if r.get('kind') in ('keyframe', 'isolated', 'state') and not r.get('set') and r.get('status') in ('candidate', 'approved') and made_for(session, r) == sid]
+
+
+def _redo_cost(session, run, sh):
+    """Row 627, fix 7: what making a started shot again is likely to cost, at the prices every estimate uses. None: the film names no picture AI."""
+    rt = route_of(sh)
+    if rt == 'drawn':
+        return 0.0
+    try:
+        picture = float(image_price_inr(run))
+    except Problem:
+        return None
+    if rt == 'video':
+        g = (session.get('guides') or {}).get(sh['id']) or {}
+        seconds = float(g.get('seconds') or (sh['end_frame'] - sh['start_frame']) / float(_fps(session) or 25))
+        return round(picture + seconds * shot_second_price(), 2)
+    return round(picture * max(1, len(sh.get('states') or [])), 2)   # a graphic in steps: one picture for each step
+
+
+def affected_shots(session, plan, element_ids, run=None, take_rows=None, conn=None):
+    """Row 627 (SK, 22 Dec 2026): the shots of the accepted gaps, not yet recorded into the film, that show these things (`element_ids` or
+    `subjects`), in film order, each with how far it has got, and what a redo is likely to cost. One list for several things (case 7); a shot
+    is listed once and names the corrected things it shows (case 5). With `conn`: what is left of the film's limit, and whether the redo fits.
+    A camera clip is not listed: it is not made from a reference."""
+    eids = [element_ids] if isinstance(element_ids, str) else list(dict.fromkeys(e for e in element_ids or [] if e))
+    recorded, names = set(session.get('recorded_gaps') or []), shot_names(plan, session)
+    shots, by_state, total = [], {}, 0.0
+    for gap, sh in _accepted_shots(plan, session):
+        things = [e for e in eids if e in _shot_element_ids(sh)]
+        if not things or gap['gap_id'] in recorded or route_of(sh) == 'footage':
+            continue
+        state = shot_progress(session, sh, take_rows)
+        cost = 0.0 if state == FIVE[0] else _redo_cost(session, run, sh)
+        total = None if total is None or cost is None else total + cost
+        shots.append({'shot_id': sh['id'], 'name': coded(names, sh['id']), 'gap_id': gap['gap_id'], 'things': things, 'state': state, 'redo_cost_inr': cost,
+                      **({'redo': DRAWN_REDO} if route_of(sh) == 'drawn' and state != FIVE[0] else {})})
+        by_state.setdefault(state, []).append(sh['id'])
+    out = {'elements': eids, 'shots': shots, 'by_state': by_state, 'redo_cost_inr': None if total is None else round(total, 2)}
+    if conn is not None and shots:
+        left = round(cap_of(session) - visuals_spend(conn, run)['spent_inr'], 2)
+        out.update(left_inr=left, fits=total is not None and total <= left + 1e-9)
+    return out
+
+
+def _listed(session, plan, eids, run=None, take_rows=None, conn=None):
+    """The list, or why it could not be made: a correction is never lost for want of its list (failure mode 1)."""
+    try:
+        if not plan:
+            raise ValueError('the plan could not be read.')
+        return affected_shots(session, plan, eids, run=run, take_rows=take_rows, conn=conn)
+    except Exception as exc:   # noqa: BLE001
+        return {'elements': list(eids), 'shots': [], 'by_state': {}, 'redo_cost_inr': None, 'error': NO_LIST.format(why=getattr(exc, 'message', None) or str(exc) or type(exc).__name__)}
+
+
+def record_ref_correction(session, user, plan, element_id, words, source, run=None, take_rows=None, conn=None):
+    """Row 627, fix 2: the operator's words on a reference of a thing, kept with the thing (`ref_corrections`), and the shots that show it.
+    Every way of giving the words calls this one function. The same words given again are kept once. None when there are no words or no thing."""
+    words = ' '.join(str(words or '').split())
+    if not element_id or not words:
+        return None
+    rows = session.setdefault('ref_corrections', {}).setdefault(element_id, [])
+    if not rows or rows[-1]['words'] != words:
+        rows.append({'words': words, 'source': source, 'by': (user or {}).get('id') or '', 'at': now_iso()})
+    return _listed(session, plan, [element_id], run, take_rows, conn)
+
+
+def affected_since(conn, session, plan, run, since):
+    """Fix 3: one list for every correction recorded since `since` (one answer in the chat, one visit of the page: case 7). None when there is none."""
+    eids = sorted(e for e, rows in (session.get('ref_corrections') or {}).items() if any(str(c.get('at') or '') >= since for c in rows))
+    return _listed(session, plan, eids, run, take_jobs(conn, run) if conn is not None else None, conn) if eids else None
+
+
+def _correction_answers(session):
+    rows = session.get('ref_correction_answers')
+    return rows if isinstance(rows, list) else []
+
+
+def ref_correction_answer(conn, store, user, run, outputs, elements, decision, quote, shots=None):
+    """Row 627, fix 6: the operator's answer after a correction on a reference: change the made shots, or leave them. One entry in a list
+    (`ref_correction_answers`): the things, the decision, the shots it covers (none named: every listed shot), their words, and the correction
+    it answers; a later answer is a new entry and the latest counts. Written to the film's log in the same call. Nothing is made or paid here:
+    after "change" the assistant changes the shots' lines in the plan, and the changed gap is shown to the operator as any changed gap is."""
+    session = session_of(store, run, outputs)
+    need(not any(o.get('stage') == 'visuals' and o.get('unit') is None for o in outputs or []), 'The visuals step is closed: nothing is asked or changed after a correction now.')
+    quote = ' '.join(str(quote or '').split())
+    eids = list(dict.fromkeys(str(e).strip() for e in elements or [] if str(e).strip()))
+    need(eids, 'Name the thing whose reference was corrected (`--element`).')
+    need(decision in ('change', 'leave'), 'The decision is change or leave.')
+    need(quote, 'Ask the operator, then pass their own words with --quote.')
+    plan = guarded(lambda: current_plan(store, session))
+    things = {e['id']: e.get('name') or e['id'] for e in plan['elements']}
+    for e in eids:
+        need(e in things, f'{e} is not a thing of this plan.')
+        need((session.get('ref_corrections') or {}).get(e), f'{things[e]} ({e}) has no correction on its reference: there is nothing to answer.')
+    listed = affected_shots(session, plan, eids, run=run)['shots']
+    ids, said = [s['shot_id'] for s in listed], ' and '.join(things[e] for e in eids)
+    want = list(dict.fromkeys(str(s).strip() for s in shots or [] if str(s).strip())) or ids
+    need_free(conn, store, run, want)   # an open defect on a covered shot holds the answer, also when no shot was named
+    for s in want:
+        need(s in ids, f"{s} does not show {said} in the accepted plan. The shots that do: {', '.join(ids) or 'none'}.")
+    entry = {'things': eids, 'decision': decision, 'shots': want, 'quote': quote, 'by': user['id'], 'at': now_iso(),
+             'corrections': {e: session['ref_corrections'][e][-1]['at'] for e in eids}, **({'prints': {s: shot_print(plan, s) for s in want}} if decision == 'change' else {})}
+    rows = _correction_answers(session)
+    named = ', '.join(s['name'] for s in listed if s['shot_id'] in want) or 'no shot'
+    if not (rows and all(rows[-1].get(k) == entry[k] for k in ('things', 'decision', 'shots', 'quote', 'corrections'))):   # sent again: recorded once
+        from . import runlog
+        runlog.write(conn, {'run_id': run['id'], 'stage': 'visuals', 'kind': 'decision', 'about': f'the correction on the reference of {said}',
+                            'rule': 'row 627 (a correction on a reference reaches the shots)',
+                            'entry': _short_text(f"after the correction on the reference of {said}, the operator chose to {decision} {named}"
+                                                 + (': their lines in the plan are changed next, and they are made again by the usual steps' if decision == 'change' else ' as made'), 3800),
+                            'by_kind': 'operator', 'by_name': user.get('name') or '', 'quote': quote, 'request_id': None})
+        session['ref_correction_answers'] = rows + [entry]
+        save_session(store, run, session)
+    return {**entry, 'next': (f"Change recorded for {named}. Change those shots' lines in the plan now and propose it: the operator sees the changed gap once more, "
+                              'then the layout, the still and the take are made again by the usual steps. Nothing is paid before that.' if decision == 'change' else
+                              f'Leave recorded: {named} stay as made, and this is not asked again for this correction.')}
+
+
+def stale_ref_shots(session, plan, visuals_closed=False, take_rows=None):
+    """Row 627 §2.6, fix 5: the reminder, one sentence for each shot of an accepted gap (not yet in the film) whose layout, picture or take in
+    force is older than the latest correction on a reference of a thing it shows, until the operator's answer covers the shot: after "leave"
+    nothing; after "change" it says the shot's lines are not changed yet, until they are. It blocks nothing. A made picture carries no time
+    of its own: the time of its job is read (`take_rows`); with no time nothing is claimed."""
+    corrs = {e: rows for e, rows in (session.get('ref_corrections') or {}).items() if rows}
+    if visuals_closed or not plan or not corrs:
+        return []
+    from .pictures import _ts
+    try:
+        names, things = shot_names(plan, session), {e['id']: e.get('name') or e['id'] for e in plan.get('elements') or []}
+        recorded, answers = set(session.get('recorded_gaps') or []), _correction_answers(session)
+        job_at = {str(j['id']): j.get('created_at') for j in take_rows or []}
+        lines = []
+        for eid, rows in corrs.items():
+            latest = rows[-1].get('at') or ''
+            for gap, sh in _accepted_shots(plan, session):
+                sid = sh['id']
+                if gap['gap_id'] in recorded or eid not in _shot_element_ids(sh) or sid in [l[0] for l in lines]:
+                    continue
+                drawn = sorted(t for t in (_ts(p.get('at')) for p in (session.get('motion_projects') or {}).values() if p.get('shot_id') == sid) if t)
+                laid = [((session.get('guides') or {}).get(sid) or {}).get('at')] + drawn[-1:]   # the layout in force: the guide's scene, a drawn graphic's newest project
+                made = [r.get('created_at') or job_at.get(str(r.get('job_id'))) for r in _shot_pictures(session, sid)] \
+                    + [j.get('created_at') for j in take_rows or [] if j.get('unit') == sid and j.get('provider') in ('video', 'drawn') and j.get('status') == 'ready']
+                older = lambda times: any(t and t < _ts(latest) for t in map(_ts, times))
+                how = 'laid out' if older(laid) else 'made' if older(made) else None
+                if not how:
+                    continue
+                ans = next((a for a in reversed(answers) if eid in a.get('things', []) and sid in a.get('shots', []) and (a.get('corrections') or {}).get(eid, '') >= latest), None)
+                if ans and (ans['decision'] == 'leave' or (ans.get('prints') or {}).get(sid) != shot_print(plan, sid)):
+                    continue
+                lines.append((sid, (CHANGE_DUE if ans else STALE_REF).format(shot=coded(names, sid), how=how, thing=things.get(eid, eid))))
+        return [l[1] for l in lines]
+    except (KeyError, TypeError, ValueError, Problem):
+        return []
 
 
 def _shot_labels(shot):
@@ -1037,6 +1266,7 @@ def _carry_acceptances(session, plan, version, prev=None, record=None):
     session['accepted'].clear()
     pending.clear()
     quiet, asked, olds = [], {}, {g['gap_id']: g for g in (prev or {}).get('gaps') or []}
+    reworded = _reworded(session, prev, plan) if prev else []   # row 627, fix 1
     for gid, acc in before.items():
         gap = gaps.get(gid)
         if not gap:
@@ -1065,6 +1295,15 @@ def _carry_acceptances(session, plan, version, prev=None, record=None):
                 acc = {**acc, 'own': own, 'quote': record['answer'], 'by': record.get('answered_by') or acc.get('by'), 'answer_to': record['item']}
             elif bare and gap_own_digest(plan, _with_text(gap, bare)) == acc['own']:   # C1: only `carries_text`, on shots whose only text is the corner note or a logo
                 why, acc = {'gap': gid, 'why': 'no_text', 'shots': bare}, {**acc, 'own': own}
+            else:   # row 627, fix 1 (SK's Option A, point 5): the only difference is the describing words of things whose reference the operator corrected, the correction not used before
+                shown = [s for sc in all_scenes(gap) for s in sc['shots']]
+                mine = [e for e in reworded if any(e in (s.get('element_ids') or []) for s in shown)]
+                if mine and _own_without_words(prev, old, mine) == _own_without_words(plan, gap, mine):
+                    named = {e['id']: e.get('name') or e['id'] for e in plan['elements']}
+                    why = {'gap': gid, 'why': 'ref_correction', 'elements': mine, 'things': ' and '.join(named[e] for e in mine),
+                           'shots': [s['id'] for s in shown if set(mine) & set(_shot_element_ids(s))],
+                           'words': '; '.join(next(c['words'] for c in reversed(session['ref_corrections'][e]) if not c.get('plan_version')) for e in mine)}
+                    acc = {**acc, 'own': own}
             if why and acc.get('shared') == shared:   # the part every gap shares is as accepted: the acceptance stands under this version (else the one shared question, below)
                 _restamp_bindings(session, gap, acc['digest'], full)
                 acc = {**acc, 'digest': full, 'version': version, 'kept': why['why']}
@@ -1082,6 +1321,9 @@ def _carry_acceptances(session, plan, version, prev=None, record=None):
                 pending[gid] = acc
         elif acc.get('version'):
             was[gid] = acc['version']
+    for eid in reworded:   # row 627, fix 1: one correction allows one change of the thing's description
+        for c in session['ref_corrections'][eid]:
+            c.setdefault('plan_version', version)
     for gid in [g for g in was if g not in gaps or g in session['accepted'] or g in pending]:
         was.pop(gid)
     for gid, rv in list((session.get('revisions') or {}).items()):   # design/76: a revision is answered once the gap is proposed changed; A2: its own content, not the shared part
@@ -1272,20 +1514,25 @@ def shot_second_price():
 
 def rerun_allowance(video_seconds, pr):
     """What the takes that will have to be made again are likely to cost, shown beside the estimate, never hidden inside it."""
-    return round(float(video_seconds) * RERUN_SHARE * pr['video_inr_per_s'], 2)
+    from . import corrections
+    return round(float(video_seconds) * RERUN_SHARE * video_price(corrections.VERSION_SIZE, pr), 2)   # design/230: a video made again is one at the version's size
 
 
 def prices():
     s = settings()
+    big = getattr(s, 'VISUALS_PRICE_VIDEO_1080P_INR_PER_S', None)
     return {'image_inr': float(s.VISUALS_PRICE_IMAGE_INR), 'video_inr_per_s': float(s.VISUALS_PRICE_VIDEO_INR_PER_S), 'video_360p_inr_per_s': float(s.VISUALS_PRICE_VIDEO_360P_INR_PER_S),
+            'video_1080p_inr_per_s': float(big) if big is not None else round(1.15 * float(s.VISUALS_PRICE_VIDEO_INR_PER_S), 2),
             'usd_inr': float(s.VISUALS_USD_INR)}
 
 
-def video_price(resolution=None):
+def video_price(resolution=None, pr=None):
     """design/223 (SK, 22 Nov 2026: "the price by size"): what one second of AI video is counted at, by the size it is made at: a 360p second at its own
-    figure, every other size (720p, and a take made before this, which names no size) at the 720p figure. (Until then: one price a second; design/35 row 329.)"""
-    pr = prices()
-    return pr.get('video_360p_inr_per_s', pr['video_inr_per_s']) if str(resolution or '') == '360p' else pr['video_inr_per_s']
+    figure, a 1080p second at its own (design/230, SK, 23 Dec 2026), every other size (720p, and a take made before this, which names no size) at the
+    720p figure. (Until then: one price a second; design/35 row 329.)"""
+    pr = pr or prices()
+    own = {'360p': 'video_360p_inr_per_s', '1080p': 'video_1080p_inr_per_s'}.get(str(resolution or ''))
+    return pr.get(own, pr['video_inr_per_s']) if own else pr['video_inr_per_s']
 
 
 IMAGE_JOB_PROVIDERS = ('openai', 'gemini-image')   # design/120: the two image job families
@@ -1325,8 +1572,9 @@ def image_cost_inr(cost, pr):
 
 def visuals_spend(conn, run):
     """What this film's visuals have cost so far, at the configured prices: every image job and every take job that ran or is running."""
-    rows = conn.execute("select provider, status, request, cost from vw2_jobs where run_id=%s and stage='visuals' and provider in ('openai', 'gemini-image', 'video', 'guide-still', 'mascot')", (run['id'],)).fetchall()   # design/120; integration step C: a guide's still is a paid picture too
-    live = [r for r in rows if r['status'] not in ('failed', 'rejected', 'cancelled')]
+    rows = conn.execute("select provider, status, request, cost, result from vw2_jobs where run_id=%s and stage='visuals' and provider in ('openai', 'gemini-image', 'video', 'guide-still', 'mascot')", (run['id'],)).fetchall()   # design/120; integration step C: a guide's still is a paid picture too
+    live = [r for r in rows if r['status'] not in ('failed', 'rejected', 'cancelled')
+            or r['status'] == 'failed' and (r.get('result') or {}).get('failure') in ('connection_lost', 'worker_stopped')]   # row 625: an order that may have been charged is counted, as it was while it stood as unknown
     pr = prices()
     pics = [r for r in live if r['provider'] in IMAGE_JOB_PROVIDERS or r['provider'] in ('guide-still', 'mascot')]   # 1 Dec 2026: a mascot's end-pose picture is a paid picture too
     images = len(pics)
@@ -3827,11 +4075,13 @@ def own_words(session, user, plan, element_id, words, to_set):
         if (row.get('operator_words') or [''])[-1] == words:
             return False
         row.setdefault('operator_words', []).append(words)
+        record_ref_correction(session, user, plan, element_id, words, 'own_picture')
         return True
     from . import ref_sets
     if (ref_sets.corrections_of(session, plan, element_id) or [''])[-1] == words:
         return False
     ref_sets.correction_kept(session, user, element_id, words, (row or {}).get('set'))
+    record_ref_correction(session, user, plan, element_id, words, 'own_picture')
     return True
 
 
@@ -3957,6 +4207,15 @@ def supply_own(conn, store, user, run, outputs, element_id='', content=None, url
         + ('' if person else f' It is picture {len(mine) + 1} of {OWN_MAX} of this thing.') + how}
 
 
+def handed_in(session, shot_id):
+    """Row 641 (VW-44, 23 Dec 2026): the shot is filled with the operator's own file (`vw visuals asset`: a movie or a still that is no picture
+    of this film). Its older made pictures get no card: the operator already answered the shot. (Until then they kept their cards; the pictures
+    list, `pictures.expected`, already counted the shot as answered.) A placed approved picture, a clip stretch and a graphic in steps are not
+    this: a newer picture made for such a shot is asked."""
+    a = (session.get('assets') or {}).get(shot_id) or {}
+    return a.get('kind') in ('movie', 'still') and not a.get('reference_id')
+
+
 def waiting(session, plan, code, take_rows, budget=None, gate=True):
     """design/97 W1, W3, W4: what waits for the operator's verdict, in film order, each with its label and link: a checked candidate (a reference,
     the style sheet, a still, a start or end image, a sequence once every state is made), a ready take, a drawing spec, a reuse.
@@ -3994,7 +4253,7 @@ def waiting(session, plan, code, take_rows, budget=None, gate=True):
             if eid not in kinds or (row and (rd_pass in (2, 'making') or (round_v2(session) and rd_pass in ('looking', 'rewrite', 'complete')))):   # no card answers it: a thing the plan lacks, or a kept round past step 1 (its cards judge the sets)
                 continue
             add(-1, f"Reference sheet · {eid}" if r['kind'] == 'sheet' else f"Picture to answer · {eid} · {r['kind']}", 'references', eid, r['id'], 'sheet to approve' if r['kind'] == 'sheet' else 'picture to answer')
-        elif sh and route_of(sh) == 'still':
+        elif sh and route_of(sh) == 'still' and not handed_in(session, sh['id']):   # row 641
             add(sh['start_frame'], f"Still · {sh['id']}{title(sh)}", 'pictures', sh['id'], r['id'], 'picture to answer')
     if rd_pass in (2, 'making'):   # F3: a ready set is answered while another is being made. One item per set, on its element's card; a set with a whole stored answer waits for Done only
         for eid, row in rd['elements'].items():
@@ -4006,7 +4265,7 @@ def waiting(session, plan, code, take_rows, budget=None, gate=True):
             elif not _set_rows(session, eid, row.get('set'), ('generating', 'approved')) and not set_cause(session, plan, eid, budget):
                 add(-1, f'Set to make · {eid}', 'references', eid, 'make', 'set to make')   # it was not made and nothing stands in its way now
     for sid, sh in shots.items():
-        if route_of(sh) == 'graphic_sequence':
+        if route_of(sh) == 'graphic_sequence' and not handed_in(session, sid):   # row 641
             try:
                 chain = state_chain(session, sid) or []
             except ValueError:   # two pictures for one step: the page shows the problem
@@ -4873,6 +5132,7 @@ def round_sets(store, user, run, outputs, verdicts, quote, conn=None, partial=Fa
         for x in rows if not edit else ():
             x.update(status='rejected', rejection={**stamp, 'notes': words})
             _feedback_image(session, run, user, x, 'reject', quote, words)
+        record_ref_correction(session, user, plan, eid, words, 'minor_correction' if edit else 'make_again', run=run)   # row 627, fix 2: the list comes back with the answer (`affected_since`)
         if v2:   # design/211: nothing is ordered here: Claude rewrites the request from these words first (ref_sets.round_rewrite); the earlier request is kept
             r.setdefault('operator_words', []).extend([words] if words else [])
             if words and v.get('all'):   # design/215 (change 5): kept for the thing, in the same save as the answer: every later request of it carries them (checked above)
@@ -6525,12 +6785,15 @@ def reject_reference(store, user, run, outputs, ref_id, notes, quote, conn=None,
         if not wish:   # SK, 9 Dec 2026: a reason given later by the direct command replaces a card's wish: the mark goes with the words it marked
             row['rejection'].pop('wish', None)
         _feedback_image(session, run, user, row, 'reject', row['rejection']['quote'], reason)
+        plan_now = None
         try:
-            _not_this_add(store, session, current_plan(store, session) if session.get('current') else None, row.get('element_id'), '' if wish else reason)   # design/111 F12
+            plan_now = current_plan(store, session) if session.get('current') else None
+            _not_this_add(store, session, plan_now, row.get('element_id'), '' if wish else reason)   # design/111 F12
         except (ValueError, Problem):
             pass
+        aff = _ref_corrected(conn, session, user, plan_now, row, reason, 'wish' if wish else 'reject', run)   # row 627, fix 2: the reason given after the click
         save_session(store, run, session)
-        return {**row, 'next': _rejected_next(store, session, row)}
+        return {**row, **({'affected_shots': aff} if aff else {}), 'next': _rejected_next(store, session, row)}
     need(row and row['status'] in ('candidate', 'approved'), f"Reference {ref_id} is not a candidate or approved picture (it is {(row or {}).get('status') or 'unknown'}); only those can be rejected.")
     need(not verdict_lock(session, row), verdict_lock(session, row))   # U17: not once a later step used it
     quote = said(words, 'Rejected', user)   # design/99 C3: the reason is optional
@@ -6559,15 +6822,27 @@ def reject_reference(store, user, run, outputs, ref_id, notes, quote, conn=None,
                                      f'the starting picture of {eid} rejected: "{quote}"; the next approved start picture of {eid} becomes its starting picture',
                             'by_kind': 'operator', 'by_name': user.get('name') or '', 'quote': quote})
     _feedback_image(session, run, user, row, 'reject', quote, row['rejection']['notes'])
+    plan_now = None
     try:   # design/111 F12: the rejection's words join the element's not-this list at once (a wish never does)
-        _not_this_add(store, session, current_plan(store, session) if session.get('current') else None, row.get('element_id'), '' if wish else reason)
+        plan_now = current_plan(store, session) if session.get('current') else None
+        _not_this_add(store, session, plan_now, row.get('element_id'), '' if wish else reason)
     except (ValueError, Problem):
         pass
+    aff = _ref_corrected(conn, session, user, plan_now, row, reason, 'wish' if wish else 'reject', run)   # row 627
     save_session(store, run, session)
     kids = [x for x in session['references'].values() if row.get('kind') == 'supplied' and x.get('status') not in ('rejected', 'failed')
             and any(p.get('id') == ref_id for p in (x.get('generation') or {}).get('parents') or [])]   # defect 101: what still stands that was made with the withdrawn picture
     made = list(dict.fromkeys(f"the set of {x.get('element_id')}" for x in kids if x.get('kind') == 'sheet')) + [f"picture {x['id']}" for x in kids if x.get('kind') != 'sheet']
-    return {**row, 'next': (OWN_GONE.format(eid=eid) if gone else _rejected_next(store, session, row)) + (OWN_MADE_FROM.format(what='; '.join(made)) if made else '')}   # design/97 A4
+    return {**row, **({'affected_shots': aff} if aff else {}), 'next': (OWN_GONE.format(eid=eid) if gone else _rejected_next(store, session, row)) + (OWN_MADE_FROM.format(what='; '.join(made)) if made else '')}   # design/97 A4
+
+
+def _ref_corrected(conn, session, user, plan, row, reason, source, run):
+    """Row 627, fix 2: the words of a rejection, when the picture is a reference of a thing: the correction is recorded and the list comes back
+    (None when it has no shot and no fault to say). Words on a shot's own still say something of that shot, never of the thing (fix 1)."""
+    if not row.get('element_id') or not reason or reason.lower().rstrip('.') in BARE_NO or made_for(session, row):
+        return None
+    aff = record_ref_correction(session, user, plan, row['element_id'], reason, source, run=run, take_rows=take_jobs(conn, run) if conn is not None else None, conn=conn)
+    return aff if aff and (aff.get('shots') or aff.get('error')) else None
 
 
 def _slot(session, row):
@@ -9999,6 +10274,20 @@ def reconcile(conn, run, session):
             if ref.get('edit_of'):   # Minor corrections as an edit: the set before goes to the versions, or stays when nothing came
                 from . import ref_sets
                 ref_sets.edit_back(session, ref)
+    for g in (session.get('guides') or {}).values():   # ticket 126 (row 625): start pictures of AI video shots too
+        for s in g.get('stills') or []:
+            if s.get('status') != 'generating' or not s.get('job_id'):
+                continue
+            job = conn.execute('select status, result, error, cost from vw2_jobs where id=%s', (s['job_id'],)).fetchone()
+            if not job:
+                continue
+            if job['status'] in ('ready', 'retained'):
+                res = job['result'] or {}
+                s.update(status='candidate', **{k: res.get(k) for k in ('key', 'sha256', 'bytes', 'width', 'height', 'overlay_key')}, cost=res.get('cost') or job['cost'])
+                fixed += 1
+            elif job['status'] in ('rejected', 'failed', 'submission_unknown'):
+                s.update(status='failed', error=job['error'] or 'The connection was lost after the order was sent, and no picture came back.')
+                fixed += 1
     return fixed
 
 
@@ -10040,7 +10329,10 @@ def status(conn, store, run, outputs, repair=True):
     t = session.get('treatment')
     sp = visuals_spend(conn, run)
     due = unapplied_line(session)   # release 1 of 27 Nov 2026, part F
-    return {'state': 'prepared', 'busy': not repair, **({'answers_due': due} if due else {}), **({'pictures_waiting': looks} if looks else {}), **({'step6': step6} if step6 else {}), **_shared_note(store, session), 'plan_digest': session.get('current'), 'versions': len(session['versions']), 'gaps': gaps, 'references': refs, 'jobs': jobs_,
+    visuals_closed = any(o.get('stage') == 'visuals' and o.get('unit') is None for o in outputs or [])
+    stale_refs = stale_ref_shots(session, plan, visuals_closed=visuals_closed, take_rows=take_rows)   # row 627 §2.6: non-blocking reminder
+    placed = (moved_lines(session, plan, follow_plan(session, plan, apply=False))[1] + film_place_old(session, plan, outputs)) if plan else []   # 23 Dec 2026: a read, nothing is changed here
+    return {'state': 'prepared', 'busy': not repair, **({'answers_due': due} if due else {}), **({'stale_ref_shots': stale_refs} if stale_refs else {}), **({'placed_moved': placed} if placed else {}), **({'pictures_waiting': looks} if looks else {}), **({'step6': step6} if step6 else {}), **_shared_note(store, session), 'plan_digest': session.get('current'), 'versions': len(session['versions']), 'gaps': gaps, 'references': refs, 'jobs': jobs_,
             'searches': _searches(session),   # design/73: the searches, their picks and any "nothing fits" reason, for the assistant
             'round': _round_view(session),    # design/79: pass 1, pass 2 or complete, with each element's verdict
             'treatment': ({k: t[k] for k in ('totals', 'estimate_inr', 'quote', 'by', 'at', 'digest')} if t else None),   # design/65 B6
@@ -10074,6 +10366,68 @@ def unique_by_name(files):
     return out
 
 
+PLACED_AS = {'still': 'picture', 'sequence': 'graphic in steps', 'clip': 'clip stretch', 'movie': 'own file'}
+PLACED_FOLLOWS = "{shot}: its {what} follows the plan's new place for it ({old} s → {new} s long), with no new {what} and no new approval."
+PLACED_AGAIN = ("{shot}: the plan now gives it {new} s; its {what} was placed for {old} s. Place it again for the new length (a {what} has a length of its own and is never "
+                "stretched or cut silently); until then its gap does not go into the film.")
+FILM_PLACE_OLD = ("{shot} is in the film at an older place ({old}) than the plan gives it now ({new}). Reopen its gap (`vw revise --stage visuals --unit {gap}`: every later "
+                  "step is then done again), accept it if it is asked, then put it into the film again by its name (`vw visuals record --gaps {gap} --quote \"<their words>\"`).")
+
+
+def _placeable(session, plan):
+    """The plan's gaps whose shots are known: a gap with ways and none chosen has no shots yet (as `locate` reads it)."""
+    return [g for g in (plan or {}).get('gaps') or [] if not g.get('choices') or (session.get('choice_selections') or {}).get(g['gap_id'])]
+
+
+def follow_plan(session, plan, apply=True):
+    """SK, 23 Dec 2026 (requirement-placed-still-after-plan-change): the plan decides a shot's place. Placed media holds a copy of its shot's
+    start and end from the moment it was placed; a later plan version never updated it, and the film was built from the copy. Returns the
+    shots whose copy differs from the plan now: [{shot_id, gap_id, kind, old, new, follows}]. `follows`: a still holds any length and every kind
+    takes a new start with the same length, so the copy is set to the plan's (`apply`); media with a length of its own whose length changed
+    keeps its copy until it is placed again, and `record_gap` refuses its gap."""
+    out = []
+    for gap in _placeable(session, plan):
+        for sh in shots_of(plan, session, gap['gap_id']) if session.get('assets') else []:
+            a = session['assets'].get(sh['id'])
+            old, new = (a or {}).get('placement') or {}, {'start_frame': sh['start_frame'], 'end_frame': sh['end_frame']}
+            if not a or {k: old.get(k) for k in new} == new:
+                continue
+            was = None if old.get('start_frame') is None or old.get('end_frame') is None else old['end_frame'] - old['start_frame']
+            follows = a.get('kind') == 'still' or was == new['end_frame'] - new['start_frame']
+            out.append({'shot_id': sh['id'], 'gap_id': gap['gap_id'], 'kind': a.get('kind'), 'old': {k: old.get(k) for k in new}, 'new': new, 'follows': follows})
+            if follows and apply:
+                a['placement'] = {**old, **new}
+    return out
+
+
+def _span(session, p, length=True):
+    fps = _fps(session) or 25
+    if p.get('start_frame') is None or p.get('end_frame') is None:
+        return 'unknown'
+    return f"{_sec(p['end_frame'] - p['start_frame'], fps):g}" if length else f"{_sec(p['start_frame'], fps):g} s to {_sec(p['end_frame'], fps):g} s"
+
+
+def moved_lines(session, plan, moved):
+    """(the lines of what follows the plan, the lines of what has to be placed again), each naming the shot."""
+    names, out = shot_names(plan, session) if moved else {}, ([], [])
+    for m in moved:
+        out[0 if m['follows'] else 1].append((PLACED_FOLLOWS if m['follows'] else PLACED_AGAIN).format(
+            shot=coded(names, m['shot_id']), what=PLACED_AS.get(m['kind'], 'file'), old=_span(session, m['old']), new=_span(session, m['new'])))
+    return out
+
+
+def film_place_old(session, plan, outputs):
+    """Rule 5: the shots a gap put into the film at a place the plan no longer gives them (a plan changed after the record, or a film recorded
+    before 23 Dec 2026 from an old copy). A read: nothing is changed."""
+    if not plan:
+        return []
+    names = shot_names(plan, session)
+    now = {sh['id']: {'start_frame': sh['start_frame'], 'end_frame': sh['end_frame']} for gap in _placeable(session, plan) for sh in shots_of(plan, session, gap['gap_id'])}
+    return [FILM_PLACE_OLD.format(shot=coded(names, s['shot_id']), old=_span(session, s.get('placement') or {}, False), new=_span(session, now[s['shot_id']], False), gap=o['unit'])
+            for o in outputs or [] if o.get('stage') == STAGE and o.get('unit') for s in (o.get('summary') or {}).get('shots') or []
+            if s.get('shot_id') in now and {k: (s.get('placement') or {}).get(k) for k in ('start_frame', 'end_frame')} != now[s['shot_id']]]
+
+
 def record_gaps(conn, store, user, run, outputs, gap_ids, quote):
     """design/45 10.4: `all` records every accepted gap whose shots are done; named gaps are recorded as before (a gap not ready is refused)."""
     session = session_of(store, run, outputs)
@@ -10089,6 +10443,10 @@ def record_gaps(conn, store, user, run, outputs, gap_ids, quote):
             missing = [s['id'] for s in shots_of(plan, session, gid) if not (session['selections'].get(s['id']) or session['assets'].get(s['id']))]
             if missing:
                 skipped[gid] = 'shot ' + ', '.join(missing) + ' has no selection or asset'
+                continue
+            again = moved_lines(session, plan, [m for m in follow_plan(session, plan, apply=False) if m['gap_id'] == gid])[1]
+            if again:   # 23 Dec 2026: a clip, a graphic in steps or an own movie whose shot changed its length is placed again first
+                skipped[gid] = ' '.join(again)
                 continue
             record_gap(conn, store, user, run, outputs, gid, quote)
             recorded.append(gid)
@@ -10118,6 +10476,8 @@ def record_gap(conn, store, user, run, outputs, gap_id, quote):
     session = session_of(store, run, outputs)
     plan = guarded(lambda: current_plan(store, session))
     need(gap_id in session['accepted'], f'Gap {gap_id} is not accepted.')
+    again = moved_lines(session, plan, [m for m in follow_plan(session, plan) if m['gap_id'] == gap_id])[1]   # 23 Dec 2026: the plan decides every shot's place; a still follows it here at the latest
+    need(not again, ' '.join(again))
     _no_question(session, gap_id, *[s['id'] for s in shots_of(plan, session, gap_id)])   # release 1 of 27 Nov 2026, part F: no gap goes into the film on an answer not applied
     files, shots = [], []
     cost = []

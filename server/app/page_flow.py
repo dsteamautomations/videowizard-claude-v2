@@ -1321,7 +1321,7 @@ def page_record(conn, store, user, run, outputs, answers):
     with it are dropped (every gap is written again from the new Direction). An answer to an item that is no longer open, or whose text changed,
     is named as stale and changes nothing. A refusal is kept for its line and the other answers are still recorded.
     Release 1 of 27 Nov 2026, part G: the store is read through `_Visit` for this call; `took` and the log line say how long it took."""
-    started, store = time.monotonic(), _Visit(store)
+    started, store, since = time.monotonic(), _Visit(store), V.now_iso()
     answers = [a for a in answers or [] if isinstance(a, dict)]
     answers.sort(key=lambda a: 3 if a.get('key') == 'sets:rest' and a.get('choice') == 'rest_out' else {'motion': 0, 'direction': 1, 'shared': 1, 'refs:proposals': 1}.get(a.get('key'), 2))   # the motion style, then the Direction (or the plan's shared rules), then the gaps; design/213 review: "leave some out" after the sets judged in the same visit (it is refused while one is unjudged)
     recorded, stale, refused, dropped, tell = [], [], [], [], ''
@@ -1493,6 +1493,11 @@ def page_record(conn, store, user, run, outputs, answers):
                                     T.C.due(here['session'], here['plan'], rows) if here['plan'] else '',
                                     PICTURES_LEFT.format(n=left) if now['step'] == T.W['step'] and left else now['then'] if now.get('closed') else TAKES_DONE) if x)
     said = '; '.join(f"{name} {', '.join(keys)}" for name, keys in (('recorded', recorded), ('kept', kept), ('stale', stale), ('refused', [r['key'] for r in refused]), ('dropped', dropped)) if keys)
+    try:   # row 627, fix 3 (case 7): every correction on a reference given in this visit, as one list of the shots that show those things
+        end = V.session_of(store, run, outputs)
+        aff = V.affected_since(conn, end, V.current_plan(store, end) if end.get('current') else None, run, since)
+    except (Problem, StopIteration, KeyError, TypeError, ValueError):
+        aff = None
     took = {'answers': len(answers), 'seconds': round(time.monotonic() - started, 1), **getattr(store, 'count', lambda: {'reads': 0, 'writes': 0})()}   # part G: measured on every "done"
-    return {'recorded': recorded, 'kept': kept, 'stale': stale, 'refused': refused, 'dropped': dropped, 'open': left, **({'tell': tell} if tell else {}), 'then': (tell + ' ' if tell else '') + then, 'page': now,
+    return {'recorded': recorded, 'kept': kept, 'stale': stale, 'refused': refused, 'dropped': dropped, 'open': left, **({'affected_shots': aff} if aff else {}), **({'tell': tell} if tell else {}), 'then': (tell + ' ' if tell else '') + then, 'page': now,
             'took': took, 'log': said + f"; {took['answers']} answer(s) in {took['seconds']} s, {took['reads']} file(s) read, {took['writes']} written" if said else 'nothing answered'}   # design/205: the record call's own log line

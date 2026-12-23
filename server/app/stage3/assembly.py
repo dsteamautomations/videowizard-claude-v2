@@ -166,12 +166,12 @@ def progress(session, outputs, overlays=('', ''), music_wait=None):
     elif asm_o:
         do = handover or f"the timeline is in DaVinci on {led.get('machine')}: `vw delivery zip` for the editor, then the five questions and `vw delivery final --quote`"
     elif not s.get('fills'):
-        do = '`vw assembly prepare`, show the fills and ask once, then `vw assembly build`'
+        do = "`vw assembly prepare`, show the fills and ask once, then `vw assembly build` (Background music is the operator's choice and is asked once the film is built.)"
     elif seen and last['decision'] == 'changes':
         do = f"changes asked: {last.get('notes') or '(no notes)'}; change the choices the notes name, then `vw assembly build` and `vw assembly render`: the film is built and rendered again"
     elif not entry:
         do = ('a fill changed since the last build: `vw assembly build`, then `vw assembly render`' if s.get('versions') else
-              'the fills are prepared and the operator has not been asked yet: `vw assembly prepare` shows them; ask once, then `vw assembly build`')
+              "the fills are prepared and the operator has not been asked yet: `vw assembly prepare` shows them; ask once, then `vw assembly build` (Background music is the operator's choice and is asked once the film is built.)")
     elif film['state'] in ('queued', 'running'):
         do = f"the film (version {entry['version']}) is rendering: wait with `vw assembly status --wait 900` (it says how long is left); do not start another"
     elif film['state'] == 'failed' or (of_film and not of_build) or film['state'] != 'ready':

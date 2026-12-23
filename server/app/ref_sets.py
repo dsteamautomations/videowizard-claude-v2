@@ -297,7 +297,10 @@ KIND_VIEWS = {'object': THING, 'material': MATERIAL, 'place': PLACE, 'technique'
 VIEW_STOP = {'the', 'a', 'an', 'of', 'view', 'its', 'it', 'from', 'in', 'on', 'and', 'at', 'as', 'is', 'same', 'seen', 'shown'}
 
 FAIL_TEXT = {'refused': '{who} refused the request.', 'no_picture': '{who} returned no picture.', 'timeout': '{who} did not answer in time.',
-             'limit': '{who} is at its limit for now: too many requests.', 'other': '{who} could not make the picture.'}
+             'limit': '{who} is at its limit for now: too many requests.',
+             'connection_lost': 'The connection to {who} was lost after the order was sent, and no picture came back. It may have been charged.',
+             'server_stopped': 'The server was stopped while this picture was being made, and no picture came back. It may have been charged.',
+             'other': '{who} could not make the picture.'}
 PROVIDERS = {'gemini': 'Google', 'openai': 'OpenAI'}
 UNUSED_REF = ('shot {shot} names {name} ({eid}), which has an approved reference, and none of its pictures is among the pictures this one is made from: '
               'add its reference to the parents, or leave it out on purpose')
@@ -794,7 +797,9 @@ def fail_of(ref):
     """Why the picture job of a set failed, from the job's own record on its reference: {'cause', 'model', 'text'}; the text names the
     provider and the model that were really called."""
     gen, e, f = ref.get('generation') or {}, str(ref.get('error') or '').lower(), ref.get('failure') or {}
-    cause = ('no_picture' if f.get('failure') == 'no_image' or 'returned no picture' in e else
+    cause = ('server_stopped' if f.get('failure') == 'worker_stopped' or 'server was stopped' in e else   # cut off by a restart (jobs.fail_cut_off_pictures): not a lost connection
+             'connection_lost' if f.get('failure') == 'connection_lost' or 'connection to ' in e else
+             'no_picture' if f.get('failure') == 'no_image' or 'returned no picture' in e else
              'limit' if f.get('http_status') == 429 or 'http 429' in e else
              'timeout' if 'timeout' in e or 'timed out' in e or 'in time' in e else
              'refused' if f.get('failure') in ('moderation_blocked', 'image_generation_user_error') or 'refused' in e or 'rejected the request' in e else 'other')
@@ -1664,6 +1669,7 @@ def round_reopen(conn, store, user, run, outputs, eid, verdict, words, quote):
     row.update(verdict=verdict, ignored=verdict == 'ignore', clean=verdict == 'clean', error=None, answered=stamp)
     if ' '.join(str(words or '').split()):
         row.setdefault('operator_words', []).append(' '.join(str(words).split()))
+        V.record_ref_correction(session, user, plan, eid, words, 'reopened', run=run)   # row 627, fix 2
     queued = []
     if verdict != 'ignore':
         for fid in frames:

@@ -542,6 +542,8 @@ def request(method, path, wait=None, **kw):
         return {**body, 'action': 'ask_operator'}, 3
     if r.status_code >= 500:
         return {'action': 'tell_builder', 'status': r.status_code, **body}, 2
+    if body.get('code') == 'RUN_BUSY':   # 0.127.0: the server is busy; wait and send it again, never a refusal of the call itself
+        return {**body, 'action': 'wait', 'status': r.status_code}, 2
     return {'action': 'refused', 'status': r.status_code, **body}, 2
 
 
@@ -2071,7 +2073,7 @@ def _round_one(a, base):
 
 
 VISUALS_WHAT = ['push', 'prepare', 'treatment', 'sequence', 'budget', 'check', 'propose', 'select', 'accept', 'revise', 'elements', 'round', 'search', 'pick', 'nothing-fits', 'frame', 'supply', 'own', 'web',
-                'image', 'approve', 'reject', 'bind', 'packet', 'generator', 'prepare-take', 'take', 'status', 'fetch', 'review', 'still', 'asset', 'generations', 'record', 'feedback', 'footage', 'clip', 'reuse', 'spec', 'measure', 'unplace', 'fix', 'note', 'ask', 'answer', 'approve-against', 'not-this', 'draw', 'font', 'scene', 'plan-join', 'plan', 'next', 'decide', 'card', 'page', 'cap', 'likeness', 'digest', 'trial', 'look', 'pictures', 'boards']   # design/113; design/117   # design/74 L26, L7; design/76; design/73; design/79; design/106 N4
+                'image', 'approve', 'reject', 'bind', 'packet', 'generator', 'prepare-take', 'take', 'status', 'fetch', 'review', 'still', 'asset', 'generations', 'record', 'feedback', 'footage', 'clip', 'reuse', 'spec', 'measure', 'unplace', 'fix', 'note', 'ask', 'answer', 'correction', 'approve-against', 'not-this', 'draw', 'font', 'scene', 'plan-join', 'plan', 'next', 'decide', 'card', 'page', 'cap', 'likeness', 'digest', 'trial', 'look', 'pictures', 'boards']   # design/113; design/117   # design/74 L26, L7; design/76; design/73; design/79; design/106 N4
 
 
 # design/106 T3: each subcommand takes only the flags it reads; any other is refused by name, before anything reaches the server
@@ -2084,7 +2086,7 @@ VISUALS_FLAGS = {
     'prepare': set(), 'budget': set(), 'cap': {'inr', 'quote'}, 'elements': set(), 'feedback': set(), 'check': {'file'}, 'propose': {'file', 'answers'}, 'plan': set(), 'treatment': {'file', 'quote', 'accept', 'send_back', 'notes'}, 'plan-join': {'base', 'gaps', 'rebuild'},
     'select': {'gap', 'choice', 'job', 'notes', 'timing', 'quote', 'in_s'}, 'accept': {'gaps', 'quote'}, 'next': {'one'}, 'decide': {'item', 'choice', 'quote', 'notes', 'one'}, 'card': {'file', 'one'}, 'page': {'record'}, 'revise': {'gap', 'notes', 'quote'}, 'record': {'gap', 'gaps', 'quote'},
     'round': {'file', 'verdicts', 'picks', 'sets', 'quote', 'undo', 'answer', 'verdict', 'golden', 'words', 'make', 'aside', 'back', 'rest', 'rewrite', 'looks', 'things'},   # design/177: the page's step-2 actions; design/211 part B: the second go, the rewrite, the looks at the sets
-    'search': {'element', 'keywords', 'quote', 'source'}, 'ask': {'item', 'question', 'choices', 'cost', 'keeps'}, 'answer': {'item', 'answer'}, 'approve-against': {'shot', 'quote'}, 'not-this': {'element'}, 'pick': {'search', 'n', 'note', 'quote'}, 'nothing-fits': {'search', 'reason'},
+    'search': {'element', 'keywords', 'quote', 'source'}, 'ask': {'item', 'question', 'choices', 'cost', 'keeps'}, 'answer': {'item', 'answer'}, 'correction': {'element', 'decision', 'shots', 'quote'}, 'approve-against': {'shot', 'quote'}, 'not-this': {'element'}, 'pick': {'search', 'n', 'note', 'quote'}, 'nothing-fits': {'search', 'reason'},
     'frame': _PLACE, 'supply': _PLACE, 'web': _PLACE, 'own': {'element', 'shot', 'file', 'url', 'name', 'words'},   # design/177; VW-25 issue 11: --words; 18 Dec 2026: --shot
     'image': {'file', 'element', 'name', 'kind', 'prompt', 'parents', 'size', 'quality', 'answer', 'variants', 'end_answer', 'shot', 'subject', 'role', 'golden', 'region', 'end_region'},   # design/111 F11
     'approve': {'file', 'ref', 'sha', 'quote', 'again'}, 'reject': {'ref', 'notes', 'quote'}, 'fix': {'ref'},
@@ -2110,6 +2112,12 @@ def visuals_flags_refused(a):
     return f"vw visuals {a.what} does not take {', '.join('--' + k.replace('_', '-') for k in bad)}; nothing was sent." if bad else ''
 
 
+def stale_line(st):
+    """Row 627: the reminder of a shot made before a correction on a reference of a thing it shows, for the printed line."""
+    said = list(st.get('stale_ref_shots') or []) + list(st.get('placed_moved') or [])   # 23 Dec 2026: and placed media whose shot changed its place in the plan
+    return '; ' + ' '.join(said) if said else ''
+
+
 def _short_status(st, shot=None, gap=None):
     """design/81 (defect 21): the whole status is too long for the assistant's shell; one line per job, the references as counts, the rest in the file."""
     jobs_ = st.get('jobs') or []
@@ -2125,7 +2133,7 @@ def _short_status(st, shot=None, gap=None):
         eid = r.get('element_id') or '-'
         refs.setdefault(eid, {})
         refs[eid][r.get('status') or '?'] = refs[eid].get(r.get('status') or '?', 0) + 1
-    return {'state': st.get('state'), 'plan_digest': st.get('plan_digest'), 'round': st.get('round'), **({'round_due': st['round_due']} if st.get('round_due') else {}), 'budget': st.get('budget'),
+    return {'state': st.get('state'), 'plan_digest': st.get('plan_digest'), 'round': st.get('round'), **({'round_due': st['round_due']} if st.get('round_due') else {}), **({'stale_ref_shots': st['stale_ref_shots']} if st.get('stale_ref_shots') else {}), **({'placed_moved': st['placed_moved']} if st.get('placed_moved') else {}), 'budget': st.get('budget'),
             'jobs': [{'id': str(j.get('id')), 'shot': j.get('unit'), 'provider': j.get('provider'), 'status': j.get('status'), **({'error': (j.get('error') or '')[:80]} if j.get('error') else {}),
                       **({'marked': [f"{m.get('check')}" + (f" at {m['at_s']} s" if m.get('at_s') is not None else '') for m in j['check_marks']]} if j.get('check_marks') else {})} for j in jobs_],   # design/91 N3
             'references': refs, 'file': 'work/visuals/status.json'}
@@ -2612,6 +2620,12 @@ def cmd_visuals(a):
     if a.what == 'answer':
         out = write(base + '/answer', {'item': a.item, 'answer': a.answer or ''})
         emit(out, 0, out.get('next') or 'Answer recorded.')
+    if a.what == 'correction':   # row 627 (fix list of 23 Dec 2026): the operator's answer after a correction on a reference: change the made shots, or leave them
+        things = [e.strip() for e in str(a.element or '').split(',') if e.strip()]
+        if not things or a.decision not in ('change', 'leave') or not str(a.quote or '').strip():
+            emit({'action': 'refused', 'message': 'Ask the operator, then: `vw visuals correction --element <thing>[,<thing>] --decision change|leave [--shots <shot> ...] --quote "<their words>"`.'}, 2)
+        out = write(base + '/correction', {'elements': things, 'decision': a.decision, 'shots': list(a.shots or []), 'quote': a.quote.strip()})
+        emit(out, 0, out.get('next') or 'Recorded.')
     if a.what == 'approve-against':   # fix set of 7 Dec 2026: the operator's words that a drawn shot is right as it is; the server lets its failed rules pass
         if not a.shot or not str(a.quote or '').strip():
             emit({'action': 'refused', 'message': 'Give the shot and the operator\'s own words: `vw visuals approve-against --shot <shot> --quote "<their words>"`.'}, 2)
@@ -3010,7 +3024,7 @@ def cmd_visuals(a):
         on_page = 'answered on the page in one visit (`vw visuals page`): the sizes, materials and graphic specs, and the reference sets'
         waiting_line = (f"; {len(wt)} waiting for the operator: " + (f'all {on_page}' if paged == len(wt) else (f'{paged} of them are {on_page}; ' if paged else '')
                         + f"ask {'the others' if paged else 'them'} one at a time with `vw visuals next` (design/188), never from this list")) if wt else ''
-        due_line = (f"; {st['answers_due']}" if st.get('answers_due') else '') + (f"; {st['round_due']}" if st.get('round_due') else '')   # release 1 of 27 Nov 2026, part F: an answer not applied, said first   # design/151 hotfix: a kept film's round is next, said before the waiting specs
+        due_line = (f"; {st['answers_due']}" if st.get('answers_due') else '') + (f"; {st['round_due']}" if st.get('round_due') else '') + stale_line(st)   # release 1 of 27 Nov 2026, part F: an answer not applied, said first   # design/151 hotfix: a kept film's round is next, said before the waiting specs
         six = (f"; step 6 (say this to the operator each time it changes, as it is, and ask nothing with it): {st['step6']}" if st.get('step6') else '')   # design/221 row 18
         emit(_short_status(st, a.shot, a.gap), 0, 'Visuals: ' + line + round_line + due_line + waiting_line + six + '; one line per job above, the whole status in work/visuals/status.json')
     if a.what == 'fetch':
@@ -4000,17 +4014,29 @@ def _named(rows, key, limit=12):
 
 
 def cmd_music(a):
-    """Background music under the voice (SK, 10 Dec 2026), the operator's choice, at the assembly step once the film is built. `vw music status` says
-    where it stands and the one next thing. `words --text "..."` sends the description (the assistant's proposal; with `--quote` it is the operator's
-    change); `approve --quote` records the operator's yes; `make` makes the piece (paid; `--again` asks for another piece); `none --quote` records that
-    the film gets no music. The next proof film (`vw assembly render`) plays the piece low under the voice and up in the silences."""
-    path = '/api/runs/{}/music'.format(active()['run_id'])
+    """Background music under the voice (SK, 10 Dec 2026; 30-second sample first, SK 22 Dec 2026, row 626)."""
+    m = active()
+    path = '/api/runs/{}/music'.format(m['run_id'])
     if a.what == 'status':
         out = call('GET', path)
+    elif a.what == 'listen':
+        out = call('GET', path)
+        job = out.get('job') if getattr(a, 'piece', False) else out.get('sample_job')
+        kind = 'piece' if getattr(a, 'piece', False) else 'sample'
+        if not job or job.get('status') != 'ready' or not job.get('key'):
+            emit({'action': 'refused', 'message': f'No ready music {kind} to download yet. Check `vw music status`.'}, 2)
+        rel = str(Path('work') / 'music' / f"{kind}-{str(job['id'])[:8]}.mp3")
+        try:
+            saved = _download(m, job['key'], rel)
+        except Exception as exc:
+            emit({'action': 'refused', 'message': f'Could not save the music {kind} to the laptop ({exc}). Try again, or use the page.'}, 2)
+        emit({**out, 'file': saved, 'show_files': [saved]}, 0, f"Saved music {kind}: {saved}\n{out.get('note') or ''}".strip())
     else:
-        if a.what in ('approve', 'none') and not (a.quote or '').strip():
+        if a.what in ('approve', 'accept', 'none') and not (a.quote or '').strip():
             emit({'action': 'refused', 'message': 'Ask the operator, then pass their own words with --quote.'}, 2)
         out = write(path, {'what': a.what, 'words': a.text or '', 'quote': a.quote or '', 'again': bool(a.again)})
+    if out.get('page_url') and out.get('next'):   # the page as a link the operator can open, not a bare path
+        out['next'] = out['next'].replace('Page: ' + out['page_url'], 'Page: ' + server_url() + out['page_url'])
     emit(out, 0, out.get('next'))
 
 
@@ -4857,8 +4883,8 @@ def build_parser():
     s = sub.add_parser('mascot', help='the mascot (1 Dec 2026): a client\'s character at chosen moments, after the text overlays'); s.add_argument('what', choices=['start', 'library', 'add', 'clip', 'list', 'show', 'new', 'approve', 'remove', 'change']); s.add_argument('item', nargs='?'); s.add_argument('--file')
     s.add_argument('--pose'); s.add_argument('--approve-pose', dest='approve_pose', action='store_true'); s.add_argument('--video')
     s.add_argument('--answer', choices=['yes', 'none']); s.add_argument('--name'); s.add_argument('--lock'); s.add_argument('--pictures'); s.add_argument('--best-for', dest='best_for'); s.add_argument('--quote'); s.set_defaults(fn=cmd_mascot)
-    s = sub.add_parser('music', help="background music under the voice, the operator's choice: the description, their yes, the paid make"); s.add_argument('what', choices=['status', 'words', 'approve', 'none', 'make'])
-    s.add_argument('--text'); s.add_argument('--quote'); s.add_argument('--again', action='store_true'); s.set_defaults(fn=cmd_music)
+    s = sub.add_parser('music', help="background music under the voice, the operator's choice: description, 30s sample, listen, accept, full piece"); s.add_argument('what', choices=['status', 'words', 'approve', 'sample', 'accept', 'listen', 'none', 'make'])
+    s.add_argument('--text'); s.add_argument('--quote'); s.add_argument('--again', action='store_true'); s.add_argument('--piece', action='store_true', help='listen: download the full piece instead of the 30s sample'); s.set_defaults(fn=cmd_music)
     s = sub.add_parser('language', help='the language stage of a language run (made by `vw convert`): start, the words, the narration, the language film'); s.add_argument('what', choices=['start', 'list', 'words', 'approve', 'status', 'make', 'accept'])
     s.add_argument('--language'); s.add_argument('--voice'); s.add_argument('--sample'); s.add_argument('--file'); s.add_argument('--quote'); s.add_argument('--text', help='the on-screen text: same (as in the base film) or language'); s.set_defaults(fn=cmd_language)
     s = sub.add_parser('shotlist', help='standalone pre-shoot field Shoot Card (design/229): prepare, setup, check, render, revoke, install-codex (33%% to 67%% middle-third framing on both shapes)')

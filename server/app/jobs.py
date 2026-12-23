@@ -122,6 +122,7 @@ def claim(conn, provider, kind=None):
 
 
 FREE_RENDERS = ('render', 'motion', 'drawn', 'guide')   # made on this server, no paid call: safe to make again
+PICTURE_PROVIDERS = ('openai', 'gemini-image', 'guide-still')   # paid picture calls: never auto-resubmitted without a saved spool file
 
 
 def requeue_cut_off(conn):
@@ -133,6 +134,38 @@ def requeue_cut_off(conn):
                            error = case when attempt < 3 then null else 'The server was stopped three times while this was being made. Ask the builder.' end,
                            lease_until = null, updated_at = now()
                            where status='running' and provider = any(%s) returning id, provider, unit, status""", (list(FREE_RENDERS),)).fetchall()
+
+
+def fail_cut_off_pictures(conn, spool=None):
+    """Ticket 126 (SK, 22 Dec 2026; design/35 row 625): called once by the main worker at startup before its children. A picture job left 'running'
+    when the workers stopped: if its paid spool file (<job id>.image.json) already exists, put it back in the queue to finish from the file with no
+    new provider call; otherwise mark it 'failed' with a plain reason so its record never stays 'being made'."""
+    from pathlib import Path
+    if spool is None:
+        from .worker import SPOOL
+        spool = SPOOL
+    spool = Path(spool)
+    rows = conn.execute(
+        "select id, provider, unit from vw2_jobs where status='running' and provider = any(%s)",
+        (list(PICTURE_PROVIDERS),),
+    ).fetchall()
+    out = []
+    for r in rows:
+        jid = str(r['id'])
+        if (spool / f'{jid}.image.json').exists():
+            conn.execute(
+                "update vw2_jobs set status = 'queued', lease_until = null, updated_at = now() where id = %s",
+                (r['id'],),
+            )
+            out.append({**r, 'status': 'queued'})
+        else:
+            err = "The server was stopped while this picture was being made, and no picture came back. It may have been charged. It can be ordered again on the operator's word."
+            conn.execute(
+                "update vw2_jobs set status = 'failed', result = %s, error = %s, lease_until = null, updated_at = now() where id = %s",
+                (Jsonb({'phase': 'generate', 'failure': 'worker_stopped'}), err, r['id']),
+            )
+            out.append({**r, 'status': 'failed'})
+    return out
 
 
 def finish(conn, job_id, status, *, result=None, error=None, cost=None, retry_in=None):

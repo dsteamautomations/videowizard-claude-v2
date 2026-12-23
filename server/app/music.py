@@ -7,6 +7,7 @@ track at -28 under the whole film.)"""
 
 import hashlib
 import json
+import math
 from datetime import datetime, timezone
 
 from .errors import Problem
@@ -17,7 +18,14 @@ HIGH_DB = -18.0   # in a pause, and where the film has no voice
 PAUSE_S = 1.5     # a silence shorter than this does not lift the music (no pumping)
 RAMP_S = 0.5      # every change of level takes this long
 SPARE_S = 30.0    # music past the film's end, for the editor's opening or closing
+SAMPLE_S = 30.0   # short paid sample heard by the operator before the full piece is made (SK, 22 Dec 2026; row 626)
 LONGEST_S = 300   # one piece: ElevenLabs' documents say 5 minutes on two pages and 10 on a third; the lower one, until tried
+
+SAMPLE_NOTE = (
+    'This is a 30-second sample of the music by itself. The full piece is made new from the same description, '
+    'so it will be alike but not the same notes. In the film it plays low under the voice and comes up in the pauses.'
+)
+EARLY_HINT = "Background music is the operator's choice and is asked once the film is built."
 
 # What ElevenLabs' documents say (read 10 Dec 2026), all in this one place. Proven by one paid call on 10 Dec 2026 (a 300 s piece for VW-31): the address, the
 # field names, this model name, no-singing accepted, a piece of 300 s, an MP3 reply (44.1 kHz stereo) after 21 s, the song id in the reply's headers; the reply
@@ -70,6 +78,24 @@ def length_ms(film_s):
     return round(min(film_s + SPARE_S, LONGEST_S) * 1000)
 
 
+def sample_length_ms(film_s):
+    """The 30-second sample length, or the film's own length when the film is shorter than 30 s (case 4)."""
+    return round(min(film_s, SAMPLE_S) * 1000)
+
+
+def _usd(ms):
+    """A price to show, up to the next cent: never under what is charged (a 30-second sample is 7.5 cents)."""
+    return math.ceil(round(ms / 60000 * USD_PER_MINUTE * 100, 6)) / 100
+
+
+def sample_price_usd(film_s):
+    return _usd(sample_length_ms(film_s))
+
+
+def full_price_usd(film_s):
+    return _usd(length_ms(film_s))
+
+
 # ---------- the description, the operator's yes, the one paid call ----------
 
 def _key(run):
@@ -93,6 +119,11 @@ def _said(quote, user, **more):
     return {'quote': quote.strip(), 'by': user.get('name') or user.get('id'), 'at': datetime.now(timezone.utc).isoformat(), **more}
 
 
+def _answered(m, what, said):
+    """Every answer the operator gave by ear stays in the film's music record, chat and page alike (case 13): the latest counts, none is lost."""
+    m.setdefault('answers', []).append({'what': what, **said})
+
+
 def put_words(store, run, words, user, quote=None):
     """The description of the music: the assistant's proposal (no quote), or the operator's change (their words in quote). Nothing is paid."""
     words = ' '.join(str(words or '').split())
@@ -114,12 +145,25 @@ def approve(store, run, quote, user):
     return _save(store, run, m)
 
 
-def none(store, run, quote, user):
+def none(store, run, quote, user, via='chat'):
     """The operator wants no music on this film: the film is made as before."""
     if not (quote or '').strip():
         raise Problem(422, 'INVALID', "Ask the operator, then pass their own words.")
     m = load(store, run)
-    m['off'] = _said(quote, user)
+    m['off'] = _said(quote, user, via=via)
+    _answered(m, 'none', m['off'])
+    return _save(store, run, m)
+
+
+def ask_change(store, run, note, user, via='page'):
+    """"Another sample" on the page: the operator's own words on what to change are kept for the assistant, who changes the description and shows it
+    with the price (in the chat the assistant hears them directly and sends `words --quote`). The description stays as it is; nothing is paid."""
+    note = ' '.join(str(note or '').split())
+    if not note:
+        raise Problem(422, 'INVALID', 'Say what to change in the music.')
+    m = load(store, run)
+    m['change'] = _said(note, user, words=m.get('words'), via=via)   # of these words: a new description answers it
+    _answered(m, 'change', m['change'])
     return _save(store, run, m)
 
 
@@ -128,12 +172,41 @@ def request_of(words, film_s, take):
     return {'kind': 'music', 'prompt': words, 'length_ms': length_ms(film_s), 'model_id': MODEL, 'take': take}
 
 
+def sample_request_of(words, film_s, take):
+    """What one 30-second sample call asks for."""
+    return {'kind': 'music-sample', 'prompt': words, 'length_ms': sample_length_ms(film_s), 'model_id': MODEL, 'take': take}
+
+
 NOT_AGAIN = ('queued', 'running', 'storage_pending', 'ready', 'submission_unknown')   # only a refused call (nothing paid) may be sent again with the same words
 
 
-def make(conn, store, run, film_s, again=False):
-    """Queue the one paid call for the approved description. The same request is never sent twice: a double click, a retry, or a call whose
-    outcome is unknown (it may have been paid) all find the job that is there. again=True is the operator asking for another piece."""
+def _job_by_id(conn, job_id):
+    return conn.execute('select id, status, result, error, request from vw2_jobs where id=%s', (job_id,)).fetchone() if job_id else None
+
+
+def _of_words(job, m):
+    """The job was made from the description as it stands now."""
+    return bool(job) and (job.get('request') or {}).get('prompt') == m.get('words')
+
+
+def _job(conn, m):
+    return _job_by_id(conn, m.get('job_id'))
+
+
+def _sample_job(conn, m):
+    """The sample of the description as it stands. A sample of earlier words is no sample of these (rule 1, case 7): none."""
+    job = _job_by_id(conn, m.get('sample_job_id'))
+    return job if _of_words(job, m) else None
+
+
+def _may_make(m, job):
+    """The full piece may be ordered: a sample of these words has the operator's yes by ear, or a piece of these words was ordered already
+    (a film from before the sample, cases 8, 9 and 17: another piece of the same words needs no sample)."""
+    return bool(_sample_accepted(m)) or (_of_words(job, m) and job['status'] in NOT_AGAIN)
+
+
+def make_sample(conn, store, run, film_s, again=False):
+    """Queue the paid 30-second sample for the approved description. Never sent twice for the same words and take."""
     from psycopg.types.json import Jsonb
     m = load(store, run)
     if not m.get('approval'):
@@ -143,7 +216,68 @@ def make(conn, store, run, film_s, again=False):
     if not fits(film_s):
         raise Problem(409, 'NOT_ALLOWED', f'This film is {film_s:.0f} seconds: too long for one piece of music ({LONGEST_S} seconds at most). The film goes on without music; tell the builder.')
     m.pop('off', None)
+    now = _sample_job(conn, m)
+    again = again and not (now and now['status'] in ('queued', 'running', 'storage_pending'))
+    m['sample_take'] = (m.get('sample_take') or 0) + 1 if again or not m.get('sample_take') else m['sample_take']
+    request = sample_request_of(m['words'], film_s, m['sample_take'])
+    d = hashlib.sha256(json.dumps([request['kind'], request['prompt'], request['model_id'], request['take']], ensure_ascii=False).encode('utf-8')).hexdigest()
+    row = conn.execute("select id, status from vw2_jobs where run_id=%s and stage='music' and request->>'digest'=%s and status = any(%s) order by created_at desc limit 1",
+                       (run['id'], d, list(NOT_AGAIN))).fetchone()
+    if not row:
+        row = conn.execute("insert into vw2_jobs(run_id, stage, unit, provider, request, request_id) values (%s,'music',%s,'elevenlabs-music',%s, gen_random_uuid()) returning id, status",
+                           (run['id'], 'music-sample', Jsonb({**request, 'digest': d}))).fetchone()
+    m['sample_job_id'] = str(row['id'])
+    return _save(store, run, m)
+
+
+def accept_sample(conn, store, run, quote, user, sample_job_id=None, via='chat'):
+    """Record the operator's yes by ear to the current ready sample (same words). Both chat and page write here; latest counts."""
+    m = load(store, run)
+    if not m.get('words'):
+        raise Problem(409, 'NOT_ALLOWED', 'There is no description of the music yet. Propose one first.')
+    if not (quote or '').strip():
+        raise Problem(422, 'INVALID', "Ask the operator after they have played the sample, then pass their own words.")
+    cur_id = m.get('sample_job_id')
+    if sample_job_id and str(sample_job_id) != str(cur_id or ''):
+        raise Problem(409, 'STALE_SAMPLE', 'A newer music sample exists for this film. Reload the page to hear and answer the latest sample.')
+    sjob = _sample_job(conn, m)
+    if not sjob or sjob['status'] != 'ready':
+        raise Problem(409, 'NOT_ALLOWED', 'There is no ready music sample to accept yet. Make the 30-second sample first.')
+    if (m.get('approval') or {}).get('words') != m.get('words'):
+        raise Problem(409, 'NOT_ALLOWED', 'The description changed since the sample was made. Approve the new words and make a new sample first.')
+    m.pop('off', None)
+    sa = _said(quote, user, words=m['words'], job_id=str(sjob['id']), via=via)
+    m['sample_approval'] = sa
+    _answered(m, 'accept', sa)
+    m.setdefault('sample_approvals', {})[m['words']] = sa
+    return _save(store, run, m)
+
+
+def _sample_accepted(m):
+    words = m.get('words')
+    if not words:
+        return None
+    sa = m.get('sample_approval')
+    if sa and sa.get('words') == words:
+        return sa
+    return (m.get('sample_approvals') or {}).get(words)
+
+
+def make(conn, store, run, film_s, again=False):
+    """Queue the one paid call for the full piece, only after a 30-second sample of the same words has the operator's yes by ear.
+    The same request is never sent twice: a double click, a retry, or a call whose outcome is unknown all find the job that is there."""
+    from psycopg.types.json import Jsonb
+    m = load(store, run)
+    if not m.get('approval'):
+        raise Problem(409, 'NOT_ALLOWED', 'The operator has not said yes to the music yet. Show them the description and approve it with their words first.')
+    if m['approval'].get('words') != m.get('words'):
+        raise Problem(409, 'NOT_ALLOWED', 'The description changed after the operator said yes. Show them the new one and approve it again.')
     now = _job(conn, m)
+    if not _may_make(m, now):
+        raise Problem(409, 'NOT_ALLOWED', 'Make and hear a 30-second sample of these words first (`vw music sample`), then record the operator\'s yes (`vw music accept --quote "<their words>"`) before ordering the full piece.')
+    if not fits(film_s):
+        raise Problem(409, 'NOT_ALLOWED', f'This film is {film_s:.0f} seconds: too long for one piece of music ({LONGEST_S} seconds at most). The film goes on without music; tell the builder.')
+    m.pop('off', None)
     again = again and not (now and now['status'] in ('queued', 'running', 'storage_pending'))   # a second click while a piece is being made is not a second paid call
     m['take'] = (m.get('take') or 0) + 1 if again or not m.get('take') else m['take']
     request = request_of(m['words'], film_s, m['take'])
@@ -156,10 +290,6 @@ def make(conn, store, run, film_s, again=False):
                            (run['id'], 'music', Jsonb({**request, 'digest': d}))).fetchone()
     m['job_id'] = str(row['id'])
     return _save(store, run, m)
-
-
-def _job(conn, m):
-    return conn.execute('select id, status, result, error from vw2_jobs where id=%s', (m['job_id'],)).fetchone() if m.get('job_id') else None
 
 
 def piece(conn, store, run, film_s):
@@ -178,45 +308,105 @@ def mark(piece):
 def view(conn, store, run, film_s):
     """Where the film's music stands and what to do next, in plain words for the assistant to pass on."""
     m = load(store, run)
-    job = _job(conn, m)
-    cost = f"about {length_ms(film_s) / 60000 * USD_PER_MINUTE:.2f} US dollars" if fits(film_s) else ''
+    job = _job(conn, m)   # the piece the film plays (`piece`, the gate), whatever its words: it stays until another is ordered, as before the sample
+    cur = job if _of_words(job, m) else None   # the piece of the description as it stands: new words start at their own sample (case 9)
+    sjob = _sample_job(conn, m)
+    s_usd = sample_price_usd(film_s) if fits(film_s) else 0.0
+    f_usd = full_price_usd(film_s) if fits(film_s) else 0.0
+    s_cost = f"about {s_usd:.2f} US dollars" if fits(film_s) else ''
+    cost = f"about {f_usd:.2f} US dollars" if fits(film_s) else ''
+    both_prices = f"30-second sample {s_cost}, full piece {cost}" if fits(film_s) else ''
+    page_url = f"/runs/{run['code']}/music" if (sjob and sjob['status'] == 'ready') or (job and job['status'] == 'ready') else None
+    words_approved = bool(m.get('approval') and m['approval'].get('words') == m.get('words'))
+    sample_ok = _may_make(m, cur)
+    full_ready = bool(words_approved and cur and cur['status'] == 'ready' and float((cur.get('result') or {}).get('duration_s') or 0) + 0.05 >= film_s)
     if m.get('off'):
         said = 'No music on this film: the operator said so. To add music after all, propose a description: `vw music words --text "..."`.'
     elif not fits(film_s):
         said = f'This film is {film_s:.0f} seconds: too long for one piece of music ({LONGEST_S} seconds at most), so it goes on without music.'
+    elif full_ready:
+        said = ('The music is made (can be heard by itself on request with `vw music listen --piece`). '
+                'The next proof film (`vw assembly render`) plays it under the voice: low while words are spoken, up in a silence of the voice of '
+                f'{PAUSE_S:g} seconds or more. For another piece: `vw music make --again` (a paid call, {cost}). For no music: `vw music none --quote "<their words>"`.')
     elif not m.get('words'):
-        said = ('This film has no music yet. Music is the operator\'s choice. If they want it: propose one or two lines on the mood, the instruments and the pace '
-                '(never the name of an artist, a band or a song), with `vw music words --text "..."`. If they do not: `vw music none --quote "<their words>"`.')
+        said = (f"This film has no music yet. Music is the operator's choice ({both_prices}). "
+                'If they want it: propose one or two lines on the mood, the instruments and the pace '
+                '(never the name of an artist, a band or a song), with `vw music words --text "..."`. '
+                'If they do not: `vw music none --quote "<their words>"`.')
     elif not m.get('approval') or m['approval'].get('words') != m['words']:
-        said = (f'Show the operator this description of the music and ask for their yes or their change: "{m["words"]}". Making it is a paid call, {cost}. '
-                'Their yes: `vw music approve --quote "<their words>"`. Their change: `vw music words --text "..." --quote "<their words>"`. '
+        said = (f'Show the operator this description of the music and ask for their yes or their change: "{m["words"]}". '
+                f'Paid calls: {both_prices}. '
+                'Their yes to hear a sample: `vw music approve --quote "<their words>"`. '
+                'Their change: `vw music words --text "..." --quote "<their words>"`. '
                 'For no music: `vw music none --quote "<their words>"`.')
-    elif not job:
-        said = f'The operator approved the music. Make it: `vw music make` (a paid call, {cost}). For no music: `vw music none --quote "<their words>"`.'
-    elif job['status'] in ('queued', 'running', 'storage_pending'):
+    elif not sample_ok:
+        if not sjob:
+            said = f'The operator approved the description. Make the 30-second sample: `vw music sample` (a paid call, {s_cost}). For no music: `vw music none --quote "<their words>"`.'
+        elif sjob['status'] in ('queued', 'running', 'storage_pending'):
+            said = 'The 30-second music sample is being made. It takes a minute; ask again with `vw music status`. For no music: `vw music none --quote "<their words>"`.'
+        elif sjob['status'] == 'submission_unknown':
+            said = ('The connection to ElevenLabs was lost while the music sample was being made, so the call may have been paid and nothing came back. It is not sent again by itself. '
+                    'Tell the builder; or, if the operator accepts paying again, ask for another sample: `vw music sample --again`. '
+                    'For no music: `vw music none --quote "<their words>"`.')
+        elif sjob['status'] != 'ready':
+            said = (f'ElevenLabs did not make the music sample, and nothing was paid: {sjob.get("error") or "no reason given"} '
+                    'If the reason is the account (no access to music, or out of credit), tell SK: the description is not at fault. Otherwise: '
+                    'change the description with the operator (`vw music words --text "..." --quote "<their words>"`), approve it and make a sample again. '
+                    'For no music: `vw music none --quote "<their words>"`.')
+        elif (m.get('change') or {}).get('words') == m['words']:   # "another sample" on the page (`ask_change`)
+            said = (f'The operator heard the sample and asked for a change, on the page: "{m["change"]["quote"]}". Change the description to fit '
+                    '(`vw music words --text "..." --quote "<their words>"`), show them the new description with the prices '
+                    f'({both_prices}), and on their yes approve it and make a new sample (`vw music approve --quote "<their words>"`, then `vw music sample`). '
+                    'For no music: `vw music none --quote "<their words>"`.')
+        else:
+            said = (f'The music sample is ready. Where do you want to hear it: here in the chat, or on a page? '
+                    f'{SAMPLE_NOTE} '
+                    f'Chat: `vw music listen`. Page: {page_url}. '
+                    f'After they have played it — to make the full piece ({cost}): `vw music accept --quote "<their words>"` then `vw music make`; '
+                    'for another sample: `vw music words --text "..." --quote "<their words>"`; '
+                    'for no music: `vw music none --quote "<their words>"`.')
+    elif not cur:
+        said = f'The operator accepted the sample. Make the full piece: `vw music make` (a paid call, {cost}). For no music: `vw music none --quote "<their words>"`.'
+    elif cur['status'] in ('queued', 'running', 'storage_pending'):
         said = 'The music is being made. It takes a few minutes; ask again with `vw music status`. For no music: `vw music none --quote "<their words>"`.'
-    elif job['status'] == 'submission_unknown':
+    elif cur['status'] == 'submission_unknown':
         said = ('The connection to ElevenLabs was lost while the music was being made, so the call may have been paid and nothing came back. It is not sent again by itself. '
                 'Tell the builder; or, if the operator accepts paying again, ask for another piece: `vw music make --again`. '
                 'For no music: `vw music none --quote "<their words>"`.')
-    elif job['status'] != 'ready':
-        said = (f'ElevenLabs did not make the music, and nothing was paid: {job.get("error") or "no reason given"} '
+    elif cur['status'] != 'ready':
+        said = (f'ElevenLabs did not make the music, and nothing was paid: {cur.get("error") or "no reason given"} '
                 'If the reason is the account (no access to music, or out of credit), tell SK: the description is not at fault. Otherwise: '
                 'change the description with the operator (`vw music words --text "..." --quote "<their words>"`), approve it and make it again. '
                 'For no music: `vw music none --quote "<their words>"`.')
-    elif float(job['result']['duration_s']) + 0.05 < film_s:
-        said = (f'The music that was made is {float(job["result"]["duration_s"]):.0f} seconds, shorter than the film ({film_s:.0f} seconds), '
+    else:
+        said = (f'The music that was made is {float(cur["result"]["duration_s"]):.0f} seconds, shorter than the film ({film_s:.0f} seconds), '
                 'so the film waits until a piece covers it or the operator chooses no music. '
                 f'The file is kept. For a piece that covers the film, ask for another: `vw music make --again` (a paid call, {cost}). '
                 'For no music: `vw music none --quote "<their words>"`.')
-    else:
-        said = ('The music is made. The next proof film (`vw assembly render`) plays it under the voice: low while words are spoken, up in a silence of the voice of '
-                f'{PAUSE_S:g} seconds or more. For another piece: `vw music make --again` (a paid call, {cost}). For no music: `vw music none --quote "<their words>"`.')
     spent = spend(conn, run)
-    if spent['pieces']:
-        said += f" Music made for this film so far: {spent['pieces']} piece{'s' if spent['pieces'] > 1 else ''}, {spent['usd']:.2f} US dollars."
-    return {'music': {k: m.get(k) for k in ('words', 'by', 'approval', 'take', 'off')}, 'job': job and {'id': str(job['id']), 'status': job['status'], 'error': job.get('error')},
-            'film_seconds': round(film_s, 2), 'spent': spent, 'next': said}
+    made = ' and '.join(f"{spent[k]} {word}{'s' if spent[k] > 1 else ''}" for k, word in (('samples', 'sample'), ('pieces', 'full piece')) if spent[k])
+    if made:
+        said += f" Music made for this film so far: {made}, {spent['usd']:.2f} US dollars."
+
+    def _jinfo(j):
+        if not j:
+            return None
+        res = j.get('result') or {}
+        return {'id': str(j['id']), 'status': j['status'], 'error': j.get('error'),
+                **({'key': res['key'], 'duration_s': res.get('duration_s')} if res.get('key') else {})}
+
+    return {
+        'music': {k: m.get(k) for k in ('words', 'by', 'approval', 'sample_approval', 'sample_take', 'take', 'off')},
+        'sample_job': _jinfo(sjob),
+        'job': _jinfo(job),
+        'prices': {'sample_usd': s_usd, 'full_usd': f_usd},
+        'note': SAMPLE_NOTE,
+        'page_url': page_url,
+        'sample_accepted': sample_ok,   # the page: the three answers show until then
+        'film_seconds': round(film_s, 2),
+        'spent': spent,
+        'next': said,
+    }
 
 
 def gate(conn, store, run, film_s=None):
@@ -233,9 +423,19 @@ def gate(conn, store, run, film_s=None):
 
 
 def spend(conn, run):
-    """What this film's music has cost: every piece that was made. A call whose outcome is unknown is not counted (it may have been paid)."""
-    rows = [r for r in conn.execute("select cost from vw2_jobs where run_id=%s and stage='music' and cost is not null", (run['id'],)).fetchall() if r.get('cost')]
-    return {'pieces': len(rows), 'seconds': round(sum(float(r['cost'].get('seconds') or 0) for r in rows), 1), 'usd': round(sum(float(r['cost'].get('usd') or 0) for r in rows), 2)}
+    """What this film's music has cost: every sample and full piece that was made, each as its own line. A call whose outcome is unknown is not counted."""
+    rows = [r for r in conn.execute("select request, cost from vw2_jobs where run_id=%s and stage='music' and cost is not null", (run['id'],)).fetchall() if r.get('cost')]
+    items = []
+    for r in rows:
+        kind = 'sample' if ((r.get('request') or {}).get('kind') == 'music-sample') else 'piece'
+        items.append({'kind': kind, 'seconds': round(float(r['cost'].get('seconds') or 0), 1), 'usd': round(float(r['cost'].get('usd') or 0), 3)})
+    return {
+        'pieces': sum(1 for x in items if x['kind'] == 'piece'),   # the full pieces, as before the sample
+        'samples': sum(1 for x in items if x['kind'] == 'sample'),
+        'items': items,
+        'seconds': round(sum(x['seconds'] for x in items), 1),
+        'usd': round(sum(x['usd'] for x in items), 2),
+    }
 
 
 def film_seconds(store, run):
@@ -252,20 +452,23 @@ def film_seconds(store, run):
     return assembly['duration_frames'] / S2._package(store, S2.session_of(store, run))['timeline']['fps']
 
 
-def step(conn, store, run, user, what, words='', quote='', again=False):
-    """Every music step, for the chat tool and for a page alike: 'status', 'words' (the description; with a quote it is the operator's change), 'approve',
-    'none' (no music on this film) and 'make' (the paid call; again=True asks for another piece). Answers where the music stands and what is next."""
+def step(conn, store, run, user, what, words='', quote='', again=False, sample_job_id=None, via='chat'):
+    """Every music step, for the chat tool and for a page alike: 'status', 'words', 'approve', 'sample', 'accept', 'none' and 'make'."""
     film_s = film_seconds(store, run)
     if what == 'words':
         put_words(store, run, words, user, quote)
     elif what == 'approve':
         approve(store, run, quote, user)
+    elif what == 'sample':
+        make_sample(conn, store, run, film_s, again)
+    elif what == 'accept':
+        accept_sample(conn, store, run, quote, user, sample_job_id=sample_job_id, via=via)
     elif what == 'none':
         none(store, run, quote, user)
     elif what == 'make':
         make(conn, store, run, film_s, again)
     elif what != 'status':
-        raise Problem(422, 'INVALID', 'A music step is one of: status, words, approve, none, make.')
+        raise Problem(422, 'INVALID', 'A music step is one of: status, words, approve, sample, accept, none, make.')
     return view(conn, store, run, film_s)
 
 

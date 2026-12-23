@@ -1,6 +1,6 @@
 """design/223 (SK, 22 Nov 2026): the new take process. The first take once at 360p, shown as it is: no check by Claude, no helper, no measurement,
 nothing set aside. The operator accepts or says what is wrong; the assistant chooses the route (edit, remake by reference, both in a row, the
-first take again, or none); every version is 720p; the film takes only a 720p video; the price follows the size. Without a database, without a
+first take again, or none); every version is 1080p (design/230, 23 Dec 2026; until then 720p); the film takes no 360p video; the price follows the size. Without a database, without a
 provider: no video is made here."""
 import json
 from datetime import datetime, timezone
@@ -134,8 +134,8 @@ REMAKE = {'route': 'remake', 'reason': 'The first two seconds are right; the han
 
 # ---------- R1, R10, U15: the sizes, each one setting ----------
 
-def test_the_first_take_is_360p_and_a_version_720p():
-    assert VG.GUIDE['resolution'] == '360p' and C.VERSION_SIZE == '720p'
+def test_the_first_take_is_360p_and_a_version_1080p():
+    assert VG.GUIDE['resolution'] == '360p' and C.VERSION_SIZE == '1080p'   # design/230 (SK, 23 Dec 2026); until then 720p
     assert (C.CLIP_MIN_S, C.CLIP_MAX_S, C.PICTURES_MAX, C.PICTURE_SIDE) == (1.0, 3.0, 6, 1536)
 
 
@@ -232,8 +232,8 @@ def test_the_edit_words_have_the_fixed_opening_each_change_as_a_line_and_what_st
 def test_the_copy_asks_for_the_same_video_at_full_detail_and_nothing_else_changed():
     """SK's test of 22 Nov 2026 (5 paid calls; vw2-archive/2026-11-22/upscale-test): "make no change" gave the 360p picture made bigger; these words
     gave a picture as detailed as a true 720p take on three videos, frame for frame on the input. The words are kept as tested."""
-    assert C.copy_text() == ('Edit the video. Make only this change: the picture becomes true 720p footage with sharp, fine detail: skin, cloth, surfaces, textures and edges '
-                             'as a camera records them at 720p. The video given is a small 360p picture; do not simply enlarge it.\n\n'
+    assert C.copy_text() == ('Edit the video. Make only this change: the picture becomes true 1080p footage with sharp, fine detail: skin, cloth, surfaces, textures and edges '
+                             'as a camera records them at 1080p. The video given is a small 360p picture; do not simply enlarge it.\n\n'
                              'Keep everything else exactly the same, frame for frame: the people and what they do, every object, the place, the camera, the light and the timing.')
     assert C.COPY_WAY == 'edit' and 'make no change' not in C.copy_text().lower() and 'same video again' not in C.copy_text()
     later = C.copy_text('720p', '1080p')   # the two sizes come from the settings: when a version becomes 1080p the words follow
@@ -359,16 +359,16 @@ def test_the_shot_before_is_shown_by_its_last_picture(held):
 
 # ---------- R5, R12, U1, U3, A4: accept ----------
 
-def test_accepting_a_360p_take_orders_its_720p_copy_and_puts_nothing_in_the_film(held):
+def test_accepting_a_360p_take_orders_its_final_version_and_puts_nothing_in_the_film(held):
     s, p = session(take_checks={'j1': frames()}), plan(shot('S1'))
     box = held(s, p, [job('j1')])
     answer(box, 'select')
     q = box['queued'][0]
     assert box['selected'] == [] and box['s']['selections'] == {} and box['s']['reviews']['j1'][-1]['decision'] == 'accepted'
-    assert q['provider'] == 'video' and q['request']['resolution'] == '720p' and q['request']['route'] == 'copy' and q['request']['from_job'] == 'j1' and q['request']['duration_seconds'] == 5
+    assert q['provider'] == 'video' and q['request']['resolution'] == C.VERSION_SIZE and q['request']['route'] == 'copy' and q['request']['from_job'] == 'j1' and q['request']['duration_seconds'] == 5
     sn = snap(box)
     assert sn['kind'] == 'edit' and sn['source'] == {'job_id': 'j1', 'key': 'run-1/visuals/takes/j1.mp4', 'sha256': 'j1'.ljust(64, '0')} and sn['effective_prompt'] == C.copy_text() and sn['pictures'] == []
-    assert box['asked'] == [5 * 9.0]   # U2: the cost limit is asked at the 720p price
+    assert box['asked'] == [5 * 9.0]   # U2: the cost limit is asked at the version's price (this file's prices name no 1080p figure: the 720p one; test_final_1080p_pure has the 1080p one)
     c = box['s']['guides']['S1']['corrections'][0]
     assert c['route'] == 'copy' and c['jobs'] == ['v1'] and box['record'][-1]['kind'] == 'version sent' and box['record'][-1]['route'] == 'copy'
 
@@ -428,13 +428,13 @@ def test_the_rule_for_the_route_is_one_text_and_it_is_given_with_what_the_assist
     assert row['take_words'].startswith('ONE action only') and row['still_words'].startswith('A mason at a wall') and row['pictures'] == [{'id': 'R1', 'kind': 'sheet', 'element_id': 'P1', 'key': 'run-1/visuals/references/R1.png'}]
 
 
-def test_an_edit_is_sent_as_one_720p_call_and_its_route_and_reason_are_recorded(held):
+def test_an_edit_is_sent_as_one_call_at_the_version_size_and_its_route_and_reason_are_recorded(held):
     s, p = session(take_checks={'j1': frames()}), plan(shot('S1'))
     box = held(s, p, [job('j1')])
     answer(box, 'again', 'The poles must go.')
     out = send(box, EDIT)
     sn, c = snap(box), box['s']['guides']['S1']['corrections'][0]
-    assert sn['kind'] == 'edit' and sn['effective_prompt'] == C.edit_text(EDIT['changes'], EDIT['keep']) and sn['resolution'] == '720p' and sn['source']['job_id'] == 'j1'
+    assert sn['kind'] == 'edit' and sn['effective_prompt'] == C.edit_text(EDIT['changes'], EDIT['keep']) and sn['resolution'] == C.VERSION_SIZE and sn['pictures'] == [] and sn['source']['job_id'] == 'j1'
     assert box['queued'][0]['request']['route'] == 'edit' and c['route'] == 'edit' and c['reason'] == EDIT['reason'] and c['jobs'] == ['v1'] and c['by_route'] == 'Op'
     rec = box['record'][-1]
     assert rec['kind'] == 'version sent' and rec['route'] == 'edit' and rec['reason'] == EDIT['reason'] and rec['words'] == 'The poles must go.' and rec['from_job'] == 'j1' and rec['prompt'] == sn['effective_prompt']
@@ -471,6 +471,7 @@ def test_both_faults_send_the_edit_first_and_the_remake_when_the_edit_is_back(he
     answer(box, 'again', 'Poles, and the hand-over is slow.')
     out = send(box, BOTH)
     assert len(box['queued']) == 1 and snap(box)['kind'] == 'edit' and box['asked'][-1] == 2 * 5 * 9.0 and 'two' in out['tell']   # the cost limit is asked for both calls
+    assert snap(box, 0)['kind'] == 'edit' and snap(box, 0)['pictures'] == []   # design/230: an edit that carries pictures sends them, so the edit half of `both` carries none (the remake's pictures wait in `then`)
     waiting = [i['state'] for i in T.expected(box['s'], p, box['rows'] + [job('v1', size='720p', route='both', from_job='j1')], NOW)]
     assert waiting == ['being corrected']   # the in-between video is not offered
     C.landed(None, box['store'], RUN, box['s'], job('v1', size='720p', route='both', from_job='j1'), True)
