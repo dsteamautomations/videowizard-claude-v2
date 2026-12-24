@@ -156,10 +156,10 @@ def test_the_1080p_price_is_one_and_a_half_times_the_720p_one_until_it_is_set(mo
 
 # ---------- the editor's note ----------
 
-def test_the_editor_is_told_again_that_ai_videos_are_720p():
+def test_the_editor_is_told_which_ai_videos_need_super_scale():
     events = [{'kind': 'fill', 'source': 'take', 'shot_id': 'VS1', 'timeline_in_frame': 0, 'media': {}}]
     line = next(r['line'] for r in D.editors_table(events, 25, {'VS1': {'visual_type': 'video'}}) if r['rule'] == 'E11')
-    assert line.startswith('1 AI take is 720p') and 'Super Scale 2x' in line and '1080p' not in line and '23 Dec' not in line
+    assert line.startswith('1 AI take: ') and 'on any made at 720p; a 1080p one needs none' in line and '23 Dec' not in line   # row 648: a film may hold both sizes
     import inspect
     text = inspect.getsource(E)
-    assert 'AI takes are 720p: Super Scale 2x' in text and 'a 1080p one needs none' not in text
+    assert 'An AI take made at 720p: Super Scale 2x before the final render; a 1080p one needs none' in text

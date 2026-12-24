@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from app import chat_flow as CF, core, page_flow as PF, pictures as P, run_status as RS, takes as T, visuals_stage as V, web
+from app import chat_flow as CF, core, page_flow as PF, pictures as P, ref_sets as RF, run_status as RS, takes as T, visuals_stage as V, web
 from app.errors import Problem
 import test_design204_pure as D204
 from test_design130_p1_pure import MRUN, FakeConn, motion_store
@@ -292,7 +292,8 @@ def test_the_specs_step_on_the_real_path_counts_what_the_chat_hands_out(approved
     store = motion_store(approved=approved)
     conn = FakeConn()
     v = unchanged(store, lambda: RS.visuals(conn, RS.ReadOnly(store), USER, MRUN, []))
-    assert v == {'step': 'Sizes, materials and graphic specs', 'counts': [], 'cards': cards}
+    assert v == {'step': 'Sizes, materials and graphic specs', 'cards': cards,   # row 647: the film's begun things are said at this step too, by the real functions (before: no line)
+                 'counts': ['Drawn graphics: 1 being made.', 'Stills: 1 not started.', 'Components: 1 made and checked.', 'AI video: 1 not started.']}
     out = CF.next_item(conn, store, USER, MRUN, [])                             # the chat, asked after: the same count
     assert (out['item']['position'] == '1 of 1 waiting' and out['item']['id'].startswith('spec:MO1')) if cards else (out['item'] is None and out['needed'] is False)
 
@@ -334,7 +335,9 @@ def test_the_step_is_the_one_the_page_is_at_for_each_of_its_seven_answers(server
 
 def test_the_gaps_of_a_plan_that_wait_are_the_cards(server, monkeypatch):
     STEPS['plan'](monkeypatch)
-    assert at_step6(server) == {'step': 'Plan', 'counts': [], 'cards': 2}
+    v = at_step6(server)
+    assert (v['step'], v['cards']) == ('Plan', 2)
+    assert v['counts'][0] == 'Drawn graphics: 2 made and checked.'            # row 647: the film's made things are said at this step too (before: no line)
 
 
 def test_step_6_stays_the_step_while_a_made_thing_waits_for_its_answer_on_a_film_with_ai_video(server, monkeypatch):
@@ -486,3 +489,137 @@ def test_the_status_counts_the_font_card_and_the_icon_card_and_never_makes_their
         assert v and v['cards'] >= 1 and made == [], (first, v, made)
         chat = CF._candidates(CF._ctx(FakeConn([]), store, USER, run, []))[0]   # the chat's own list, built after: the same cards, and the chat makes the sample
         assert chat[0]['id'].startswith(first) and len(chat) == v['cards'] and len(made) == 1, (chat[0]['id'], len(chat), made)
+
+
+# ---------- row 647 (SK, 24 Dec 2026): the work that is ahead of the open step ----------
+
+def sheet(eid, set_id, status, look=True):
+    return {'kind': 'sheet', 'element_id': eid, 'set': set_id, 'set_n': 1, 'status': status, **({'look': {'lines': []}} if look else {})}
+
+
+def thing(set_id=None, look=True, **more):
+    return {'rec': 'set', **({'set': set_id, 'set_look': {'set': set_id}} if set_id and look else {'set': set_id} if set_id else {}), **more}
+
+
+def round_of(things):
+    """A v2 round of real-shaped rows: each thing with its set's sheet (`status`), as `ref_sets.state` reads them."""
+    rows, refs = {}, {}
+    for eid, (row, status, look) in things.items():
+        rows[eid] = row
+        if row.get('set'):
+            refs[f'r-{eid}'] = sheet(eid, row['set'], status, look)
+    return {'round': {'v': 2, 'kept': True, 'pass': 2, 'elements': rows}, 'references': refs}
+
+
+DONE = lambda: (thing('s1', verdict='yes'), 'approved', True)
+VW45 = lambda: {**{f'E{i}': DONE() for i in range(43)},
+                'ASSEMBLY': (thing('s2', verdict='no', rewrite_due={'words': 'the panel ends sit on the joists'}), 'rejected', True),   # answered "No": the rewrite is owed
+                'HOUSE_PLAN': (thing(verdict='approve'), None, True)}                                                               # approved to be made: no set yet
+
+
+def test_the_open_things_of_the_round_are_counted_by_whose_turn_it_is():
+    s = round_of(VW45())
+    assert RF.state(s, s['round']) == 'rewrite' and PF.STEP_TITLES['sets'] == 'References: the sets'   # the round's own state function holds the page at its sets
+    assert RS.round_open(s) == (2, 45, '1 with the assistant, 1 not made yet')
+
+
+def test_a_round_held_only_by_a_thing_asked_back_is_counted():
+    s = round_of({'A': DONE(), 'B': (thing(ignored=True, reopened='asked'), None, True)})
+    assert RF.state(s, s['round']) == 2 and RS.round_open(s) == (1, 2, '1 with the operator')
+
+
+@pytest.mark.parametrize('row,status,look,want', [
+    (thing('s2'), 'candidate', True, '1 with the operator'),                    # made and looked at: the operator judges it
+    (thing('s2'), 'candidate', False, '1 with the assistant'),                  # made, no look yet
+    (thing('s2'), 'generating', True, '1 being made'),
+    (thing('s2', verdict='no', rewrite_due={'edit': True}), 'candidate', True, '1 with the assistant'),
+    (thing('s2', verdict='yes', reopened='changed'), 'approved', True, '1 with the operator'),   # back with the operator as an open line
+    (thing(ignored=True, reopened='asked'), None, True, '1 with the operator'),   # left out, then asked back: it keeps `ignored` until it is answered (`visuals_stage.set_aside`, `ref_sets.merge`)
+    (thing('s2'), 'failed', True, '1 with the operator'),                       # the set could not be made: "Make again" or "leave out"
+    (thing(error=RF.LIMIT_PLAIN), None, True, '1 with the operator'),            # the cost limit refused it
+    (thing(), None, True, '1 not made yet'),
+])
+def test_each_state_of_a_thing_has_its_own_words(row, status, look, want):
+    assert RS.round_open(round_of({'A': DONE(), 'B': (row, status, look)})) == (1, 2, want)
+
+
+def test_a_thing_set_aside_or_taken_from_the_footage_is_not_counted():
+    s = round_of({'A': DONE(), 'B': (thing(ignored=True), None, True), 'C': (thing(from_footage=True), None, True), 'D': (thing('s2'), 'candidate', True)})
+    assert RS.round_open(s) == (1, 2, '1 with the operator')
+    assert RS.round_open(round_of({'A': DONE(), 'B': (thing(ignored=True), None, True)})) == (0, 1, '')
+
+
+def ahead(server, monkeypatch, step, things=None, six=None, seven=None):
+    """The film of the fixture at an earlier step of the page, with the round and the later things given."""
+    STEPS[step](monkeypatch)
+    if step == 'sets':
+        monkeypatch.setattr(V, '_round_pass', lambda s, rd: 'rewrite')
+    monkeypatch.setattr(CF, '_candidates', lambda c: ([], '', []))
+    if things is not None:
+        s = round_of(things)
+        server['s']['round'], server['s']['references'] = s['round'], {**server['s'].get('references', {}), **s['references']}
+    if six is not None:
+        monkeypatch.setattr(P, 'expected', lambda *a, **k: six)
+    if seven is not None:
+        monkeypatch.setattr(T, 'expected', lambda *a, **k: seven)
+    return at_step6(server)
+
+
+SIX = lambda *states: [{'id': f'D{i}', 'kind': 'drawn', 'state': P.STATE[s], 'name': 'a drawing'} for i, s in enumerate(states)]
+SEVEN = lambda *states: [{'id': f'V{i}', 'state': T.STATE[s], 'name': 'a shot'} for i, s in enumerate(states)]
+
+
+def test_the_round_is_open_and_the_later_work_is_under_way(server, monkeypatch):
+    """VW-45, 24 Dec 2026: one thing answered "No" and one not made held the round at its sets while drawn graphics and AI video were in work."""
+    v = ahead(server, monkeypatch, 'sets', VW45(), SIX('making', 'making', 'none'), SEVEN('done', 'chat'))
+    assert v['step'] == 'References: the sets (2 of 45 open: 1 with the assistant, 1 not made yet)'
+    assert v['counts'] == ['Drawn graphics: 2 being made, 1 not started.', 'AI video: 1 made, 1 waiting for you in the chat.']
+
+
+def test_the_round_is_open_and_nothing_later_has_started(server, monkeypatch):
+    v = ahead(server, monkeypatch, 'sets', VW45(), SIX('none', 'none'), SEVEN('none', 'none'))
+    assert v['step'].endswith('(2 of 45 open: 1 with the assistant, 1 not made yet)') and v['counts'] == []
+
+
+def test_a_layout_built_and_waiting_for_its_references_is_work_ahead(server, monkeypatch):
+    v = ahead(server, monkeypatch, 'sets', VW45(), SIX('none'), SEVEN('refs', 'none'))
+    assert v['counts'] == ['Drawn graphics: 1 not started.', 'AI video: 1 waiting for its references, 1 not started.']
+
+
+def test_a_film_with_no_drawn_graphics_and_no_stills_has_the_ai_video_alone(server, monkeypatch):
+    assert ahead(server, monkeypatch, 'sets', VW45(), [], SEVEN('making'))['counts'] == ['AI video: 1 being made.']
+
+
+def test_a_round_with_nothing_open_keeps_its_plain_heading(server, monkeypatch):
+    v = ahead(server, monkeypatch, 'sets', {'A': DONE()}, SIX('none'), SEVEN())
+    assert v == {'step': 'References: the sets', 'counts': [], 'cards': 0}
+
+
+@pytest.mark.parametrize('step', ['plan', 'spec', 'draw', 'refs'])
+def test_an_earlier_step_keeps_its_heading_and_shows_the_counts_only_when_a_later_thing_exists(server, monkeypatch, step):
+    quiet = ahead(server, monkeypatch, step, VW45(), SIX('none'), SEVEN('none'))
+    assert quiet['step'] == TITLES[step] and quiet['counts'] == []                 # step 1 of the round counts no set: none exists yet
+    busy = ahead(server, monkeypatch, step, VW45(), SIX('done', 'none'), SEVEN('still'))
+    assert busy['step'] == TITLES[step] and busy['counts'] == ['Drawn graphics: 1 made and checked, 1 not started.', 'AI video: 1 first frame ready: the still can be ordered.']
+
+
+def test_a_film_with_no_ai_video_has_no_part_for_it_in_the_line(server, monkeypatch):
+    assert ahead(server, monkeypatch, 'sets', VW45(), SIX('redo'), SEVEN())['counts'] == ['Drawn graphics: 1 being redone.']
+
+
+def test_a_count_of_the_round_that_cannot_be_worked_out_leaves_the_heading_and_the_counts(server, monkeypatch):
+    monkeypatch.setattr(RS, 'round_open', lambda s: 1 / 0)
+    v = ahead(server, monkeypatch, 'sets', VW45(), SIX('making'), SEVEN())
+    assert v == {'step': 'References: the sets', 'counts': ['Drawn graphics: 1 being made.'], 'cards': 0}
+
+
+def test_a_line_of_counts_that_cannot_be_worked_out_is_left_out_and_the_rest_stands(server, monkeypatch):
+    v = ahead(server, monkeypatch, 'sets', VW45())
+    monkeypatch.setattr(P, 'expected', lambda *a, **k: 1 / 0)
+    v = at_step6(server)
+    assert v == {'step': 'References: the sets (2 of 45 open: 1 with the assistant, 1 not made yet)', 'counts': [], 'cards': 0}
+
+
+def test_the_older_way_of_row_647_is_in_the_decision_log():
+    row = next(l for l in (ROOT.parent / 'design' / '35-decision-log.md').read_text(encoding='utf-8').splitlines() if l.startswith('| 647 |'))
+    assert 'Older way' in row and 'oldest' in row and 'run_status' in row

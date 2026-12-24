@@ -4,6 +4,7 @@ when the laptop last changed something. The page reads it every 30 seconds, so i
 the store through `ReadOnly`, and no function here marks a card as shown (`chat_flow.next_item` does, and is never called).
 What the server cannot know is not claimed: the workers do not report by themselves (so "last job taken or finished", and a warning when a ready
 job is left waiting); the laptop's reads are not logged (so "last change"); helpers are filed as the assistant."""
+import contextlib
 import logging
 from datetime import datetime, timezone
 
@@ -146,18 +147,61 @@ def visuals(conn, store, user, run, outputs):
     cards = len(CF._candidates(ctx)[0])
     if not PF._at_plan(ctx):
         return {'step': 'Treatment' if session.get('treatment_draft') or not session.get('treatment') else 'Plan', 'counts': [], 'cards': cards}
-    step, counts = PF._plan_step(ctx, built=False)[0], []
-    if step in ('pictures', 'takes'):
+    step = PF._plan_step(ctx, built=False)[0]
+    title = PF.STEP_TITLES[step]
+
+    def counts():
         rows = V.take_jobs(conn, run)
-        line = ' '.join(x for x in (P.status_line(P.expected(session, plan, rows)), T.status_line(T.expected(session, plan, rows))) if x)
-        counts = line.replace('. ', '.\n').split('\n') if line else []   # the server's own line of counts, one kind of thing to a row
-    return {'step': PF.STEP_TITLES[step], 'counts': counts, 'cards': cards}
+        six, seven = P.expected(session, plan, rows), T.expected(session, plan, rows)
+        if step not in ('pictures', 'takes') and all(i['state'] in NOT_BEGUN for i in six + seven):
+            return []   # row 647: before steps 6 and 7 the line is shown only once a thing of theirs is in work
+        line = ' '.join(x for x in (P.status_line(six), T.status_line(seven)) if x)
+        return line.replace('. ', '.\n').split('\n') if line else []   # the server's own line of counts, one kind of thing to a row
+
+    if step in ('pictures', 'takes'):
+        return {'step': title, 'counts': counts(), 'cards': cards}
+    # row 647 (SK, 24 Dec 2026): the heading names the oldest open step; the work the assistant does ahead of it is said beside it. Each of the
+    # two is a part of its own: one that cannot be worked out is left out and the heading stands
+    n = _try(conn, lambda: round_open(session)) if step == 'sets' else None
+    if n and n[0]:
+        title += f' ({n[0]} of {n[1]} open: {n[2]})'
+    return {'step': title, 'counts': _try(conn, counts) or [], 'cards': cards}
+
+
+NOT_BEGUN = ('not started',)   # `pictures.STATE['none']` and `takes.STATE['none']`; an AI video shot "waiting for its references" has its layout built and checked: it is begun
+OPEN_WORDS = ('with the operator', 'with the assistant', 'being made', 'not made yet')   # the order they are said in
+
+
+def round_open(session):
+    """Row 647: the things of a v2 reference round that are not settled, by whose turn it is: (open, of how many, the words). Each row is read as
+    `ref_sets.state` reads the round; a thing set aside or taken from the footage is no thing of the count, unless it is back with the operator
+    (`reopened`: it keeps `ignored` until it is answered). "not made yet" is only a thing approved to be made and not ordered yet."""
+    from . import ref_sets as RF, visuals_stage as V
+    rows = [(eid, r) for eid, r in session['round']['elements'].items() if r.get('reopened') or not (r.get('ignored') or r.get('from_footage'))]
+    who = []
+    for eid, r in rows:
+        has = lambda *statuses: bool(r.get('set')) and bool(V._set_rows(session, eid, r['set'], statuses))
+        if r.get('rewrite_due'):
+            who.append('with the assistant')
+        elif has('generating'):
+            who.append('being made')
+        elif r.get('reopened'):
+            who.append('with the operator')
+        elif r.get('verdict') == 'yes' and has('approved'):
+            continue
+        elif has('candidate'):
+            who.append('with the operator' if RF.looked(session, eid, r) else 'with the assistant')
+        elif r.get('error') or has('failed'):   # a set that could not be made, or that the cost limit refused: the operator's "Make again" or "leave out"
+            who.append('with the operator')
+        else:
+            who.append('not made yet')
+    return len(who), len(rows), ', '.join(f'{who.count(w)} {w}' for w in OPEN_WORDS if w in who)
 
 
 def _try(conn, fn):
     """One part of the status: a part that cannot be worked out is None and never takes the rest with it (in the database: its own savepoint)."""
     try:
-        with conn.transaction():
+        with getattr(conn, 'transaction', contextlib.nullcontext)():   # a savepoint; the tests without a database have none
             return fn()
     except Exception as exc:   # noqa: BLE001  the status never blocks the page
         log.warning('status: a part is not available: %s: %s', exc.__class__.__name__, exc)

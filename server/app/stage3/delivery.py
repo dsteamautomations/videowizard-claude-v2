@@ -170,7 +170,7 @@ def editors_table(events, fps, vis, fmt=None):
             add('look', 'E10', 'the check saw: ' + failed['nothing extra'] + ': paint it out if it distracts')
     once = lambda k, rule, line: rows.append({'kind': k, 'rule': rule, 'where': '', 'shot': '', 'line': line})
     if takes:
-        once('finishing', 'E11', f"{takes} AI take{'s are' if takes > 1 else ' is'} 720p: use Resolve's Super Scale 2x on them before the final render")
+        once('finishing', 'E11', f"{takes} AI take{'s' if takes > 1 else ''}: use Resolve's Super Scale 2x before the final render on any made at 720p; a 1080p one needs none")   # row 648: a film may hold both sizes (VW-45's are 1080p)
     once('sound', 'E13', 'If music is added, move cuts within ±4 frames of a beat where the narration allows')
     once('finishing', 'E15', "End card: place the client's own logo file (never drawn by AI)")
     if ai:
