@@ -80,7 +80,7 @@ def test_a_change_to_what_the_video_was_made_from_makes_it_old_as_before(held, c
     held(s, p)
     rows = made_on(one)
     assert [i['state'] for i in T.expected(s, p, rows, NOW)][0] == T.STATE['stale']
-    assert [b['choice'] for b in line_of(s, p, rows)['buttons']] == ['again']
+    assert [b['choice'] for b in line_of(s, p, rows)['buttons']] == ['again:thing', 'again:face', 'again:action', 'again:nothing']
     with pytest.raises(ValueError, match='earlier plan'):
         T.answer(None, None, USER, RUN, {}, 'S1', rows, 'select', 'Select', '')
 

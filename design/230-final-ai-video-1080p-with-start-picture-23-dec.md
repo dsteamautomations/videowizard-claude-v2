@@ -133,3 +133,16 @@ Not part of SK's decision of 23 Dec. Listed here so it can be approved or struck
 - Pieces already rendered keep the old method until rendered again. Tests that compare the exact filter text are updated.
 - My view: worth doing, but as its own small change with a before-and-after frame of a start picture and of footage.
 
+
+## Update, 24 Dec 2026: versions are 720p again (SK; design/35 row 645; server 0.153.0)
+
+SK decided on 24 Dec 2026, for the cost, that every version of an AI video is 720p again. The start picture stays with the final version, as this note describes; only the size, the price that follows it, the film's cost limit (back to Rs 825 a minute, lowest Rs 1,650) and the editor's note change. The 1080p price setting stays in `server/app/config.py`, unused.
+
+What the tests of 23 and 24 Dec showed (evidence in the builder's archive, `vw2-archive/2026-12-23/test-720p-straight-from-picture.md` sections 7 to 11 and `vw2-archive/2026-12-24/test-girl-at-tap/`):
+
+- 1080p gives sharper surfaces than 720p; it does not by itself give a true face.
+- An edit that gets the whole 360p video keeps that video's face, faults included; the start picture sent with it helps little.
+- A remake (the first 1 to 3 seconds and a picture) kept a face that the edit lost in mid-video (one call, shot 13.2 of VW-43, at 1080p), and kept the people and the action at 720p (one call, shot 11.7).
+- When the start picture and the layout disagree, the first video follows the layout and draws a new person; no route brings the picture's face back (one call, shot BEAT_14-B1-SH1 of VW-35).
+
+Not covered: the same as row 645.

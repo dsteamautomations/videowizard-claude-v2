@@ -89,4 +89,4 @@ def test_prepare_handles_older_server_without_shaky_shots_and_settled_film(monke
 
 def test_plugin_version_01263():
     pjson = json.loads((ROOT / 'plugin' / '.claude-plugin' / 'plugin.json').read_text(encoding='utf-8'))
-    assert pjson['version'] == '0.127.0'
+    assert pjson['version'] == '0.128.0'

@@ -1,6 +1,6 @@
 """design/223 (SK, 22 Nov 2026): the new take process. The first take once at 360p, shown as it is: no check by Claude, no helper, no measurement,
 nothing set aside. The operator accepts or says what is wrong; the assistant chooses the route (edit, remake by reference, both in a row, the
-first take again, or none); every version is 1080p (design/230, 23 Dec 2026; until then 720p); the film takes no 360p video; the price follows the size. Without a database, without a
+first take again, or none); every version is 720p (row 645, 24 Dec 2026; 1080p on 23 and 24 Dec, design/230); the film takes no 360p video; the price follows the size. Without a database, without a
 provider: no video is made here."""
 import json
 from datetime import datetime, timezone
@@ -13,6 +13,7 @@ from app.errors import Problem
 from test_visuals_stage_pure import CURRENT   # release 1 of 27 Nov 2026, part B: a hand-built job is of the plan in force
 
 RUN, USER = {'id': 'run-1', 'code': 'VW-99'}, {'id': 'u1', 'name': 'Op'}
+KINDS = ['again:' + k for k in C.FAULTS]   # design/231
 NOW = datetime(2026, 11, 22, 12, 0, tzinfo=timezone.utc)
 PROMPT = ('This shot shows the mason checking a roof tile. The yard, the two men, the light and the fixed camera stay as in the reference video. '
           'The tile-maker holds the tile out and the mason takes it with both hands, raps it with a knuckle and looks along its edges. '
@@ -134,8 +135,8 @@ REMAKE = {'route': 'remake', 'reason': 'The first two seconds are right; the han
 
 # ---------- R1, R10, U15: the sizes, each one setting ----------
 
-def test_the_first_take_is_360p_and_a_version_1080p():
-    assert VG.GUIDE['resolution'] == '360p' and C.VERSION_SIZE == '1080p'   # design/230 (SK, 23 Dec 2026); until then 720p
+def test_the_first_take_is_360p_and_a_version_720p():
+    assert VG.GUIDE['resolution'] == '360p' and C.VERSION_SIZE == '720p'   # row 645 (SK, 24 Dec 2026)
     assert (C.CLIP_MIN_S, C.CLIP_MAX_S, C.PICTURES_MAX, C.PICTURE_SIDE) == (1.0, 3.0, 6, 1536)
 
 
@@ -232,8 +233,8 @@ def test_the_edit_words_have_the_fixed_opening_each_change_as_a_line_and_what_st
 def test_the_copy_asks_for_the_same_video_at_full_detail_and_nothing_else_changed():
     """SK's test of 22 Nov 2026 (5 paid calls; vw2-archive/2026-11-22/upscale-test): "make no change" gave the 360p picture made bigger; these words
     gave a picture as detailed as a true 720p take on three videos, frame for frame on the input. The words are kept as tested."""
-    assert C.copy_text() == ('Edit the video. Make only this change: the picture becomes true 1080p footage with sharp, fine detail: skin, cloth, surfaces, textures and edges '
-                             'as a camera records them at 1080p. The video given is a small 360p picture; do not simply enlarge it.\n\n'
+    assert C.copy_text() == ('Edit the video. Make only this change: the picture becomes true 720p footage with sharp, fine detail: skin, cloth, surfaces, textures and edges '
+                             'as a camera records them at 720p. The video given is a small 360p picture; do not simply enlarge it.\n\n'
                              'Keep everything else exactly the same, frame for frame: the people and what they do, every object, the place, the camera, the light and the timing.')
     assert C.COPY_WAY == 'edit' and 'make no change' not in C.copy_text().lower() and 'same video again' not in C.copy_text()
     later = C.copy_text('720p', '1080p')   # the two sizes come from the settings: when a version becomes 1080p the words follow
@@ -326,11 +327,11 @@ def test_a_look_sent_for_a_take_and_a_cause_are_refused_by_name():
 
 # ---------- R4, R13, A3: the page's line of a take ----------
 
-def test_a_take_has_two_answers_accept_and_say_what_is_wrong(held):
+def test_a_take_has_accept_and_the_four_kinds_of_fault(held):
     s, p = session(take_checks={'j1': frames()}), plan(shot('S1'))
     box = held(s, p, [job('j1')])
     ln = T.line(box['store'], s, p, p['gaps'][0], p['gaps'][0]['scenes'][0]['shots'][0], 1, 1, box['rows'], NOW)
-    assert [(b['label'], b['choice'], b['needs_words']) for b in ln['buttons']] == [('Accept', 'select', False), ('Say what is wrong', 'again', True)]
+    assert [(b['label'], b['choice'], b['needs_words']) for b in ln['buttons']] == [('Accept', 'select', False), *((label, 'again:' + kind, True) for kind, label in T.W['faults'].items())]   # design/231: the operator names the kind of fault
     assert 'check' not in ln['takes'][0] and 'compare' not in ln and 'final version' in ln['buttons'][0]['say']   # accepted at 360p: its full-size video is made
     assert '₹' not in json.dumps(ln, ensure_ascii=False)   # no amount on the page
 
@@ -343,8 +344,8 @@ def test_a_version_is_shown_beside_the_video_it_was_made_from(held):
     box = held(s, p, [job('j1'), job('v1', size='720p', route='edit', from_job='j1')])
     ln = T.line(box['store'], s, p, p['gaps'][0], p['gaps'][0]['scenes'][0]['shots'][0], 1, 1, box['rows'], NOW)
     assert ln['compare'] == {'from': 1, 'new': 2, 'play': 'Play both together'} and ln['takes'][1]['how'] == 'An edit of version 1.' and ln['takes'][1]['size'] == '720p'
-    assert [b['choice'] for b in ln['buttons']] == ['select', 'again', 'old:1'] and 'full-size' not in ln['buttons'][0]['say']   # a 720p video goes in the film
-    assert not any(b.get('sure') for b in ln['buttons']) and ln['buttons'][2]['label'] == 'Use version 1 after all'   # SK, 22 Nov 2026: one click, no second question (the answer can be undone)
+    assert [b['choice'] for b in ln['buttons']] == ['select', *KINDS, 'old:1'] and 'full-size' not in ln['buttons'][0]['say']   # a 720p video goes in the film
+    assert not any(b.get('sure') for b in ln['buttons']) and ln['buttons'][-1]['label'] == 'Use version 1 after all'   # SK, 22 Nov 2026: one click, no second question (the answer can be undone)
 
 
 def test_the_shot_before_is_shown_by_its_last_picture(held):
@@ -368,7 +369,7 @@ def test_accepting_a_360p_take_orders_its_final_version_and_puts_nothing_in_the_
     assert q['provider'] == 'video' and q['request']['resolution'] == C.VERSION_SIZE and q['request']['route'] == 'copy' and q['request']['from_job'] == 'j1' and q['request']['duration_seconds'] == 5
     sn = snap(box)
     assert sn['kind'] == 'edit' and sn['source'] == {'job_id': 'j1', 'key': 'run-1/visuals/takes/j1.mp4', 'sha256': 'j1'.ljust(64, '0')} and sn['effective_prompt'] == C.copy_text() and sn['pictures'] == []
-    assert box['asked'] == [5 * 9.0]   # U2: the cost limit is asked at the version's price (this file's prices name no 1080p figure: the 720p one; test_final_1080p_pure has the 1080p one)
+    assert box['asked'] == [5 * 9.0]   # U2: the cost limit is asked at the version's price (the 720p one)
     c = box['s']['guides']['S1']['corrections'][0]
     assert c['route'] == 'copy' and c['jobs'] == ['v1'] and box['record'][-1]['kind'] == 'version sent' and box['record'][-1]['route'] == 'copy'
 
@@ -407,8 +408,8 @@ def test_reject_as_an_answer_is_retired_by_name(held):
 def test_the_operators_words_are_kept_and_nothing_is_sent_until_the_route_is_chosen(held):
     s, p = session(take_checks={'j1': frames()}), plan(shot('S1'))
     box = held(s, p, [job('j1')])
-    assert 'what is wrong' in refused(lambda: answer(box, 'again', ' '))
-    answer(box, 'again', 'There are bamboo poles on the left; there should be none.')
+    assert 'what is wrong' in refused(lambda: answer(box, 'again:thing', ' '))
+    answer(box, 'again:thing', 'There are bamboo poles on the left; there should be none.')
     c = box['s']['guides']['S1']['corrections'][0]
     assert box['queued'] == [] and c['job_id'] == 'j1' and c['words'].startswith('There are bamboo poles') and 'route' not in c
     assert box['s']['reviews']['j1'][-1] == {'decision': 'rejected', 'notes': 'There are bamboo poles on the left; there should be none.'}
@@ -420,7 +421,7 @@ def test_the_operators_words_are_kept_and_nothing_is_sent_until_the_route_is_cho
 def test_the_rule_for_the_route_is_one_text_and_it_is_given_with_what_the_assistant_needs(held):
     s, p = session(take_checks={'j1': frames()}), plan(shot('S1'))
     box = held(s, p, [job('j1')])
-    answer(box, 'again', 'The poles must go.')
+    answer(box, 'again:thing', 'The poles must go.')
     out = C.listed(box['store'], box['s'], p, box['rows'])
     row = out['corrections'][0]
     assert out['rule'] is C.RULE and all(r in C.RULE for r in ('edit', 'remake', 'both', 'first_take', 'none')) and 'cut earlier' in C.RULE
@@ -431,7 +432,7 @@ def test_the_rule_for_the_route_is_one_text_and_it_is_given_with_what_the_assist
 def test_an_edit_is_sent_as_one_call_at_the_version_size_and_its_route_and_reason_are_recorded(held):
     s, p = session(take_checks={'j1': frames()}), plan(shot('S1'))
     box = held(s, p, [job('j1')])
-    answer(box, 'again', 'The poles must go.')
+    answer(box, 'again:thing', 'The poles must go.')
     out = send(box, EDIT)
     sn, c = snap(box), box['s']['guides']['S1']['corrections'][0]
     assert sn['kind'] == 'edit' and sn['effective_prompt'] == C.edit_text(EDIT['changes'], EDIT['keep']) and sn['resolution'] == C.VERSION_SIZE and sn['pictures'] == [] and sn['source']['job_id'] == 'j1'
@@ -444,7 +445,7 @@ def test_an_edit_is_sent_as_one_call_at_the_version_size_and_its_route_and_reaso
 def test_a_remake_is_sent_with_its_cut_its_pictures_and_its_short_prompt(held):
     s, p = session(take_checks={'j1': frames()}), plan(shot('S1'))
     box = held(s, p, [job('j1')])
-    answer(box, 'again', 'He takes the tile far too slowly.')
+    answer(box, 'again:action', 'He takes the tile far too slowly.')
     send(box, REMAKE)
     sn = snap(box)
     assert sn['kind'] == 'remake' and sn['cut_s'] == 2.0 and sn['pictures'] == [{'id': 'R1', 'key': 'small/R1.jpg', 'sha256': 'sha-R1', 'mime_type': 'image/jpeg', 'job': 'the mason: his face, build and clothes'}]
@@ -456,7 +457,7 @@ def test_a_route_is_refused_when_no_correction_waits_and_a_faulty_one_sends_noth
     s, p = session(take_checks={'j1': frames()}), plan(shot('S1'))
     box = held(s, p, [job('j1')])
     assert 'No correction' in refused(lambda: send(box, EDIT))
-    answer(box, 'again', 'The poles must go.')
+    answer(box, 'again:thing', 'The poles must go.')
     assert 'An edit sends no picture' in refused(lambda: send(box, {**EDIT, 'pictures': [{'id': 'R1', 'job': 'x'}]})) and box['queued'] == []
 
 
@@ -468,7 +469,7 @@ BOTH = {**REMAKE, **{k: EDIT[k] for k in ('changes', 'keep')}, 'route': 'both', 
 def test_both_faults_send_the_edit_first_and_the_remake_when_the_edit_is_back(held):
     s, p = session(take_checks={'j1': frames()}), plan(shot('S1'))
     box = held(s, p, [job('j1')])
-    answer(box, 'again', 'Poles, and the hand-over is slow.')
+    answer(box, 'again:thing', 'Poles, and the hand-over is slow.')
     out = send(box, BOTH)
     assert len(box['queued']) == 1 and snap(box)['kind'] == 'edit' and box['asked'][-1] == 2 * 5 * 9.0 and 'two' in out['tell']   # the cost limit is asked for both calls
     assert snap(box, 0)['kind'] == 'edit' and snap(box, 0)['pictures'] == []   # design/230: an edit that carries pictures sends them, so the edit half of `both` carries none (the remake's pictures wait in `then`)
@@ -483,7 +484,7 @@ def test_both_faults_send_the_edit_first_and_the_remake_when_the_edit_is_back(he
 def test_the_remake_is_not_sent_when_the_edit_failed(held):
     s, p = session(take_checks={'j1': frames()}), plan(shot('S1'))
     box = held(s, p, [job('j1')])
-    answer(box, 'again', 'Poles, and the hand-over is slow.')
+    answer(box, 'again:thing', 'Poles, and the hand-over is slow.')
     send(box, BOTH)
     C.landed(None, box['store'], RUN, box['s'], job('v1', status='failed', size='720p', route='both', from_job='j1'), False)
     assert len(box['queued']) == 1
@@ -506,7 +507,7 @@ def test_the_first_take_is_made_again_when_nothing_is_usable(held, monkeypatch):
     shot_ = {}
     monkeypatch.setattr(G, 'shoot', lambda conn, store, user, run, outputs, sid, quote, again=False, same=False: shot_.update(sid=sid, quote=quote, same=same) or {'job_id': 'j2', 'seconds': 5})
     monkeypatch.setattr(G, 'set_prompt', lambda conn, store, user, run, outputs, sid, words: shot_.update(words=words))
-    answer(box, 'again', 'It is still the boxes.')
+    answer(box, 'again:nothing', 'It is still the boxes.')
     send(box, {'route': 'first_take', 'reason': 'The video is the layout itself: nothing of it is usable.'})
     c = box['s']['guides']['S1']['corrections'][0]
     assert shot_ == {'sid': 'S1', 'quote': 'It is still the boxes.', 'same': True} and c['route'] == 'first_take' and c['jobs'] == ['j2']
@@ -517,7 +518,7 @@ def test_our_own_words_are_corrected_when_they_asked_for_the_fault(held, monkeyp
     box = held(s, p, [job('j1')])
     said = {}
     monkeypatch.setattr(G, 'set_prompt', lambda conn, store, user, run, outputs, sid, words: said.update(words=words))
-    answer(box, 'again', 'The poles must go.')
+    answer(box, 'again:thing', 'The poles must go.')
     send(box, {**EDIT, 'our_words': {'what': 'The still\'s words and the take words asked for bamboo poles.', 'take_words': 'ONE action only: he lays the brick. No poles stand at the wall.'}})
     c = box['s']['guides']['S1']['corrections'][0]
     assert said['words'].endswith('No poles stand at the wall.') and c['our_words']['what'].startswith('The still') and box['record'][-1]['asked_by_our_words'] is True   # R11, A2
@@ -527,7 +528,7 @@ def test_our_own_words_are_corrected_when_they_asked_for_the_fault(held, monkeyp
 def test_no_route_pays_for_nothing_and_the_shot_waits_in_the_chat(held):
     s, p = session(take_checks={'j1': frames()}), plan(shot('S1'))
     box = held(s, p, [job('j1')])
-    answer(box, 'again', 'Not good.')
+    answer(box, 'again:thing', 'Not good.')
     out = send(box, {'route': 'none', 'reason': 'The words do not say what should be different.', 'say': 'What should be different in this shot?'})
     assert box['queued'] == [] and out['tell'] == 'What should be different in this shot?'
     items = T.expected(box['s'], p, box['rows'], NOW)
@@ -537,7 +538,7 @@ def test_no_route_pays_for_nothing_and_the_shot_waits_in_the_chat(held):
 def test_a_correction_withdrawn_leaves_the_video_to_be_answered_again(held):
     s, p = session(take_checks={'j1': frames()}), plan(shot('S1'))
     box = held(s, p, [job('j1')])
-    answer(box, 'again', 'Not good.')
+    answer(box, 'again:thing', 'Not good.')
     send(box, {'route': 'none', 'reason': 'The operator withdrew the correction.', 'withdrawn': True})
     assert [i['state'] for i in T.expected(box['s'], p, box['rows'], NOW)] == ['made'] and box['queued'] == []
 
@@ -549,7 +550,7 @@ def test_a_correction_starts_from_the_video_the_operator_answered_or_the_one_nam
     s['guides']['S1']['corrections'] = [{'id': 'c1', 'job_id': 'j1', 'words': 'x', 'route': 'edit', 'jobs': ['v1']}]
     p = plan(shot('S1'))
     box = held(s, p, [job('j1'), job('v1', size='720p', route='edit', from_job='j1')])
-    answer(box, 'again', 'Now the wall is wrong; the first one was better.')
+    answer(box, 'again:thing', 'Now the wall is wrong; the first one was better.')
     assert 'not a video of this shot' in refused(lambda: send(box, {**EDIT, 'from': 'zz'})) and box['queued'] == []
     send(box, {**EDIT, 'from': 'j1'})
     assert snap(box)['source']['job_id'] == 'j1' and box['s']['guides']['S1']['corrections'][1]['job_id'] == 'v1'
@@ -571,14 +572,14 @@ def test_an_accepted_shot_can_be_corrected_while_the_film_is_in_this_step(held):
     p = plan(shot('S1'))
     box = held(s, p, [job('j1'), job('v1', size='720p', from_job='j1')])
     assert [i['state'] for i in T.expected(s, p, box['rows'], NOW)] == ['answered']
-    C.reopen(None, box['store'], USER, RUN, [], 'S1', 'The roof is wrong after all.', 'the operator')   # E13
+    C.reopen(None, box['store'], USER, RUN, [], 'S1', 'The roof is wrong after all.', 'the operator', 'thing')   # E13
     assert box['s']['guides']['S1']['corrections'][-1]['job_id'] == 'v1' and box['s']['reviews']['v1'][-1]['decision'] == 'rejected'
 
 
 def test_no_correction_while_a_video_of_the_shot_is_being_made(held):
     s, p = session(), plan(shot('S1'))
     box = held(s, p, [job('j1'), job('v1', status='running', size='720p')])
-    assert 'being made' in refused(lambda: answer(box, 'again', 'The roof is wrong.'))
+    assert 'being made' in refused(lambda: answer(box, 'again:thing', 'The roof is wrong.'))
 
 
 # ---------- R3, E9 to E11, O11: a call that fails at the provider ----------
@@ -639,14 +640,14 @@ def test_a_failed_version_is_shown_with_the_providers_message_and_the_earlier_vi
     items = T.expected(s, p, rows, NOW)
     assert [i['state'] for i in items] == ['made', 'made'] and T.complete(items)   # E11: the others are shown as usual
     ln = T.line(box['store'], s, p, p['gaps'][0], p['gaps'][0]['scenes'][0]['shots'][0], 1, 2, rows, NOW)
-    assert 'RESOURCE_EXHAUSTED' in ln['failed'] and [b['choice'] for b in ln['buttons']] == ['select', 'again', 'resend'] and ln['buttons'][2]['label'] == 'Send it again'
+    assert 'RESOURCE_EXHAUSTED' in ln['failed'] and [b['choice'] for b in ln['buttons']] == ['select', *KINDS, 'resend'] and ln['buttons'][-1]['label'] == 'Send it again'
 
 
 def test_a_failed_version_is_sent_again_once_and_not_twice(held):
     s = session(take_checks={'j1': frames()})
     p = plan(shot('S1'))
     box = held(s, p, [job('j1')])
-    answer(box, 'again', 'The poles must go.')
+    answer(box, 'again:thing', 'The poles must go.')
     send(box, EDIT)
     box['rows'].append(job('v1', status='failed', size='720p', route='edit', from_job='j1', error='failed', request_key=box['queued'][0]['request']['request_key']))
     answer(box, 'resend')
@@ -689,7 +690,7 @@ def test_the_chat_says_once_what_was_ordered_with_its_seconds_and_amount(held):
     s['guides']['S2'] = guide()
     box = held(s, p, [job('j1'), job('k1', sid='S2')])
     answer(box, 'select', sid='S1')
-    answer(box, 'again', 'The poles must go.', sid='S2')
+    answer(box, 'again:thing', 'The poles must go.', sid='S2')
     said = C.ordered(box['s'], p)
     assert '1 final version' in said and '1 correction' in said and '10 s' in said and '₹90' in said
     assert C.ordered(box['s'], p) == ''

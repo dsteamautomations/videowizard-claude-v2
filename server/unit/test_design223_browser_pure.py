@@ -132,3 +132,28 @@ def test_the_end_card_counts_every_video_done_will_make(browser):
     rows = [' '.join(t.split()) for t in pg.locator('#send li').all_text_contents()]
     assert any(T.W['end_copy'].format(n=1) in r for r in rows) and not any('against' in r for r in rows)
     clean(pg)
+
+
+def test_the_four_kinds_of_fault_each_open_their_own_words_and_write_their_kind(browser):
+    """design/231 (SK, 24 Dec 2026): the page shows the four kinds as the server sends them; the template has nothing of its own for them."""
+    def four(l, d):
+        one = l['l02']
+        one['buttons'] = one['buttons'][:1] + [{**button(label, 'again:' + k, 'again', 1, label + '. ' + T.W['say_again'].format(n=1, words='{words}'), label + '. ' + T.W['end_again'].format(n=1, words='{words}'), words=True, paid=True),
+                                                'hint': T.W['hint_faults'][k] + ' ' + T.W['hint_camera']} for k, label in T.W['faults'].items()]
+    d = new(four)
+    pg = page(browser, d)
+    go(pg, {l['line']: l for l in d['lines']}['l02'])
+    assert bar(pg) == ['Accept', *T.W['faults'].values()]
+    pg.locator('#pbar [data-choice="again:thing"]').click()
+    assert T.W['hint_faults']['thing'] in pg.locator('#spanel').text_content()
+    pg.locator('#pbar [data-choice="again:face"]').click()   # another kind: its own words box
+    assert T.W['hint_faults']['face'] in pg.locator('#spanel').text_content() and T.W['hint_faults']['thing'] not in pg.locator('#spanel').text_content()
+    pg.locator('#sfixsend').click()
+    assert pg.locator('#smsg').text_content() == T.W['need_words']
+    pg.locator('#sfix').fill('His face changes half way.')
+    pg.locator('#sfixsend').click()
+    got = saved(pg, 'l02', 'again:face')
+    assert got['choice'] == 'again:face' and got['notes'] == 'His face changes half way.' and 'The face or the person is wrong' in pg.locator('#sanswer').text_content()
+    row = pg.locator('#srail .srow[data-line="l02"]')
+    assert row.locator('.sdot').text_content() == '↻' and row.get_attribute('title') == W['done']['again']
+    clean(pg)

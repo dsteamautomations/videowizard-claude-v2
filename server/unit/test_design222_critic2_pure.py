@@ -77,7 +77,7 @@ def on_page(store, conn, choice, words=''):
 
 def second_take(store, conn, words='He walks more slowly.'):
     """Make another on the page, the cause in the words, the words changed, the take sent with the page's word, and it comes back."""
-    on_page(store, conn, 'again', words)
+    on_page(store, conn, 'again:action', words)
     G.set_cause(conn, store, USER, NEW, [], 'VS1', 'words', 'The walk was too fast.', 'slower pace words')
     G.set_prompt(conn, store, USER, NEW, [], 'VS1', TAKE_WORDS + ' They walk at an easy pace.')
     job2 = G.shoot(conn, store, USER, NEW, [], 'VS1', '')['job_id']

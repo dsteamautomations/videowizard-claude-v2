@@ -1,6 +1,6 @@
 """design/223 (SK, 22 Nov 2026): the versions of a take. The first take is made once at 360p and shown as it is. The operator accepts it or says
 what is wrong, in plain words; the assistant chooses the route (`RULE`, the one place the rule is written) and sends it here; every version is
-1080p (SK, 23 Dec 2026, design/230; until then 720p). An accepted 360p take gets its final version from the take and its start picture (`copy`, `copy_text`, `COPY_WAY`). Nobody checks a video: the frames
+720p (SK, 24 Dec 2026, row 645: the cost; 1080p on 23 and 24 Dec, design/230). An accepted 360p take gets its final version from the take and its start picture (`copy`, `copy_text`, `COPY_WAY`). Nobody checks a video: the frames
 the server keeps of each are only for the assistant to choose the route and to place the cut.
 
 One flow, two front ends: the page's answers and the chat's reach this module through `takes.answer`; the assistant's route through `send`.
@@ -24,16 +24,27 @@ from .errors import Problem
 from .visual_contract import need
 
 # ---------- the settings, each in one place ----------
-VERSION_SIZE = '1080p'              # every version (an edit, a remake, the final version of an accepted take). SK, 23 Dec 2026 (design/230); until then 720p, stretched to 1080 in the film
+VERSION_SIZE = '720p'               # every version (an edit, a remake, the final version of an accepted take), stretched to 1080 in the film. SK, 24 Dec 2026 (row 645: the cost); '1080p' on 23 and 24 Dec (design/230): its price stays in the settings, so going back is this one value
 CLIP_MIN_S, CLIP_MAX_S = 1.0, 3.0   # a remake's clip: from the video's start to just before the fault
 PICTURES_MAX, PICTURE_SIDE = 6, 1536
 COPY_WAY = 'edit'                   # how an accepted 360p take gets its final version: the whole take, its start picture and the words (tested 23 Dec 2026, shots 11.7 and 13.2 of VW-43)
 ROUTES = ('edit', 'remake', 'both', 'first_take', 'none')
+# design/231 (SK, 24 Dec 2026): the operator names the kind of fault with their words (`takes.answer`, `reopen`); the route must fit it.
+# `none` fits every kind. The labels the operator reads are `takes.W['faults']`, in this order.
+FAULTS = {'thing': ('edit', 'both'), 'face': ('remake', 'both'), 'action': ('remake', 'both'), 'nothing': ('first_take',)}
 OPEN = ('queued', 'running', 'submitted', 'storage_pending', 'submission_unknown')
 HOW = guide.HOW
 
 RULE = """The route of a correction. This text is the one place the rule is written (SK's working rule of 22 Nov 2026; it will be looked at again after real runs).
 Choose from the operator's words and the video's frames. The frames are only for this choice and for placing a cut: you give no verdict on the video.
+
+The operator names the kind of fault with their words (`fault`; SK, 24 Dec 2026). It holds the route, and the server refuses any other (`routes` lists what it allows):
+- thing (a thing in the picture is wrong: an object, a colour, something extra or missing): edit; both only when their words also name the person or the action.
+- face (the face or the person is wrong: not the same person, a face that changes or is smeared): remake. The server adds the shot's start picture as the first picture, for the person's face, hair and clothes: give at most 5 more, and do not give the start picture yourself. Both only when their words also name a thing (the start picture is then not added).
+- action (what happens, the movement, how it ends): remake; both only when their words also name a thing.
+- nothing (nothing is usable): first_take.
+- none stays open for every kind: when the kind cannot work (a face that is wrong from the first second leaves no usable clip; the fault is in the still or the layout; the words do not say what should change). Say why in one plain sentence (`say`); the operator then answers the video again. Never send another route in its place.
+A correction with no `fault` waited before this rule: choose its route as written below.
 
 - edit: the video is fine, and certain things in it must be corrected, added or removed (an object, a surface, something lying the wrong way, a size). The whole video goes, uncut, with words; no picture. Write each change as one plain, exact line: what, where, and what is there instead. Then what must stay: the people and what they do, the place, the camera, the light, the timing.
 - remake: the first seconds are usable and what happens after them must change (the action, the movement, how it ends). Find the second where the fault starts and cut just before it: at least 1 second, at most 3; in doubt, cut earlier (the model copies whatever the clip shows). Give up to 6 approved pictures and a short prompt.
@@ -62,6 +73,15 @@ W = {
     # design/230 (SK, 23 Dec 2026): said after the copy's first paragraph when the take's start picture is sent with it; the sentence of the test on shot 13.2
     'copy_picture': ('The image is this same shot as a sharp photograph, the first frame of the video: take the face, the skin, the cloth and the fine detail '
                      'of every surface from the image.'),
+    # design/231: a face fault's remake carries the shot's start picture, first. The 13.2 remake of 24 Dec 2026 kept the face with the start picture first; its picture words named the
+    # man and the room. These general words, which keep the picture to the people, are not tested with a paid call
+    'face_job': 'the start picture of this shot: take the face, the hair, the build and the clothes of each person from it, and nothing else',
+    'log_no_face': 'the start picture of the shot is not in the store: the remake is made with the approved pictures only',
+    'which': ('Which is wrong: a thing in the picture, the face or the person, the action, or is nothing usable? Ask the operator this one question, with these four as its options, '
+              'and what exactly is wrong when they have not said. Then record the answer of that kind (its choice ends in :thing, :face, :action or :nothing) with their words. Nothing was recorded.'),
+    'which_reopen': ('Which is wrong: a thing in the picture, the face or the person, the action, or is nothing usable? Ask the operator this one question, with these four as its options; '
+                     'then send it again with `--fault thing`, `--fault face`, `--fault action` or `--fault nothing`. Nothing was changed.'),
+    'no_fit': 'The operator said: "{said}". The route for that is {routes}, or none when that cannot be made (say why in `say`): not {route}.',
     'picture_job': 'the start picture of the shot', 'log_no_picture': 'the start picture of the accepted take is not in the store: its final version is made from the video and the words only',
     'remake_open': 'Make a new {s}-second video that begins as the reference video does.', 'remake_close': 'One continuous shot. No cut. No dialogue. No music.',
     'no_correction': 'No correction of {shot} waits for its route: the operator has said nothing is wrong with its video, or its route was already sent (`vw guide corrections`).',
@@ -94,8 +114,8 @@ def size_of(job):
 
 
 def final(job):
-    """A video the film can take: any but one at the first take's size. A 360p take never goes into the film; a 720p version made before design/230
-    (a film in progress on 23 Dec 2026) stays final and is never made again."""
+    """A video the film can take: any but one at the first take's size. A 360p take never goes into the film; a version of another size than today's
+    (720p or 1080p) stays final and is never made again."""
     return size_of(job) != video_generators.GUIDE['resolution']
 
 
@@ -122,11 +142,16 @@ def remake_text(seconds, picture_jobs, prompt):
     return '\n\n'.join(x for x in (W['remake_open'].format(s=int(seconds)), '\n'.join(f'Picture {n} = {j}' for n, j in enumerate(picture_jobs, 1)), str(prompt).strip(), W['remake_close']) if x)
 
 
-def problems(body, seconds):
-    """What the server refuses before anything is paid; empty when the route may be sent."""
+def problems(body, seconds, fault=None):
+    """What the server refuses before anything is paid; empty when the route may be sent. `fault`: the kind the operator named (design/231);
+    a correction that waited before it names none and is held to no route."""
     route, out = body.get('route'), []
     if route not in ROUTES:
         return [f"The route is one of: {', '.join(ROUTES)}."]
+    if fault in FAULTS and route != 'none' and route not in FAULTS[fault]:
+        from . import takes
+        return [W['no_fit'].format(said=takes.W['faults'][fault], routes=' or '.join(FAULTS[fault]), route=route)]
+    most = PICTURES_MAX - (fault == 'face' and route == 'remake')   # the start picture the server adds is one of them
     if len(str(body.get('reason') or '').split()) < 3:
         out.append('Say why this route, in one sentence (`reason`).')
     if route == 'none' and not body.get('withdrawn') and len(str(body.get('say') or '').split()) < 3:
@@ -149,8 +174,8 @@ def problems(body, seconds):
             out.append(f'The clip is at least {CLIP_MIN_S:g} s. When the fault starts earlier, this is not a remake: an edit, or the first take again.')
         elif cut > float(seconds) - 1:
             out.append(f'The cut must lie at least 1 s before its end: the video is {float(seconds):g} s.')
-        if not isinstance(pics, list) or len(pics) > PICTURES_MAX:
-            out.append(f'A remake takes at most {PICTURES_MAX} pictures: what is left out goes in the words.')
+        if not isinstance(pics, list) or len(pics) > most:
+            out.append(f'A remake takes at most {most} pictures' + (' here (the server adds the start picture as the first)' if most < PICTURES_MAX else '') + ': what is left out goes in the words.')
         if len(words) < 25:
             out.append('The prompt is too short: what the shot is for, what stays as in the clip, what happens, and the result seen at the end.')
         if len(words) > 300:
@@ -256,11 +281,13 @@ def _new(job, user, **more):
     return {'id': uuid.uuid4().hex[:12], 'job_id': str(job['id']), 'by': user['id'], 'by_name': user.get('name') or '', 'at': guide.now(), **more}
 
 
-def ask(session, shot_id, job, words, user):
-    """The operator's words about one video: kept until the assistant sends the route. Nothing is made here."""
+def ask(session, shot_id, job, words, user, fault):
+    """The operator's words about one video, and the kind of fault they named (design/231): kept until the assistant sends the route. Nothing is
+    made here."""
     words = ' '.join(str(words or '').split())
+    need(fault in FAULTS, W['which'])
     need(words, W['need_words'])
-    c = _new(job, user, words=words)
+    c = _new(job, user, words=words, fault=fault)
     session['guides'][shot_id].setdefault('corrections', []).append(c)
     return c
 
@@ -353,7 +380,7 @@ def send(conn, store, user, run, outputs, shot_id, body):
     body = body if isinstance(body, dict) else {}
     src = next((j for j in take_rows if str(j['id']) == str(body.get('from') or c['job_id']) and j['status'] == 'ready'), None)
     need(src, W['not_a_video'].format(job=body.get('from') or c['job_id']))
-    wrong = problems(body, _source(src)['seconds'])
+    wrong = problems(body, _source(src)['seconds'], c.get('fault'))
     need(not wrong, W['not_sent'].format(why=' '.join(wrong)))
     route, ours = body['route'], body.get('our_words') if isinstance(body.get('our_words'), dict) else {}
     mark = {'route': route, 'reason': ' '.join(str(body['reason']).split()), 'by_route': user.get('name') or '', 'at_route': guide.now(), 'source': _source(src),
@@ -367,6 +394,13 @@ def send(conn, store, user, run, outputs, shot_id, body):
     if route in ('remake', 'both'):
         people = VS.people_of(VS.guarded(lambda: VS.current_plan(store, session)))
         pics = [picture(store, run, session, shot_id, p, people) for p in body.get('pictures') or []]
+        if route == 'remake' and c.get('fault') == 'face':   # design/231: the face comes from the shot's start picture (not with `both`: it could bring back what the edit removed)
+            g = guide.entry_of(session, shot_id)
+            still = next((s for s in g.get('stills') or [] if s.get('status') == 'approved' and s.get('guide_sha256') == g.get('sha256') and s.get('key')), None)   # the one a first take starts from (`guide.card`)
+            if still and store.exists(still['key']):   # as it is, as a final version carries it (`start_picture`)
+                pics.insert(0, {'id': 'start', 'key': still['key'], 'sha256': still.get('sha256'), 'mime_type': still.get('mime_type') or 'image/png', 'job': W['face_job']})
+            else:
+                _log(conn, run, shot_id, W['log_no_face'], user, '', 'server')
         spec = {'kind': 'remake', 'text': remake_text(mark['source']['seconds'], [p['job'] for p in pics], body['prompt']), 'pictures': pics, 'cut_s': float(body['cut_s'])}
         mark.update(cut_s=float(body['cut_s']), pictures=[p['id'] for p in pics], prompt=str(body['prompt']).strip())
     if route in ('edit', 'both'):
@@ -393,18 +427,19 @@ def send(conn, store, user, run, outputs, shot_id, body):
     return {'shot_id': shot_id, 'route': route, 'jobs': c.get('jobs') or [], 'tell': tell, 'tell_how': W['ordered_how']}
 
 
-def reopen(conn, store, user, run, outputs, shot_id, words, quote):
+def reopen(conn, store, user, run, outputs, shot_id, words, quote, fault=''):
     """E13: the operator corrects a shot whose video they had accepted, while the film is in this step: the acceptance is taken back and the
     correction starts from the accepted video."""
     session = VS.session_of(store, run, outputs)
     sel = (session.get('selections') or {}).get(shot_id)
     need(sel, f'{shot_id} has no accepted video: answer its video on the page.')
     need(' '.join(str(words or '').split()), W['need_words'])
+    need(fault in FAULTS, W['which_reopen'])
     job = next((j for j in VS.take_jobs(conn, run, shot_id) if str(j['id']) == str(sel['job_id'])), None)
     need(job and job['status'] == 'ready', W['not_a_video'].format(job=sel['job_id']))
     VS.review_take(conn, store, user, run, outputs, str(job['id']), 'rejected', words, '', quote)   # takes the selection back
     session = VS.session_of(store, run, outputs)
-    c = ask(session, shot_id, job, words, user)
+    c = ask(session, shot_id, job, words, user, fault)
     VS.save_session(store, run, session)
     return {'shot_id': shot_id, 'correction': c['id'], 'next': W['due'].format(name=shot_id, shot=shot_id, words=c['words'])}
 
@@ -493,7 +528,7 @@ def listed(store, session, plan, take_rows):
         rec = (session.get('take_checks') or {}).get(c['job_id']) or {}
         still = next((s for s in g.get('stills') or [] if s.get('status') == 'approved' and s.get('key')), None) or {}
         mine = set(sh.get('element_ids') or [])
-        out.append({'shot_id': sh['id'], 'name': name, 'words': c['words'], 'job': c['job_id'], 'seconds': int(float(((job or {}).get('request') or {}).get('duration_seconds') or g.get('seconds') or 0)),
+        out.append({'shot_id': sh['id'], 'name': name, 'words': c['words'], **({'fault': c['fault'], 'said': takes.W['faults'][c['fault']], 'routes': [*FAULTS[c['fault']], 'none']} if c.get('fault') in FAULTS else {}), 'job': c['job_id'], 'seconds': int(float(((job or {}).get('request') or {}).get('duration_seconds') or g.get('seconds') or 0)),
                     'size': size_of(job or {}), 'frames': rec.get('frames') or [], 'sheet': rec.get('sheet_key'), 'take_words': str((g.get('take_prompt') or {}).get('prompt') or ''),
                     'still_words': str(still.get('prompt') or ''), 'plan_line': str(sh.get('description') or sh.get('title') or ''),
                     'pictures': [{'id': r['id'], 'kind': r.get('kind'), 'element_id': r.get('element_id'), 'key': r['key']} for r in (session.get('references') or {}).values()
@@ -502,7 +537,7 @@ def listed(store, session, plan, take_rows):
                     'earlier': [{k: x.get(k) for k in ('route', 'reason', 'words', 'cut_s') if x.get(k) is not None} for x in rows(g) if x is not c and x.get('route') not in (None, 'copy')]})
     return {'corrections': out, 'rule': RULE, 'file': FILE,
             'film_pictures': [{'id': r['id'], 'kind': r.get('kind'), 'element_id': r.get('element_id')} for r in (session.get('references') or {}).values() if r.get('status') == 'approved' and r.get('key')],
-            'then': ('For each: choose the route by the rule, write `work/guide/<shot>/correction.json` in the shape of `file`, and send it: `vw guide correct --shot S --file …`.'
+            'then': ('For each: choose the route by the rule, within what its `routes` allows (the kind of fault the operator named), write `work/guide/<shot>/correction.json` in the shape of `file`, and send it: `vw guide correct --shot S --file …`.'
                      if out else 'No correction waits for its route.')}
 
 

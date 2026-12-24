@@ -22,7 +22,7 @@ You write data and words. You never run Blender, never call a picture or video m
 | 6. The overlay | the operator looks at the overlay and approves the exact file, or it is repaired or rejected | free |
 | 7. The take's words | `vw guide prompt --shot S --file take.txt` | free |
 | 8. Shoot | only on the operator's word: `vw guide shoot --shot S --quote "<their words>"`. The first take is made once, small (360p) | paid (one take) |
-| 9. The operator's answer | on the page (`vw visuals page`), when the server opens it: once every take is made, or on a quarter hour with the takes made 15 minutes or more earlier: Accept, or Say what is wrong. Nobody checks a take first: not you, not a helper. Until the page opens say step 7's line of counts as it is and ask nothing | free |
+| 9. The operator's answer | on the page (`vw visuals page`), when the server opens it: once every take is made, or on a quarter hour with the takes made 15 minutes or more earlier: Accept, or the kind of fault (a thing, the face or the person, the action, nothing usable) with their words. Nobody checks a take first: not you, not a helper. Until the page opens say step 7's line of counts as it is and ask nothing | free |
 | 10. The full-size video | made by the server when the operator accepts a small take; they see the two side by side and accept it before it goes in the film | paid |
 | 11. A correction | you choose the route: `vw guide corrections`, then `vw guide correct --shot S --file work/guide/S/correction.json`. No limit on rounds | paid |
 
@@ -175,9 +175,22 @@ Never: camera gear words; mood words; "Do not…" or "Keep…" sentences; a plac
 
 ## When a take is wrong
 
-The operator says what is wrong, in plain words, on the page. Never ask them for seconds, a cause or a way to correct. You do not judge a take: the frames you are given are only for choosing the route and placing a cut.
+The operator names the kind of fault and says what is wrong, in plain words (SK, 24 Dec 2026). On the page they pick one of four answers. In the chat the card shows "Something is wrong"; when they pick it, or type that something is wrong, ask this one question with the four kinds as its options, and what exactly is wrong when they have not said:
 
-`vw guide corrections` writes `work/guide/corrections.json`: every correction that waits, with the operator's words, the video's frames (one every half second) and its sheet, the take words and the still's words, the shot's approved pictures, and `rule`. **`rule` is the one place the choice is written; read it each time and follow it.** In short:
+> Which is wrong: a thing in the picture, the face or the person, the action, or is nothing usable?
+
+Then record that kind's choice with their words (`again:thing`, `again:face`, `again:action`, `again:nothing`; on the card of several final videos `wrong:<its id>:thing` and so on: the card's other choices). Never pick the kind for them, and never ask them for seconds or a route. An answer with no kind is refused by the server with the same question. You do not judge a take: the frames you are given are only for choosing the route and placing a cut.
+
+| The operator picked | It means | Routes the server allows |
+|---|---|---|
+| A thing is wrong | an object, a colour, something extra or missing; the people and the action are right | `edit` (`both` only when their words also name the person or the action) |
+| The face or the person is wrong | not the same person; a face that changes or is smeared | `remake`: the server adds the shot's start picture as the first picture, so give at most 5 more and never the start picture yourself (`both` only when their words also name a thing; the start picture is then not added) |
+| The action is wrong | what happens, the movement, how it ends | `remake` (`both` only when their words also name a thing) |
+| Nothing is usable | make the video again | `first_take` |
+
+`none` stays open for every kind, when the kind cannot work: a face that is wrong from the first second leaves no usable clip; the fault is in the still or the layout; the words do not say what should change. Say why to the operator in one plain sentence (`say`); they answer the video again. Never send another route in its place.
+
+`vw guide corrections` writes `work/guide/corrections.json`: every correction that waits, with the operator's words, the video's frames (one every half second) and its sheet, the kind of fault they named (`fault`) with the routes it allows (`routes`), the take words and the still's words, the shot's approved pictures, and `rule`. **`rule` is the one place the choice is written; read it each time and follow it.** A correction with no `fault` waited before this rule: choose its route as below. In short:
 
 | The fault | Route |
 |---|---|
@@ -194,7 +207,7 @@ Write `work/guide/<shot>/correction.json` in the shape `file` gives, and send it
 - A remake's pictures: only approved ones, clean and cropped close; never one that shows the action being removed. What the film has no picture of goes in the words.
 - Read the take words and the still's words. When our own words asked for the fault, say so in `our_words.what` and give the corrected take words in `our_words.take_words`. The still and the plan are not changed.
 - When the still itself shows the fault and the rest is fine, the route is `edit` (it sends no still). `first_take` would bring the fault back.
-- The operator withdraws a correction: `vw guide correct --shot S --withdraw --reason "<their words>"`. They correct a shot they had accepted: `vw guide correct --shot S --reopen "<what is wrong>" --quote "<their words>"`.
+- The operator withdraws a correction: `vw guide correct --shot S --withdraw --reason "<their words>"`. They correct a shot they had accepted: ask the same one question, then `vw guide correct --shot S --reopen "<what is wrong>" --fault thing|face|action|nothing --quote "<their words>"`.
 - A video that could not be made at the provider is shown with what the provider answered. The operator may send the same request once more ("Send it again"); never send it again yourself.
 - When the cost limit holds a video, tell the operator the spend. It is sent when the owner sets another limit; nothing is answered again.
 

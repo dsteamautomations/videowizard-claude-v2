@@ -41,7 +41,7 @@ def test_the_copies_are_one_card_at_the_place_of_the_first_and_the_others_keep_t
     assert card['buttons'][1]['choice'] == 'which' and CF._typed(card) == 'which'   # typed words name no video: nothing is recorded on a guess
     said = card['_run']('which', 'the hand in the second', 'the hand in the second')
     assert said == {'for_the_assistant': 'the hand in the second', 'next': CF.WORDS_COPIES['which']} and calls == []
-    wrong = card['buttons'][2:] + card.get('other_choices', [])
+    wrong = card['buttons'][2:]   # design/231: each wrong video's four kinds of fault are the card's other choices (test_design231_fault_choice_pure)
     assert [(b['label'], b['choice'], b['needs_words']) for b in wrong] == [('Shot 2 is wrong', 'wrong:take:j2', True), ('Shot 4 is wrong', 'wrong:take:j4', True)]
     assert 'Shot 2' in card['text'] and 'Shot 4' in card['text'] and 'The 2 final videos are ready' in card['question']
     assert [s['name'] for s in card['show']] == ['S2-first.mp4', 'S2-take.mp4', 'S4-first.mp4', 'S4-take.mp4']   # the pair by its names

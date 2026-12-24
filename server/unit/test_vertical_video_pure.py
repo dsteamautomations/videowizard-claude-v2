@@ -131,7 +131,7 @@ def test_a_version_of_a_take_keeps_the_films_shape(vfilm):
     from test_design222_critic2_pure import on_page
     from test_design223_take_process_pure import EDIT
     store, conn, job_id, wrote = vfilm
-    on_page(store, conn, 'again', 'There are poles on the left; there should be none.')
+    on_page(store, conn, 'again:thing', 'There are poles on the left; there should be none.')
     C.send(conn, store, USER, TALL, [], 'VS1', EDIT)
     tall_ = json.loads(store.files[conn.queued[-1]['request']['request_key']])
     assert tall_['aspect_ratio'] == '9:16' and tall_['resolution'] == C.VERSION_SIZE

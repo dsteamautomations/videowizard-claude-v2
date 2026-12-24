@@ -36,7 +36,7 @@ def test_s4_a_take_for_an_older_plan_is_on_the_page_and_cannot_be_selected(held)
     rows = [job('j1', shot_print='of another plan')]
     assert T.complete(T.expected(s, p, rows, NOW))                         # it does not keep the page closed
     line = line_of(s, p, rows)
-    assert [b['choice'] for b in line['buttons']] == ['again'] and line['takes'][0]['short'] == T.W['stale']   # design/223: it cannot be accepted; the operator says what should change
+    assert [b['choice'] for b in line['buttons']] == ['again:' + k for k in T.C.FAULTS] and line['takes'][0]['short'] == T.W['stale']   # design/223: it cannot be accepted; the operator says what should change
     with pytest.raises(ValueError, match='earlier plan'):
         T.answer(None, None, USER, RUN, {}, 'S1', rows, 'select', 'Select', '')
     assert G.same_of('r', 's', 'p', 'plan-1') != G.same_of('r', 's', 'p', 'plan-2')   # the same guide, still and words for another plan is another request

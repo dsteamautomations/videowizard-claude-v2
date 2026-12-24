@@ -155,10 +155,10 @@ def test_item2_condition_pre_deploy_film_rebuild_keeps_version_and_render_and_de
 
 def test_versions_wording_and_decision_log_rows_620_621():
     """Verify server 0.150.0, plugin 0.126.3, min 0.125.2, assembly shaky-shot wording, and design/35 rows 620-621."""
-    assert config.Settings.model_fields['SERVER_VERSION'].default == '0.152.0'
-    assert config.Settings.model_fields['PLUGIN_MIN_VERSION'].default == '0.127.0'
+    assert config.Settings.model_fields['SERVER_VERSION'].default == '0.153.0'
+    assert config.Settings.model_fields['PLUGIN_MIN_VERSION'].default == '0.128.0'
     pjson = json.loads((ROOT / 'plugin' / '.claude-plugin' / 'plugin.json').read_text(encoding='utf-8'))
-    assert pjson['version'] == '0.127.0'
+    assert pjson['version'] == '0.128.0'
 
     v3 = json.loads((ROOT / 'server' / 'procedures' / 'v3.json').read_text(encoding='utf-8'))
     vis_later = next(p['text'] for s in v3['stages'] if s['name'] == 'visuals' for p in s['parts'] if p['name'] == 'later')

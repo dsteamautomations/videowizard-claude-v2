@@ -37,7 +37,7 @@ def test_accepting_the_small_take_orders_its_copy_and_the_copy_goes_in_the_film(
 
 def test_a_correction_is_asked_routed_made_shown_beside_the_take_and_accepted(film):
     store, conn, job_id, wrote = film
-    on_page(store, conn, 'again', 'There are poles on the left; there should be none.')
+    on_page(store, conn, 'again:thing', 'There are poles on the left; there should be none.')
     s = saved(store)
     plan_ = V.current_plan(store, s)
     assert s['guides']['VS1']['corrections'][0]['words'].startswith('There are poles') and 'VS1' in C.due(s, plan_, conn.takes)
@@ -60,7 +60,7 @@ def test_a_correction_is_asked_routed_made_shown_beside_the_take_and_accepted(fi
 
 def test_the_first_take_again_goes_through_the_real_shoot_with_the_same_request(film):
     store, conn, job_id, wrote = film
-    on_page(store, conn, 'again', 'It is still the boxes.')
+    on_page(store, conn, 'again:nothing', 'It is still the boxes.')
     n = len(conn.queued)
     out = C.send(conn, store, SK, NEW, [], 'VS1', {'route': 'first_take', 'reason': 'The video is the layout itself: nothing of it is usable.'})
     q, c = conn.queued[-1], saved(store)['guides']['VS1']['corrections'][0]
@@ -88,3 +88,29 @@ def test_a_look_sent_for_a_take_is_refused_by_name_and_no_take_is_listed_for_a_l
 def test_the_frame_rate_of_a_file_is_still_read():
     from app import guide_worker as GW
     assert GW.frame_rate('24/1') == 24.0 and GW.frame_rate('nothing') == 24.0
+
+
+# ---------- design/231 (SK, 24 Dec 2026): the kind of fault, through the real card and the real page route ----------
+
+def test_the_chat_card_of_a_take_asks_for_the_kind_and_the_page_line_has_the_four(film):
+    from app import chat_flow as CF
+    store, conn, job_id, wrote = film
+    _, it = item(store, conn)
+    kinds = ['again:' + k for k in C.FAULTS]
+    assert [b['choice'] for b in it['buttons']] == ['select', 'again'] and [b['choice'] for b in it['other_choices']] == kinds   # the chat: one button, then the question
+    assert [b['choice'] for b in it['_line']['buttons']] == ['select', *kinds]                                                 # the page: the four answers
+    pub = CF._public(it, '', 1)
+    assert 'Which is wrong: a thing in the picture, the face or the person, the action, or is nothing usable?' in pub['how'] and 'at once' not in pub['how']
+    assert 'plainly accepts' in pub['how'] and [b['label'] for b in pub['buttons']] == ['Accept', 'Something is wrong']
+    assert refused(lambda: it['_run']('again', 'the pole is wrong', 'the pole is wrong')) == C.W['which']   # the chat's button with words and no kind: the question, nothing kept
+    assert 'corrections' not in saved(store)['guides']['VS1']
+
+
+def test_a_page_answer_saved_before_the_kinds_is_refused_by_name_and_a_kind_is_taken(film):
+    store, conn, job_id, wrote = film
+    said = refused(lambda: on_page(store, conn, 'again', 'There are poles on the left.'))
+    assert "Not an answer to this line: 'again'" in said and 'The face or the person is wrong' in said and 'corrections' not in saved(store)['guides']['VS1']
+    on_page(store, conn, 'again:face', 'His face changes half way.')
+    c = saved(store)['guides']['VS1']['corrections'][0]
+    assert c['fault'] == 'face' and any('The face or the person is wrong' in w['entry'] and w['quote'] == 'His face changes half way.' for w in wrote)   # the kind is in the run's log with their words
+    assert C.listed(store, saved(store), V.current_plan(store, saved(store)), conn.takes)['corrections'][0]['routes'] == ['remake', 'both', 'none']

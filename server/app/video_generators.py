@@ -18,7 +18,7 @@ CATALOG = [   # design/124 A4 decision 5: Gemini Omni only; every take 3-10 s, a
 from . import guide_spec as _guide
 GUIDE = {'provider': 'google', 'model': 'gemini-omni-1.2-flash', 'label': 'Gemini Omni 1.2 · edit of a guide', 'min_seconds': _guide.MIN_S, 'max_seconds': _guide.MAX_S,
          'duration_control': 'request', 'guide': True, 'aspect_ratio': '16:9',
-         'resolution': '360p'}   # design/223 (SK, 22 Nov 2026): the first take is made once, small; every version is `corrections.VERSION_SIZE` (1080p since design/230; first takes were 720p until design/223, design/35 row 316)
+         'resolution': '360p'}   # design/223 (SK, 22 Nov 2026): the first take is made once, small; every version is `corrections.VERSION_SIZE` (720p; 1080p on 23 and 24 Dec 2026, design/230 and row 645; first takes were 720p until design/223, design/35 row 316)
 STILL = {'model': 'gpt-image-2.6-sunburst', 'size': '1536x864', 'quality': 'high', 'max_inputs': 16,
          'max_prompt': 32000}   # hotfix 21 Nov 2026: OpenAI's limit on the prompt, in characters (VW-24's BEAT_11-B1-S3 was refused at 52,545)
 def guide_for(frame):

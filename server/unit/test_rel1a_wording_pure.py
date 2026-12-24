@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 def test_the_served_text_and_the_helpers_say_it_and_the_replaced_sentence_is_retired():
     import rel1a_wording as W
     import d223_wording   # design/223 retired this script's take sentence (the 30 minutes): the text is read as it was before it
-    stage = d223_wording.before(next(s for s in json.loads((ROOT / 'server' / 'procedures' / 'v3.json').read_text(encoding='utf-8'))['stages'] if s['name'] == 'visuals'))
+    stage = d223_wording.before(__import__('d231_wording').before(next(s for s in json.loads((ROOT / 'server' / 'procedures' / 'v3.json').read_text(encoding='utf-8'))['stages'] if s['name'] == 'visuals')))   # design/231 changed design/223's answer sentence: read as before it
     st = json.loads(json.dumps(stage))
     assert W.apply(st['prompt'], st['parts']) == stage['prompt'] and st['parts'] == stage['parts']   # applying twice changes nothing
     HELPERS = [h for h in W.HELPERS if h[0] != 'agents/vw-take-look.md']   # design/223: that helper is retired and its file removed

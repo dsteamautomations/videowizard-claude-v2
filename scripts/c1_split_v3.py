@@ -235,6 +235,8 @@ if __name__ == '__main__':
         prompt = ticket126(prompt, parts)
         from ref_correction_wording import apply as ref_correction   # SK, 22 Dec 2026 (row 627): reference correction reaches the shots
         prompt = ref_correction(prompt, parts)
+        from d231_wording import apply as d231   # design/231, 24 Dec 2026 (row 646): the operator names the kind of fault in an AI video; the assistant asks which kind
+        prompt = d231(prompt, parts)
         from shortshots_wording import check as shortshots   # short shots and list items (VW-25 issues 3b and 2), 25 Nov 2026: the options and the master, not the visuals; v3.json holds its sentences
         shortshots(d)
         from d132_wording_v3 import apply_steps as d132   # design/132: the editor's package before the assembly

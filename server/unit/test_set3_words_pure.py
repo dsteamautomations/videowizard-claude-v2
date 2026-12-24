@@ -45,7 +45,7 @@ def test_a_final_version_has_its_own_question(held):
     assert ln['final'] is True and ln['step'] == 'final videos' and ln['ask'] == T.W['ask_final'] != T.W['ask']
     assert 'final version of the video you accepted' in ln['kind_words'] and 'the same video, sharper' in ln['kind_words'] and C.VERSION_SIZE in ln['kind_words'] and ln['ask'].startswith('Does anything look wrong?')
     assert 'Accept it, or say what is wrong' in ln['ask']   # a bare yes or no is never the answer: the two buttons are named
-    assert 'final version' in ln['kind_words'].lower() and [b['label'] for b in ln['buttons']][:2] == ['Accept', 'Say what is wrong']
+    assert 'final version' in ln['kind_words'].lower() and [b['label'] for b in ln['buttons']][:2] == ['Accept', 'A thing is wrong']   # design/231: the four kinds of fault
     assert 'goes in the film' in ln['buttons'][0]['say']
     assert not RETIRED.search(read_by_operator(ln)), RETIRED.findall(read_by_operator(ln))
 

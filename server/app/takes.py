@@ -23,21 +23,35 @@ GONE = ('failed', 'cancelled', 'rejected')
 CONTEXT_CHARS = 60   # the rest of a sentence shown in grey before and after a shot's own words, at most
 
 W = {
-    'step': 'AI video', 'kind': 'This is a first video: small and quick, to check the action.', 'ask': 'Is this first video right for the film?',
-    'kind_final': 'This is the final version of the video you accepted: ' + SHARPER + '. Nothing else changed.', 'kind_fixed': 'This is the corrected video.',
+    'step': 'AI video', 'kind': ('This is a first video: small and quick, to check the action. Check the person, the pose, the action and the number of people. '
+                                  'Do not judge fine detail here.'),   # design/231 (SK, 24 Dec 2026): what to check at each of the two steps
+    'ask': 'Is this first video right for the film?',
+    'kind_final': 'This is the final version of the video you accepted: ' + SHARPER + '. Nothing else changed. Check the face. If it is wrong or changes, say so.', 'kind_fixed': 'This is the corrected video.',
     # U3: the final version has its own question; the two buttons are named, so a bare yes or no is never the answer. What the video is stands in the
     # line above the question (`kind_words`): the question itself stays short, for the button panel and the page's heading
     'ask_final': 'Does anything look wrong? Accept it, or say what is wrong.',
     'ask_fixed': 'Is it right for the film now?',
     'count_of': 'Video {n} of {m}',   # U4: its place among the film's AI videos, in film order
     'take_label': 'Version {n}',
-    'select': 'Accept', 'again': 'Say what is wrong', 'resend': 'Send it again', 'select_old': 'Use version {n} after all',
+    # design/231: the operator names the kind of fault (the keys and their order are `corrections.FAULTS`); each takes their words. In the chat the four
+    # stand behind one button (`wrong`), and a typed answer names no kind (`typed`)
+    'faults': {'thing': 'A thing is wrong', 'face': 'The face or the person is wrong', 'action': 'The action is wrong', 'nothing': 'Nothing is usable'},
+    'hint_faults': {'thing': 'Which thing, where in the picture, and what should be there instead? The people and what they do stay as they are.',
+                    'face': 'Whose face or which person, and from when in the video? The video is made again from its first seconds, with the start picture for the face.',
+                    'action': 'What should happen instead, and how should it end? The video is made again from its first seconds.',
+                    'nothing': 'What is wrong with all of it? The first video is made again from the same layout and start picture.'},
+    'hint_camera': 'A correction cannot change the camera (no zoom, no pan, no steadier camera).', 'wrong': 'Something is wrong',
+    'typed': ('A typed answer that says something is wrong names no kind of fault, and is not recorded yet: ask the operator this one question, with the four kinds as its options: '
+              '"Which is wrong: a thing in the picture, the face or the person, the action, or is nothing usable?" Then record that kind\'s choice (`again:thing`, `again:face`, '
+              '`again:action` or `again:nothing`) with their words as `--notes`. '),
+    'select': 'Accept', 'resend': 'Send it again', 'select_old': 'Use version {n} after all',
     'say_select': 'Version {n} accepted. It goes in the film at {at}.',
     'say_copy': 'First video accepted. Its final version is made when you send: ' + SHARPER + '. You see it before it goes in the film.',
     'say_again': 'Version {n} is corrected when you send. Your words: "{words}"',
     'say_resend': 'The same request is sent once more when you send.',
     'end_select': 'Version {n} accepted, in the film at {at}.', 'end_copy': 'First video accepted; its final version is made: ' + SHARPER + '.', 'end_again': 'Version {n} corrected: "{words}"',
     'end_resend': 'The same request sent once more.',
+    # `hint_again`: the one hint before design/231; each kind now has its own (`hint_faults`), ending with `hint_camera`
     'hint_again': ('What is wrong with it? Say what you see, where, and what should be there instead. A correction can change things in the picture and what happens; '
                    'it cannot change the camera (no zoom, no pan, no steadier camera).'), 'go_again': 'Save these words', 'need_words': 'Write what is wrong first. The correction is made from these words.',
     'paid': 'A new video is paid. Its price is said in the chat when you send; nothing is ordered before that.',
@@ -70,13 +84,13 @@ W = {
     'page_only_one': ('1 video is ready and waits for the operator. It is answered on the page: run `vw visuals page`, give the operator the link, and ask them to answer it there and then '
                       'say done. Only on a machine that cannot show the page: `vw visuals next --one` asks it here.'),
     'page_now': 'Every video is made: the operator answers them on the page, in one visit: run `vw visuals page` instead; ask here only where the page cannot be shown. ',
-    'help': ['Each shot on the left has one video to answer. Play it. Accept it, or say what is wrong with it in plain words. Answer in any order, then press Send my answers.',
+    'help': ['Each shot on the left has one video to answer. Play it. Accept it, or pick the kind of fault (a thing, the face or the person, the action, or nothing usable) and say what is wrong in plain words. Answer in any order, then press Send my answers.',
              'Nobody has checked these videos: they are shown as they were made. You are the judge.',
              # SK, 27 Nov 2026 (VW-25: two of twelve videos ended at "no route" on a camera complaint): what a correction can change, said before the operator writes
              'A correction can change a thing in the picture (an object, a surface, a colour, a size, something to add or remove) and what happens (the action, the movement, '
              'how it ends). It cannot change the camera: every AI video shot has one camera, held still on a tripod, with no shake, no zoom and no pan. '
              'Say what you see, where, and what should be there instead.',
-             'You are never asked for seconds, a cause or a way to correct. Say what you see and what should be there instead; Claude chooses how it is corrected.',
+             'You are never asked for seconds or a way to correct. Pick the kind of fault, then say what you see and what should be there instead; Claude writes the correction of that kind.',
              'A first video is small and quick: it is there to check the action. When you accept it, its final version is made: ' + SHARPER + '. Nothing else changes. '
              'You see the two side by side before it goes in the film.',
              'A corrected video is shown beside the one it was made from: "Play both together" plays the two at once. Accept it, or say what is still wrong. There is no limit on rounds.',
@@ -86,7 +100,7 @@ W = {
     # the older ways, refused by name (design/223)
     'look_retired': ("Claude's check of an AI video take is retired (design/223): no look is recorded for a take. Nobody checks a take; the operator answers it on the page. "
                      'The takes are not in `vw visuals pictures --looks` any more.'),
-    'reject_retired': ('"Reject" as an answer to a take is retired (design/223): the operator accepts the take or says what is wrong with it (the answer "again", with their words); '
+    'reject_retired': ('"Reject" as an answer to a take is retired (design/223): the operator accepts the take or says what is wrong with it (the answer "again:<kind of fault>", with their words); '
                        'when their words mean the shot itself must change, the route of the correction is "none" and the plan is revised.'),
     # release 1, D1 (SK, 20 Nov 2026): what can start now in step 7, as step 6 says it (`pictures.starts`)
     'start_guides': 'the checkers of the guides of {ids} ({n}) (a fresh `vw-guide-check` helper each: its guide is rendered, and its still can be ordered, only after its check passes)', 'start_order': 'the stills of {ids} ({n}), each ordered with `vw guide still --shot S --file still.json`',
@@ -526,8 +540,9 @@ def line(store, session, plan, gap, sh, n, of, take_rows, now=None):
     if not old_plan:
         buttons.append(accept(cur, cur_job, 'select', W['select']))
     if True:
-        buttons.append({'label': W['again'], 'choice': 'again', 'act': 'again', 'take': cur['n'], 'needs_words': True, 'hint': W['hint_again'], 'go': W['go_again'], 'prefill': '',
-                        'need': W['need_words'], 'note': W['paid'], 'paid': True, 'say': W['say_again'].format(n=cur['n'], words='{words}'), 'end': W['end_again'].format(n=cur['n'], words='{words}')})
+        for kind, label in W['faults'].items():   # design/231: the kind of fault, picked by the operator; the route must fit it (`corrections.FAULTS`)
+            buttons.append({'label': label, 'choice': 'again:' + kind, 'act': 'again', 'take': cur['n'], 'needs_words': True, 'hint': W['hint_faults'][kind] + ' ' + W['hint_camera'], 'go': W['go_again'], 'prefill': '',
+                            'need': W['need_words'], 'note': W['paid'], 'paid': True, 'say': f"{label}. {W['say_again'].format(n=cur['n'], words='{words}')}", 'end': f"{label}. {W['end_again'].format(n=cur['n'], words='{words}')}"})
         if not old_plan and failed and C.can_resend(g, every):   # E9: the same request once more, on the operator's word, once
             buttons.append({'label': W['resend'], 'choice': 'resend', 'act': 'again', 'take': cur['n'], 'needs_words': False, 'hint': '', 'go': '', 'prefill': '', 'need': '', 'note': W['paid'],
                             'paid': True, 'say': W['say_resend'], 'end': W['end_resend']})
@@ -575,7 +590,8 @@ def recorded(ctx):
 def answer(conn, store, user, run, outputs, shot_id, take_rows, choice, quote, words):
     """One answer to a shot's video, from the page or the chat (design/223):
     `select`: accept. A video at the version size goes into the film; a 360p take is accepted and its full-size video ordered (it is shown before it
-    goes in the film). `again`: the operator's words of what is wrong: kept as a correction; the assistant chooses its route (`corrections.send`).
+    goes in the film). `again:<kind>`: the kind of fault the operator named (design/231) and their words of what is wrong: kept as a correction; the
+    assistant chooses its route within what the kind allows (`corrections.send`). `again` alone names no kind: refused with the question.
     `old:n`: an earlier video after all. `resend`: the same request once more, after the provider failed, once.
     Nothing is made twice: a second accept of the same take, or an answer while a video of the shot is being made, is refused."""
     session = V.session_of(store, run, outputs)
@@ -614,14 +630,16 @@ def answer(conn, store, user, run, outputs, shot_id, take_rows, choice, quote, w
         return {'shot_id': shot_id, 'ordered': 'copy', **({'waiting': c['waiting']} if c.get('waiting') else {})}
     if choice == 'select':
         return accept(js[-1], len(js), 'log_select')
-    if choice == 'again':
+    if choice == 'again' or choice.startswith('again:'):
+        kind = choice[6:]
+        V.need(kind in C.FAULTS, C.W['which'])
         V.need(said, C.W['need_words'])
         V.need(g, W['no_guide'].format(shot=shot_id))
         out = V.review_take(conn, store, user, run, outputs, str(js[-1]['id']), 'rejected', said, '', quote)
         s = V.session_of(store, run, outputs)
-        C.ask(s, shot_id, js[-1], said, user)
+        C.ask(s, shot_id, js[-1], said, user, kind)
         V.save_session(store, run, s)
-        decided(W['log_again'].format(n=len(js)), said)
+        decided(W['log_again'].format(n=len(js)) + f" ({W['faults'][kind]})", said)
         return out
     if choice == 'resend':
         C.resend(conn, store, user, run, session, shot_id, every)

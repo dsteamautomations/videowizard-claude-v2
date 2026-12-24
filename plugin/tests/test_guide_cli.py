@@ -193,7 +193,7 @@ def test_a_correction_is_sent_from_its_file_withdrawn_with_the_operators_words_o
     (ws / 'work' / 'guide' / 'VS1' / 'correction.json').write_text(json.dumps(body), encoding='utf-8')
     run(args(what='correct', shot='VS1', file='work/guide/VS1/correction.json', withdraw=False, reopen=None, reason=None), capsys)
     run(args(what='correct', shot='VS1', withdraw=True, reopen=None, reason='Leave it as it is.'), capsys)
-    run(args(what='correct', shot='VS1', withdraw=False, reopen='The roof is wrong after all.', quote='The roof is wrong after all.', reason=None), capsys)
+    run(args(what='correct', shot='VS1', withdraw=False, reopen='The roof is wrong after all.', quote='The roof is wrong after all.', reason=None, fault='thing'), capsys)
     assert sent == [('/api/runs/run-1/visuals/guide/correct', {'shot_id': 'VS1', 'correction': body}),
                     ('/api/runs/run-1/visuals/guide/correct', {'shot_id': 'VS1', 'correction': {'route': 'none', 'withdrawn': True, 'reason': 'Leave it as it is.'}}),
-                    ('/api/runs/run-1/visuals/guide/correct', {'shot_id': 'VS1', 'reopen': 'The roof is wrong after all.', 'quote': 'The roof is wrong after all.'})]
+                    ('/api/runs/run-1/visuals/guide/correct', {'shot_id': 'VS1', 'reopen': 'The roof is wrong after all.', 'quote': 'The roof is wrong after all.', 'fault': 'thing'})]   # design/231: the kind of fault the operator named

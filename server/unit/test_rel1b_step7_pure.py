@@ -124,7 +124,7 @@ def test_d4_each_limit_of_step_7_is_in_the_served_text_and_in_its_refusal_with_t
     assert VG.STILL['max_inputs'] == 16 and 'at most 16 pictures' in served                                                          # the references of a still
     assert 'there is no limit on the rounds of correction' in served                                                                 # design/223: no limit of takes for a shot (until then: two from one camera)
     assert (T.C.CLIP_MIN_S, T.C.CLIP_MAX_S, T.C.PICTURES_MAX) == (1.0, 3.0, 6) and '(1 to 3 s; in doubt, earlier), up to 6 approved pictures' in served   # design/223: a remake's clip and its pictures
-    assert '(360p)' in served and VG.GUIDE['resolution'] == '360p' and T.C.VERSION_SIZE == '1080p'                                    # design/223: the sizes
+    assert '(360p)' in served and VG.GUIDE['resolution'] == '360p' and T.C.VERSION_SIZE == '720p'                                     # design/223: the sizes
     assert 'the cost limit of the film' in served and 'only the owner can change it' in served                                        # the cost limit
     store, conn = take_film
     bad = {**spec10(), 'seconds': 20}

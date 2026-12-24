@@ -1,4 +1,5 @@
-"""The final version of an AI video at 1080p, made from the accepted 360p video and the shot's start picture (SK, 23 Dec 2026; design/230).
+"""The final version of an AI video, made from the accepted 360p video and the shot's start picture (SK, 23 Dec 2026; design/230). Every version is
+720p again (SK, 24 Dec 2026, row 645: the cost); the 1080p price stays for a video made at that size.
 The first video stays 360p. A 720p version of a film in progress stays final. Without a database, without a provider: no video is made here."""
 import base64
 import json
@@ -37,9 +38,9 @@ def accepted(held, record=None, picture=True):
 
 # ---------- the sizes ----------
 
-def test_a_version_is_1080p_and_the_first_video_stays_360p():
+def test_a_version_is_720p_and_the_first_video_stays_360p():
     from app import video_generators as VG
-    assert C.VERSION_SIZE == '1080p' and VG.GUIDE['resolution'] == '360p'
+    assert C.VERSION_SIZE == '720p' and VG.GUIDE['resolution'] == '360p'   # row 645 (SK, 24 Dec 2026); 1080p on 23 and 24 Dec (design/230)
 
 
 def test_a_video_of_any_size_but_the_first_videos_goes_in_the_film():
@@ -49,18 +50,18 @@ def test_a_video_of_any_size_but_the_first_videos_goes_in_the_film():
 
 # ---------- the final version: the 360p video, the start picture, the words ----------
 
-def test_accepting_the_first_video_orders_its_1080p_version_with_the_start_picture(held):
+def test_accepting_the_first_video_orders_its_final_version_with_the_start_picture(held):
     box = accepted(held, {'kind': 'guide', 'start_image': STILL, 'placement': {'exact_seconds': 5.0}})
     q, sn = box['queued'][0], snap(box)
-    assert q['request']['resolution'] == '1080p' and q['request']['route'] == 'copy' and q['request']['from_job'] == 'j1' and box['selected'] == []
-    assert sn['kind'] == 'edit' and sn['resolution'] == '1080p' and sn['source']['key'] == 'run-1/visuals/takes/j1.mp4' and sn['pictures'] == [PICTURE]
+    assert q['request']['resolution'] == '720p' and q['request']['route'] == 'copy' and q['request']['from_job'] == 'j1' and box['selected'] == []
+    assert sn['kind'] == 'edit' and sn['resolution'] == '720p' and sn['source']['key'] == 'run-1/visuals/takes/j1.mp4' and sn['pictures'] == [PICTURE]
     assert sn['effective_prompt'] == C.copy_text(picture=True) and box['record'][-1]['pictures'] == ['st1']
-    assert box['asked'] == [5 * 13.5]   # the cost limit is asked at the 1080p price
+    assert box['asked'] == [5 * 9.0]   # the cost limit is asked at the version's price, the 720p one
 
 
 def test_the_words_name_the_picture_only_when_one_is_sent():
     plain, with_picture = C.copy_text(), C.copy_text(picture=True)
-    assert 'true 1080p footage' in plain and 'a small 360p picture' in plain and 'image' not in plain
+    assert 'true 720p footage' in plain and 'a small 360p picture' in plain and 'image' not in plain
     line = ('The image is this same shot as a sharp photograph, the first frame of the video: take the face, the skin, the cloth and the fine detail of every surface from the image.')
     assert with_picture == plain.replace('do not simply enlarge it.', 'do not simply enlarge it. ' + line) and line in with_picture   # as tested on shot 13.2
     assert with_picture.endswith(plain.split('\n\n')[1])   # what must stay is said last, as before
@@ -68,7 +69,7 @@ def test_the_words_name_the_picture_only_when_one_is_sent():
 
 def test_a_first_video_whose_record_names_no_picture_gets_its_version_without_one(held):
     box = accepted(held, {'kind': 'guide', 'placement': {'exact_seconds': 5.0}})
-    assert snap(box)['pictures'] == [] and snap(box)['effective_prompt'] == C.copy_text() and box['queued'][0]['request']['resolution'] == '1080p'
+    assert snap(box)['pictures'] == [] and snap(box)['effective_prompt'] == C.copy_text() and box['queued'][0]['request']['resolution'] == '720p'
 
 
 def test_a_start_picture_gone_from_the_store_never_holds_the_version_and_the_log_says_so(held, monkeypatch):
@@ -121,10 +122,10 @@ def test_an_edit_with_no_picture_is_sent_as_before():
 
 # ---------- the money ----------
 
-def test_each_size_has_its_own_price_and_a_shot_is_counted_at_360p_plus_1080p():
+def test_each_size_has_its_own_price_and_a_shot_is_counted_at_360p_plus_720p():
     assert V.video_price('360p') == 3.0 and V.video_price('720p') == 9.0 and V.video_price(None) == 9.0 and V.video_price('1080p') == 13.5
-    assert V.shot_second_price() == 3.0 + 13.5 and C.price(5) == 5 * 13.5 and C.price(5, 2) == 2 * 5 * 13.5
-    assert V.rerun_allowance(10, V.prices()) == round(10 * V.RERUN_SHARE * 13.5, 2)   # a video made again is a 1080p video
+    assert V.shot_second_price() == 3.0 + 9.0 and C.price(5) == 5 * 9.0 and C.price(5, 2) == 2 * 5 * 9.0
+    assert V.rerun_allowance(10, V.prices()) == round(10 * V.RERUN_SHARE * 9.0, 2)   # a video made again is one at the version's size
 
 
 def test_what_a_film_has_spent_counts_a_1080p_video_at_its_own_price():
@@ -155,10 +156,10 @@ def test_the_1080p_price_is_one_and_a_half_times_the_720p_one_until_it_is_set(mo
 
 # ---------- the editor's note ----------
 
-def test_the_editor_is_no_longer_told_that_every_ai_video_is_720p():
+def test_the_editor_is_told_again_that_ai_videos_are_720p():
     events = [{'kind': 'fill', 'source': 'take', 'shot_id': 'VS1', 'timeline_in_frame': 0, 'media': {}}]
     line = next(r['line'] for r in D.editors_table(events, 25, {'VS1': {'visual_type': 'video'}}) if r['rule'] == 'E11')
-    assert 'made at 720p' in line and 'Super Scale 2x' in line and 'is 720p' not in line and 'are 720p' not in line
+    assert line.startswith('1 AI take is 720p') and 'Super Scale 2x' in line and '1080p' not in line and '23 Dec' not in line
     import inspect
     text = inspect.getsource(E)
-    assert 'AI takes are 720p' not in text and 'made at 720p: Super Scale 2x' in text
+    assert 'AI takes are 720p: Super Scale 2x' in text and 'a 1080p one needs none' not in text

@@ -150,7 +150,7 @@ def test_storage_backed_publish_public_view_notes_sync_and_revoke_roundtrip(monk
     main.app.dependency_overrides[main.User.dependency] = lambda: {'id': 'u1', 'name': 'Op', 'role': 'operator', 'kind': 'executor'}
     main.app.dependency_overrides[main.db] = lambda: conn
     try:
-        op_client = TestClient(main.app, headers={'X-VW-Plugin': '0.127.0'})
+        op_client = TestClient(main.app, headers={'X-VW-Plugin': '0.128.0'})
         html_doc = '<!DOCTYPE html><html lang="ta"><head><meta charset="utf-8"><title>Shoot Card</title></head><body><h1>Precast</h1></body></html>'
 
         # 1. Operator publishes mobile card -> gets unguessable /shoot/<token> URL

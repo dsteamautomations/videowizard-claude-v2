@@ -974,14 +974,14 @@ def cmd_guide(a):
         emit({'file': 'work/guide/corrections.json', 'corrections': [c.get('shot_id') for c in out.get('corrections') or []], 'then': out.get('then')}, 0, out.get('then'))
     if a.what == 'correct':   # design/223: the route of a shot's correction (--file), its withdrawal (--withdraw), or a correction of a shot already accepted (--reopen)
         if getattr(a, 'reopen', None):
-            out = write(base + '/guide/correct', {'shot_id': a.shot, 'reopen': a.reopen, 'quote': a.quote or ''})
+            out = write(base + '/guide/correct', {'shot_id': a.shot, 'reopen': a.reopen, 'quote': a.quote or '', 'fault': getattr(a, 'fault', None) or ''})   # the kind of fault the operator named (0.128.0)
             emit(out, 0, out.get('next'))
         if getattr(a, 'withdraw', False):
             body = {'route': 'none', 'withdrawn': True, 'reason': a.reason or a.quote or ''}
         else:
             if not a.file:
                 emit({'action': 'refused', 'message': 'Give the correction as a file: `vw guide correct --shot S --file work/guide/S/correction.json` (its shape is in `work/guide/corrections.json`, '
-                                                      'made by `vw guide corrections`); or `--withdraw --reason "<the operator\'s words>"`; or `--reopen "<what is wrong>"` for a shot already accepted.'}, 2)
+                                                      'made by `vw guide corrections`); or `--withdraw --reason "<the operator\'s words>"`; or `--reopen "<what is wrong>" --fault thing|face|action|nothing` for a shot already accepted.'}, 2)
             body = _json_file(m, a.file)
             if not isinstance(body, dict):
                 emit({'action': 'refused', 'message': f'{a.file} must be one object with `route` and `reason`; nothing was sent.'}, 2)
@@ -4838,7 +4838,7 @@ def build_parser():
     s.add_argument('--wait', action='store_true', help='render, status: wait inside the tool until that job is ready (release 3; check and snapshot always wait)')
     s.set_defaults(fn=cmd_motion)
     s = sub.add_parser('guide'); s.add_argument('what', choices=['scene', 'status', 'frames', 'verdict', 'drawing', 'drawing-approve', 'drawing-reject', 'still', 'look', 'repair', 'approve', 'reject', 'prompt', 'shoot', 'cause', 'corrections', 'correct'])   # integration steps B to E; design/223: corrections, correct (cause is retired and refused by name)
-    for flag in ('--shot', '--file', '--override', '--still', '--sha', '--quote', '--notes', '--region', '--prompt', '--fix', '--reason', '--reopen'):
+    for flag in ('--shot', '--file', '--override', '--still', '--sha', '--quote', '--notes', '--region', '--prompt', '--fix', '--reason', '--reopen', '--fault'):
         s.add_argument(flag)
     s.add_argument('--withdraw', action='store_true', help='correct: withdraw the correction the operator asked for, with their words in --reason; nothing is made (design/223)')
     s.add_argument('--cause')   # retired (design/223): `vw guide cause` is refused by name

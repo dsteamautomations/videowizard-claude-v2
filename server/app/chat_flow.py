@@ -1889,11 +1889,16 @@ def _spares_once(ctx, items):
 
 COPY_WAIT_MINUTES = 60   # a copy not back after this long no longer holds the card: it is listed as not made yet (a take is back in a few minutes)
 WORDS_COPIES = {
-    'ask_one': 'The final version of 1 video is ready. Does anything look wrong? Accept it, or say what is wrong.',
-    'ask': 'The {n} final videos are ready: the videos you accepted, as their final version (' + T.SHARPER + '). Does anything look wrong? Accept them all, or name the one that is wrong.',
-    'accept_one': 'Accept', 'accept': 'Accept all {n}', 'wrong': '{name} is wrong', 'tell': 'Ask the operator what is wrong with it.',
+    'ask_one': 'The final version of 1 video is ready. Check the face. Does anything look wrong? Accept it, or say what is wrong.',
+    'ask': 'The {n} final videos are ready: the videos you accepted, as their final version (' + T.SHARPER + '). Check each face. Does anything look wrong? Accept them all, or name the one that is wrong.',
+    'accept_one': 'Accept', 'accept': 'Accept all {n}', 'wrong': '{name} is wrong', 'kind': '{name}: {said}',   # design/231: a wrong video is answered with its kind of fault
+    'tell': ('Ask the operator this one question, with these four as its options: "Which is wrong: a thing in the picture, the face or the person, the action, or is nothing usable?", and what exactly is wrong. '
+             'Then record that video\'s choice of that kind (`wrong:<its id>:thing`, `:face`, `:action` or `:nothing`: the card\'s other choices) with their words as `--notes`.'),
     'row': '- {name}: the first video you accepted, then its final version.', 'failed': 'Not made: {name} ({why}). It has its own card, where it can be sent again.',
-    'some': 'Something is wrong', 'which': 'Their words do not say which video on a button. Find the video they mean from their words and answer this card with that video\'s own choice and their words; if you cannot tell which, ask them which video, and nothing else.',
+    'some': 'Something is wrong', 'which': 'Their words do not say which video on a button. Find the video they mean from their words and answer this card with that video\'s choice of the kind of fault they named (`wrong:<its id>:thing`, `:face`, `:action` or `:nothing`: the card\'s other choices) and their words; if you cannot tell which video, ask them which video, and nothing else; if they named no kind, ask which kind.',
+    'typed': ('A typed answer that says something is wrong names no kind of fault, and is not recorded yet: ask the operator this one question, with the four kinds as its options: '
+              '"Which is wrong: a thing in the picture, the face or the person, the action, or is nothing usable?" Then record this video\'s choice of that kind (`wrong:<its id>:thing`, '
+              '`:face`, `:action` or `:nothing`: the card\'s other choices) with their words as `--notes`. '),
     'late': 'not back yet', 'refused': 'Not accepted: {rows}. Each is asked again.'}
 
 
@@ -1916,6 +1921,19 @@ def _copies_state(session, plan, take_rows, now=None):
         elif last['status'] in T.GONE:
             failed.append((name, str(last.get('error') or '').strip() or T.W['failed']))
     return making, failed
+
+
+def _take_buttons(line):
+    """design/231 (SK, 24 Dec 2026): a take's answers in the chat. The panel shows four options at most, so the four kinds of fault stand behind one
+    button (`again`, which names no kind: the server answers it with the question, `corrections.W['which']`); the kinds themselves are the card's other
+    choices. The page shows all four (`takes.line`). Returns (the buttons shown, the other choices)."""
+    every = [_button(b['label'], b['choice'], words=b['needs_words'], tell=b.get('hint') or '') for b in line['buttons']]
+    kinds = [b for b in every if b['choice'].startswith('again:')]
+    if not kinds:
+        return every[:4], every[4:]
+    at = every.index(kinds[0])
+    front = every[:at] + [_button(T.W['wrong'], 'again', words=True, tell=T.C.W['which'])] + [b for b in every[at:] if b not in kinds]
+    return front[:4], front[4:] + kinds
 
 
 def _copies_card(items, making=(), failed=()):
@@ -1944,9 +1962,9 @@ def _copies_card(items, making=(), failed=()):
         if choice == 'which':   # typed words with several copies on the card: nothing is recorded on a guess of which one they mean
             V.need(' '.join(str(words or '').split()), T.C.W['need_words'])
             return {'for_the_assistant': words, 'next': WORDS_COPIES['which']}
-        one = next((i for i in copies if choice == 'wrong:' + i['id']), None)
+        one, kind = next(((i, k) for i in copies for k in ('', *T.C.FAULTS) if choice == 'wrong:' + i['id'] + (k and ':' + k)), (None, ''))
         V.need(one, f'Not an answer to this card: {choice!r}.')
-        return one['_run']('again', quote, words)
+        return one['_run']('again' + (kind and ':' + kind), quote, words)   # no kind: the take's own answer refuses it with the question
 
     def small(i):   # the first video the copy was made from, shown before it
         ln = i['_line']
@@ -1957,9 +1975,12 @@ def _copies_card(items, making=(), failed=()):
     n = len(copies)
     buttons = [_button(WORDS_COPIES['accept_one'] if n == 1 else WORDS_COPIES['accept'].format(n=n), 'accept_all')] + ([_button(WORDS_COPIES['some'], 'which', words=True, tell=WORDS_COPIES['tell'])] if n > 1 else []) + [
         _button(WORDS_COPIES['wrong'].format(name=name(i)), 'wrong:' + i['id'], words=True, tell=WORDS_COPIES['tell']) for i in copies]
+    kinds = [_button(WORDS_COPIES['kind'].format(name=name(i), said=said[0].lower() + said[1:]), f"wrong:{i['id']}:{k}", words=True, tell=WORDS_COPIES['tell']) for i in copies for k, said in T.W['faults'].items()]
     text = '\n'.join([WORDS_COPIES['row'].format(name=name(i)) for i in copies] + [WORDS_COPIES['failed'].format(name=k, why=v) for k, v in failed])
     card = _item('copies:' + V.digest([i['id'] for i in copies])[:10], 'take', copies[0].get('position') or '', WORDS_COPIES['ask_one'] if n == 1 else WORDS_COPIES['ask'].format(n=n), run_,
-                 buttons[:4], more=buttons[4:], text=text, show=[x for i in copies for x in small(i) + list(i.get('show') or [])])
+                 buttons[:4], more=buttons[4:] + kinds, text=text, show=[x for i in copies for x in small(i) + list(i.get('show') or [])])
+    if n == 1:   # one video: typed words name it, but not the kind (several: `which`)
+        card['_typed'] = WORDS_COPIES['typed'] + 'A typed answer that plainly accepts is recorded as the accepting button. '
     card['_step'] = 'final videos'
     at = items.index(copies[0])
     return rest[:at] + [card] + rest[at:]
@@ -2216,10 +2237,11 @@ def _waiting_cards(ctx):
                             V.save_session(store, run, s_)
                             return {**(out or {}), 'tell': said}
                     return out
-                buttons = [_button(b['label'], b['choice'], words=b['needs_words'], tell=b.get('hint') or '') for b in line['buttons']]
-                item = _item(T.item_id(session, job), 'take', where, f"{line['name']}: {line['ask'][0].lower()}{line['ask'][1:]}", run_, buttons[:4], more=buttons[4:], text=T.chat_text(line),   # the id carries the check as shown: an answer to an older view is stale
+                buttons, more = _take_buttons(line)
+                item = _item(T.item_id(session, job), 'take', where, f"{line['name']}: {line['ask'][0].lower()}{line['ask'][1:]}", run_, buttons, more=more, text=T.chat_text(line),   # the id carries the check as shown: an answer to an older view is stale
                              show=[{'key': res['key'], 'name': f'{group}-take.mp4'}] if res.get('key') else [])
                 item['_line'] = line
+                item['_typed'] = T.W['typed'] + 'A typed answer that plainly accepts is recorded as the accepting button. '   # design/231
                 items.append(item)
                 continue
             ev = res.get('evidence') or {}
@@ -2751,10 +2773,10 @@ STEP_LINES = {
     'pictures': ('Pictures', 'one picture for each still shot, and a start picture for each AI video.', 'approve each one, or say what is wrong.',
                  'for each AI video, I make a small first video from its start picture.'),
     'first videos': ('First videos', 'a small, quick version of each AI video, so you can check the action before the final version is paid for.',
-                     'watch each one. Accept it, or say what is wrong.',
+                     'watch each one. Accept it, or pick the kind of fault and say what is wrong.',
                      'I make the final version of each one you accepted. It is ' + T.SHARPER + '. You look at it once before it goes in the film.'),
     'final videos': ('Final videos', 'the videos you accepted, as their final version: ' + T.SHARPER + '. Nothing else changes.',
-                     'look once at each. Accept it, or say what looks wrong.', 'the accepted videos go in the film. When every shot is done, the text on screen follows.'),
+                     'look once at each, and check the face. Accept it, or pick the kind of fault and say what is wrong.', 'the accepted videos go in the film. When every shot is done, the text on screen follows.'),
     'motion graphics': ('Motion graphics', 'the drawn, animated shots of the film.', 'approve each one, or say what is wrong.',
                         'the approved ones go in the film. When every shot is done, the text on screen follows.'),
 }

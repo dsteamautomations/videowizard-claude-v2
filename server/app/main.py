@@ -1923,6 +1923,7 @@ class GuideCorrect(Write):   # design/223: the assistant's route for a correctio
     correction: dict = Field(default_factory=dict)
     reopen: str = ''
     quote: str = ''
+    fault: str = ''   # design/231: the kind of fault the operator named, with a reopen
 
 
 @app.get('/api/runs/{run_id}/visuals/guide-corrections')
@@ -1938,7 +1939,7 @@ def visuals_guide_corrections(run_id: UUID, user=User, conn=DB):
 
 @app.post('/api/runs/{run_id}/visuals/guide/correct', status_code=201)
 def visuals_guide_correct(run_id: UUID, body: GuideCorrect, user=User, conn=DB):
-    return _visuals_call(conn, user, run_id, body, lambda run, outputs: corrections.reopen(conn, storage(), user, run, outputs, body.shot_id, body.reopen, body.quote) if body.reopen.strip()
+    return _visuals_call(conn, user, run_id, body, lambda run, outputs: corrections.reopen(conn, storage(), user, run, outputs, body.shot_id, body.reopen, body.quote, body.fault.strip()) if body.reopen.strip()
                          else corrections.send(conn, storage(), user, run, outputs, body.shot_id, body.correction), 201)
 
 

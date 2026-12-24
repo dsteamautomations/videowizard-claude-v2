@@ -213,9 +213,9 @@ def test_a_failed_storage_call_never_rewrites_a_running_films_limit(monkeypatch)
         assert saved(store).get('cap_inr') == cap and saved(store).get('cap_from') == how
     store = Hiccup({})   # a film that was never prepared gets its limit, and a length-based limit still rises
     prepared(monkeypatch, store, 1500)
-    assert saved(store)['cap_inr'] == 1898.0 and saved(store)['cap_from'] == 'length'
+    assert saved(store)['cap_inr'] == 1650.0 and saved(store)['cap_from'] == 'length'
     prepared(monkeypatch, store, 15000)
-    assert saved(store)['cap_inr'] == 9488.0
+    assert saved(store)['cap_inr'] == 8250.0
 
 
 # ---------- 7. "not to scale" with every size known ----------
