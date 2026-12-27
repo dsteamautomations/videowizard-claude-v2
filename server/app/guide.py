@@ -127,6 +127,10 @@ def finding(g, n=2):
 HELD = ('The layout of {shot} failed its check {n} times in a row: the shot is held and the operator is asked in the chat (`vw visuals next`). '
         'Send no new scene of it until they answer.')
 HELD_NOT = 'This layout does not wait for this answer any more (`vw visuals next`).'
+# S7 (27 Dec 2026): every failed look in one edit, checked without a send, then sent once. (Until then: "Change the scene (one thing at a time)
+# and upload it again", and each try was a send: a median of three layouts between two checks on VW-42, VW-45 and VW-46.)
+CHANGE_NEXT = ('Change the scene: fix every failed look in one edit, check it with `vw guide scene --check` until nothing is refused, '
+               'then send it once: `vw guide scene`.')
 JUDGED = 'This scene of {shot} is already judged (round {round}: {how}): a scene gets one verdict. {then}'
 
 
@@ -146,7 +150,7 @@ def go_on(conn, store, run, session, shot_id, g):
     d = _ensure_drawing(store, run, session, g, VS.load_json(store, g['key']))
     g['accepted'] = {'sha256': g['sha256'], 'round': rnd, 'finding': found, **who}
     d.update(status='approved', verdict={'approved': True, 'against_check': True, 'notes': '', **who})
-    _render(conn, store, run, shot_id, g)
+    _render(conn, store, run, shot_id, g, video=False)   # S6: six of eight such layouts of VW-46 were replaced within ten minutes; the video waits for the picture's order
     generations.add(conn, run['id'], shot_id, HOW, {'kind': 'held layout: use (the server)', 'round': rnd, 'sha256': g['sha256'], 'finding': found, 'by': 'server', 'by_name': 'server'})
     runlog.write(conn, {'run_id': run['id'], 'stage': 'visuals', 'kind': 'decision', 'about': f'shot {shot_id}', 'rule': 'release 1 of 27 Nov 2026, phase 4 part A',
                         'entry': f'the layout failed its check {MAX_ROUNDS} times in a row and goes on as it is, against its check: {found}'[:3800],
@@ -201,12 +205,16 @@ def _queue(conn, run, shot_id, provider, request):
 FRAME_S = 4   # seconds of rendering one frame of the video on the server (design/181); only for the "about N minutes" of a sentence
 RENDER_NEXT = ('The first frame of the layout is being made (free, under a minute); then the still: `vw guide still --shot {shot} --file …`. '
                'The layout video renders behind it (free, several minutes) and is needed only for the take.')
+HELD_NEXT = ('The first frame of the layout is being made (free, under a minute); then the still: `vw guide still --shot {shot} --file …`. '
+             'The layout video is rendered when its start picture is ordered (free, several minutes) and is needed only for the take.')   # S6
 RETRY = 'send the same scene again to render it again (`vw guide scene --shot {shot} --file work/guide/{shot}/scene.json`)'
 
 
-def _render(conn, store, run, shot_id, g):
+def _render(conn, store, run, shot_id, g, video=True):
     """What a checked scene still lacks is queued: its first frame (a quick job) and then its video (the render lane); a file of this same scene
-    still in storage is used again (a scene sent again after another). A job that failed is queued again. Returns what was queued, in words."""
+    still in storage is used again (a scene sent again after another). A job that failed is queued again. Returns what was queued, in words.
+    `video` False (stage 1 of the layout speed work, 27 Dec 2026, S6): the first frame alone, for a layout the server uses after three failed
+    checks; its video is queued when its start picture is ordered (`request_still`)."""
     r, req, out = g.setdefault('render', {}), {'shot_id': shot_id, 'sha256': g['sha256'], 'spec_key': g['key'], 'seconds': g['seconds']}, []
     for key, sha, name in (('frame1_key', 'frame1_sha256', 'frame1.png'), ('guide_key', 'sha256', 'guide.mp4')):
         k = VS.key(run, f"guides/{g['sha256']}/{name}")
@@ -217,7 +225,7 @@ def _render(conn, store, run, shot_id, g):
         r.pop('frame1_error', None)
         r['frame1_job_id'] = _queue(conn, run, shot_id, 'guide', {'kind': 'guide-frame1', **req})
         out.append('first frame')
-    if r.get('status') != 'ready' and (not r.get('job_id') or r.get('status') == 'failed'):
+    if video and r.get('status') != 'ready' and (not r.get('job_id') or r.get('status') == 'failed'):
         r.pop('error', None)
         r.update(job_id=_queue(conn, run, shot_id, 'guide', {'kind': 'guide-render', **req, 'split': True}), status='queued')   # `split`: its first frame is another job
         out.append('layout video')
@@ -231,6 +239,10 @@ def render_line(shot_id, g):
         return ''
     if r.get('status') == 'failed':
         return f"The layout video of {shot_id} failed ({r.get('error')}): {retry}."
+    if not r.get('job_id'):   # S6: a layout the server uses after three failed checks: no video is asked until its picture is
+        return (f'The layout video of {shot_id} is rendered when its start picture is ordered (needed only for the take).' if r.get('frame1_key') else
+                f"The first frame of {shot_id} failed ({r['frame1_error']}): no still can be ordered yet; to make it again, {retry}." if r.get('frame1_error') else
+                f'The first frame of {shot_id} is being made (free, under a minute of rendering); the still can be ordered when it is ready.')
     if r.get('frame1_key'):
         return (f'The layout video of {shot_id} is still being rendered (needed only for the take; about {max(1, round(g["seconds"] * G.FPS * FRAME_S / 60))} minutes of rendering, '
                 'one video at a time).')
@@ -261,14 +273,20 @@ def _things(store, session):
     return {eid: VS.load_json(store, r['key']) for eid, r in (session.get('drawings') or {}).items() if r.get('status') == 'approved'}
 
 
+def _drawable(store, session, spec):
+    """The shot's drawing as a description, in memory, refused when it cannot be drawn: (description, notes). Nothing is stored (`check_scene`)."""
+    d, notes = guide_drawing.description(spec, _things(store, session))
+    wrong = draw3d.problems(d)
+    need(not wrong, 'The shot cannot be drawn: ' + ' '.join(wrong[:4]))
+    return d, notes
+
+
 def _draw(store, run, session, spec, sha):
     """design/200: the shot's drawing, from the scene's own numbers: through the camera and from above, both sheets of each stored. Free. It goes
     with the still's request; its record keeps `status` 'proposed' (A1: nobody approves it any more)."""
     import hashlib
     from . import drawings
-    d, notes = guide_drawing.description(spec, _things(store, session))
-    wrong = draw3d.problems(d)
-    need(not wrong, 'The shot cannot be drawn: ' + ' '.join(wrong[:4]))
+    d, notes = _drawable(store, session, spec)
     views = []
     for s in draw3d.render(d):
         row = {'id': s['view'], 'name': s['name'], 'kind': s['kind'], 'width': s['width'], 'height': s['height']}
@@ -325,9 +343,10 @@ def carried(old):
     return {'again': old['again']} if old.get('again') and not old['again'].get('sent') else {}
 
 
-def set_scene(conn, store, user, run, outputs, shot_id, spec, overrides=None):
-    """A helper's scene description for a shot: its shape, then every check that needs no Blender; refused before anything is rendered or paid.
-    `overrides`: {'support': '<why>'} is the one refusal that can be overridden, with its reason on the record."""
+def _checked(conn, store, run, outputs, shot_id, spec, overrides, every=False):
+    """Every check of a scene that needs no Blender and writes nothing, for the send (`set_scene`) and the check (`check_scene`):
+    (session, the scene as it is stored, its check rows, the overrides, its hash, the shot's entry before it). `every`: a refusal lists every
+    shape error and every refused check (the send names six and five, as before)."""
     VS.need_free(conn, store, run, [shot_id])   # the critic's point 1 on release 3: an open defect on this shot, or on the drawing it continues from, holds it on every path
     session = VS.session_of(store, run, outputs)
     plan, gap, scene, shot = VS.guarded(lambda: VS.locate(store, session, shot_id))
@@ -336,7 +355,8 @@ def set_scene(conn, store, user, run, outputs, shot_id, spec, overrides=None):
     need(not upright, ''.join(upright))
     VS._no_question(session, shot_id)
     wrong = G.problems(spec)
-    need(not wrong, 'The scene description cannot be built: ' + ' '.join(wrong[:6]) + (f' (and {len(wrong) - 6} more)' if len(wrong) > 6 else '')
+    n = len(wrong) if every else 6
+    need(not wrong, 'The scene description cannot be built: ' + ' '.join(wrong[:n]) + (f' (and {len(wrong) - n} more)' if len(wrong) > n else '')
          + f' Correct the scene file and send it again (`vw guide scene --shot {shot_id} --file work/guide/{shot_id}/scene.json`).')   # release 1, D4: a refusal ends with the next step
     spec = {k: v for k, v in spec.items() if k != 'frame'}   # vertical AI video (SK, 11 Dec 2026): the frame is the film's, never the helper's word
     if film.frame(run, video=True) == '9:16':
@@ -347,13 +367,39 @@ def set_scene(conn, store, user, run, outputs, shot_id, spec, overrides=None):
     overrides = {k: str(v).strip() for k, v in (overrides or {}).items() if str(v or '').strip()}
     need(set(overrides) <= {'support'}, 'Only the support check can be overridden, with its reason; every other refusal is fixed in the scene.')
     refused = [r for r in G.refusals(rows) if not (r['check'] == 'support' and overrides.get('support'))]
-    need(not refused, 'Refused before any spend: ' + ' '.join(r['message'] for r in refused[:5]) + (f' (and {len(refused) - 5} more)' if len(refused) > 5 else ''))
+    n = len(refused) if every else 5
+    need(not refused, 'Refused before any spend: ' + ' '.join(r['message'] for r in refused[:n]) + (f' (and {len(refused) - n} more)' if len(refused) > n else ''))
     sha = digest(spec)
-    guides = session.setdefault('guides', {})
-    old = guides.get(shot_id) or {}
+    old = (session.get('guides') or {}).get(shot_id) or {}
     need(not held(old), HELD.format(shot=shot_id, n=MAX_ROUNDS))   # release 2, the critic's point 2: the gate: no further scene of a held shot without the operator
+    return session, spec, rows, overrides, sha, old
+
+
+CHECKED_ONLY = ('Checked only (free). Nothing was stored, rendered or queued. When nothing is refused and every warning is fixed or has its reason, '
+                'send the scene once: `vw guide scene --shot {shot} --file work/guide/{shot}/scene.json`.')
+CHECKED_STORED = 'This scene is already stored; the check queued nothing (`vw guide status --shot {shot}` says where it stands).'
+
+
+def check_scene(conn, store, run, outputs, shot_id, spec, overrides=None):
+    """Stage 1 of the layout speed work (SK, 27 Dec 2026), S1 to S3: the checks of a scene with nothing sent: the same refusals, warnings,
+    layout numbers and drawing notes as `set_scene`, every refusal listed; no file, no job, no record, and the session is not saved.
+    (Until then a helper found each fault by sending the scene: a stored scene, a check-frame job and a drawing for every try.)"""
+    session, spec, rows, _, sha, old = _checked(conn, store, run, outputs, shot_id, spec, overrides, every=True)
+    notes = _drawable(store, session, spec)[1]
+    stored = old.get('sha256') == sha
+    return {'shot_id': shot_id, 'sha256': sha, 'checked_only': True, **({'stored': True} if stored else {}),
+            'warnings': [r['message'] for r in rows if r['level'] == 'warn'], 'info': [r['message'] for r in rows if r['level'] == 'info'],
+            'cannot_see': G.BLIND, 'layout': G.layout_block(spec), 'drawing_notes': notes, 'next': (CHECKED_STORED if stored else CHECKED_ONLY).format(shot=shot_id)}
+
+
+def set_scene(conn, store, user, run, outputs, shot_id, spec, overrides=None):
+    """A helper's scene description for a shot: its shape, then every check that needs no Blender; refused before anything is rendered or paid.
+    `overrides`: {'support': '<why>'} is the one refusal that can be overridden, with its reason on the record."""
+    session, spec, rows, overrides, sha, old = _checked(conn, store, run, outputs, shot_id, spec, overrides)
+    guides = session.setdefault('guides', {})
     if old.get('sha256') == sha:
-        again = _render(conn, store, run, shot_id, old) if old.get('render') and checked(old) and not rebuild(old) else []   # release 4: the retry of a first frame or a video that failed
+        asked = bool(old.get('render') and (old['render'].get('job_id') or old['render'].get('status')))   # S6: no video for a layout whose video waits for its picture
+        again = _render(conn, store, run, shot_id, old, video=asked) if old.get('render') and checked(old) and not rebuild(old) else []   # release 4: the retry of a first frame or a video that failed
         if again:
             VS.save_session(store, run, session)
             return {'shot_id': shot_id, 'sha256': sha, 'unchanged': True, 'job_id': (old.get('frames') or {}).get('job_id'),
@@ -407,7 +453,7 @@ def verdict(conn, store, user, run, outputs, shot_id, sha256, passed, looks, not
     g['verdicts'].append({'round': rnd, 'sha256': sha256, 'pass': bool(passed), 'looks': [{k: x.get(k) for k in ('look', 'pass', 'where', 'fix')} for x in looks[:60]], 'notes': str(notes or '')[:2000],
                           'by': user['id'], 'by_name': user.get('name') or '', 'at': now()})
     out = {'shot_id': shot_id, 'round': rnd, 'pass': bool(passed), 'failed': failed}
-    if passed and not (g.get('render') or {}).get('job_id'):
+    if passed:   # S5: whenever the scene has no video ready or waiting (`_render` queues only what is missing); until then: only a scene that never had a job
         _render(conn, store, run, shot_id, g)   # release 4: the first frame, then the video (until then: one `guide-render` job for both)
         r = g['render']
         out.update(job_id=r.get('job_id'), next=('The first frame and the video of this scene were rendered before and are used again: the still can be ordered '
@@ -417,9 +463,9 @@ def verdict(conn, store, user, run, outputs, shot_id, sha256, passed, looks, not
         if held(g):   # phase 4 part A: the server goes on by itself; nobody is asked about a layout
             go_on(conn, store, run, session, shot_id, g)
             out['next'] = (f'Round {rnd} failed, the third check in a row: the layout goes on as it is, by the server; the operator is not asked about a layout. '
-                           f'{RENDER_NEXT.format(shot=shot_id)} Still open on the layout: ' + '; '.join(failed))
+                           f'{HELD_NEXT.format(shot=shot_id)} Still open on the layout: ' + '; '.join(failed))
         else:
-            out['next'] = 'Change the scene (one thing at a time) and upload it again: `vw guide scene`.'
+            out['next'] = CHANGE_NEXT
     VS.save_session(store, run, session)
     generations.add(conn, run['id'], shot_id, HOW, {'kind': 'guide check', 'round': rnd, 'pass': bool(passed), 'failed': failed, 'notes': str(notes or '')[:2000], 'by': user['id'], 'by_name': user.get('name') or ''})
     return out
@@ -559,6 +605,8 @@ def request_still(conn, store, user, run, outputs, shot_id, prompt, parents, rep
     still_id = uuid.uuid4().hex
     request = {'kind': 'guide-still', 'op': 'edit', 'provider': 'openai', 'model': still['model'], 'prompt': effective, 'size': still['size'], 'quality': still['quality'],
                'parents': inputs, 'reference': {'id': still_id}, 'shot_id': shot_id, 'sha256': g['sha256'], **({'region': region} if repair_of else {})}
+    if not render.get('job_id') and render.get('status') != 'ready':   # S6: the video of a layout the server uses after three failed checks, with its picture
+        _render(conn, store, run, shot_id, g)
     job_id = _queue(conn, run, shot_id, 'guide-still', request)
     g.pop('kept_still', None), g.pop('kept_refused', None)   # item 2: this order stands in for one kept earlier, and for the word that one was not made
     g.setdefault('stills', []).append({'id': still_id, 'job_id': job_id, 'status': 'generating', 'guide_sha256': g['sha256'], 'prompt': words, 'effective_prompt': effective,
@@ -876,6 +924,8 @@ def apply_result(session, job, status, result, error):
     g = (session.get('guides') or {}).get(req.get('shot_id'))
     if not g or g.get('sha256') != req.get('sha256'):
         return None
+    if req['kind'] == 'guide-render' and str(job['id']) != str((g.get('render') or {}).get('job_id')):   # S5: only the job the shot waits for (a scene sent again after another has the same hash)
+        return None
     g['moved_at'] = now()   # phase 4 part D: a result that came back is the shot's newest mark (`pictures.stuck_of`)
     ok = status in ('ready', 'retained')
     if req['kind'] == 'guide-frames':
@@ -942,7 +992,7 @@ def status(conn, store, run, outputs, shot_id):
         nxt = (f"The check of this scene failed for the third time in a row ({'; '.join(x['look'] for x in v['verdicts'][-1]['looks'] or [] if not x.get('pass'))}): the shot is held and the operator "
                'is asked in the chat (`vw visuals next`); send no new scene of it until they answer.')
     elif v['verdicts'] and not v['verdicts'][-1]['pass'] and not accepted(g):   # release 1: a scene that has its verdict is not checked again: it changes first
-        nxt = f"The check of this scene failed ({'; '.join(x['look'] for x in v['verdicts'][-1]['looks'] or [] if not x.get('pass'))}): change the scene (one thing at a time) and send it again (`vw guide scene --shot {shot_id} --file …`)."
+        nxt = f"The check of this scene failed ({'; '.join(x['look'] for x in v['verdicts'][-1]['looks'] or [] if not x.get('pass'))}): change the scene (every failed look in one edit; check it first with `vw guide scene --check`) and send it again (`vw guide scene --shot {shot_id} --file …`)."
     elif not v['verdicts']:
         nxt = f'A fresh vw-guide-check helper looks at the check frames (`vw guide frames --shot {shot_id}`) and gives its verdict (`vw guide verdict`).'
     elif not r['frame1_url']:   # release 4: the first frame is what the still waits for (until then: the whole render)

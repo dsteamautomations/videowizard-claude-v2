@@ -74,7 +74,7 @@ def test_the_setting_switches_the_video_back_to_eevee_without_code(blender, monk
 
 
 def test_the_shot_keeps_the_look_its_video_was_rendered_in():
-    session = {'guides': {'VS1': {'sha256': 'abc'}}}
+    session = {'guides': {'VS1': {'sha256': 'abc', 'render': {'job_id': 'j9', 'status': 'queued'}}}}   # the job the shot waits for (27 Dec 2026, S5)
     j = {'id': 'j9', 'request': {'kind': 'guide-render', 'shot_id': 'VS1', 'sha256': 'abc'}}
     GD.apply_result(session, j, 'ready', {'guide_key': 'g.mp4', 'sha256': 's', 'bytes': 1, 'frame1_key': 'f.png', 'frame1_sha256': 'f', 'render_seconds': 9, 'look': 'flat'}, None)
     assert session['guides']['VS1']['render']['look'] == 'flat'

@@ -59,7 +59,7 @@ def test_2_the_first_and_the_second_failed_check_are_rebuilt_with_no_card(take_f
     store, conn = film(take_film)
     for n in range(2):
         out = round_(store, conn, n)
-        assert out['next'] == 'Change the scene (one thing at a time) and upload it again: `vw guide scene`.'   # no "show the operator" at round 2
+        assert out['next'] == 'Change the scene: fix every failed look in one edit, check it with `vw guide scene --check` until nothing is refused, then send it once: `vw guide scene`.'   # no "show the operator" at round 2
         assert said(store) == START + REBUILD.format(ids='VS1', n=1) + '.' and state(store) == ['being redone']
         assert cards(store, conn) == []                                                                   # no layout card of any kind
         assert 'change the scene' in G.status(conn, store, NEW, [], 'VS1')['next']                         # the status says what the line says

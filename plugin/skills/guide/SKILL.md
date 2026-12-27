@@ -13,7 +13,7 @@ You write data and words. You never run Blender, never call a picture or video m
 
 | Step | Command | Paid? |
 |---|---|---|
-| 1. Scene description | a `vw-guide-scene` helper writes `work/guide/<shot>/scene.json`; `vw guide scene --shot S --file …` | free |
+| 1. Scene description | a `vw-guide-scene` helper writes `work/guide/<shot>/scene.json`, checks it with `vw guide scene --shot S --file … --check` until nothing is refused, then sends it once: `vw guide scene --shot S --file …` | free |
 | 1b. The shot's drawing | the server draws the shot from the scene: through the camera and from above, each person with front, back and working arm marked. A fresh checker checks the layout (row 3: the checkers of all the layouts are started together, in one message); after the check passes, order the still. The operator is not asked about the drawing (`vw guide drawing --shot S` fetches it); only a layout that failed its check three times in a row is put to them. | free |
 | 2. Check frames | `vw guide frames --shot S` (three frames and a strip arrive in `work/guide/<shot>/frames/`) | free |
 | 3. The double check | a fresh `vw-guide-check` helper, who has not seen the build, writes `verdict.json`; `vw guide verdict --shot S --file …` | free |
@@ -138,6 +138,16 @@ The rules about a person (the right hand, reach, posture, the exact count) apply
 A shot marked `other` (not tried here; the first take is a trial); a person faster than 2.5 m/s (a run has failed with a camera that follows: keep the camera fixed, expect a second take); people who overlap in the picture while one moves (they have come out as copies: keep the paths apart, or expect a second take); nothing moving at all (a still costs less); a piece of the set on a path that starts out of frame (a prop is always in the first frame: refused otherwise). The first four are repeated to the operator on the ready-to-shoot card.
 
 A beat shorter than a person takes; a person within 0.5 m of the edge of the ground they stand on; a post within 0.5 m of where someone stops; an action that ends more than a second before the clip does (in a still tail the model undoes the action: let the action fill the clip); pale or look-alike colours (use dark, strongly contrasting colours, one per thing); ground or built set ending inside the frame below the horizon.
+
+### Check first, send once
+
+`vw guide scene --shot S --file work/guide/S/scene.json --check` runs every check of a scene and sends nothing: no stored layout, no check frames, no drawing. It is free and can be run as often as needed. It lists every refusal and every warning at once, and prints the layout numbers.
+
+- Work on `--check` until nothing is refused and each warning about the geometry is fixed or has its reason in BUILD.md. Fix every fault an answer names in one edit; there is no need to change one thing at a time.
+- Then send the scene once, without `--check`. A send stores the layout, renders its check frames and counts toward the three rounds of the fresh checker.
+- The warning that lists look-alike colour pairs names every pair of similar pieces, the far ones too. Give the people, the things the action uses and whatever touches them clearly different colours and leave the rest of that list standing. Never send or check again only to shorten it.
+- After a failed check by the `vw-guide-check` helper: fix every failed look in one edit, run `--check`, send once.
+- "this server has no check yet": the server is older than the check. Send the scene as before.
 
 ### Round-1 self-check before sending `scene.json`
 

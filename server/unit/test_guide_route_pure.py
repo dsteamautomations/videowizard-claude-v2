@@ -233,7 +233,7 @@ def test_the_rounds_are_counted_across_changed_scenes_and_the_shot_is_held_at_th
     out = GD.verdict(conn, store, OTHER, NEW, [], 'VS1', sha2, False, [{'look': 'a', 'pass': False}])
     # release 2, the critic's point 2: rounds 1 and 2 are rebuilt with no word of the operator; the third failure in a row holds the shot
     # (until then: "Show the operator what is still open before another round" at round 2, with no card and no gate)
-    assert out['round'] == 2 and out['next'] == 'Change the scene (one thing at a time) and upload it again: `vw guide scene`.'
+    assert out['round'] == 2 and out['next'] == 'Change the scene: fix every failed look in one edit, check it with `vw guide scene --check` until nothing is refused, then send it once: `vw guide scene`.'
     changed['people'][2]['at'] = [4.0, 1.4, 0.3]
     scene(store, conn, changed)
     out = GD.verdict(conn, store, OTHER, NEW, [], 'VS1', frames_back(store, conn), False, [{'look': 'a', 'pass': False}])

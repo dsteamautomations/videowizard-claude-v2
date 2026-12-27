@@ -47,6 +47,63 @@ def test_the_scene_is_sent_as_data_with_its_override_and_the_layout_is_kept(harn
     assert json.loads((ws / 'work' / 'guide' / 'VS1' / 'last.json').read_text(encoding='utf-8'))['sha256'] == 'a' * 64
 
 
+def checking(monkeypatch, answer, code=0):
+    """`vw guide scene --check` (stage 1 of the layout speed work, 27 Dec 2026): the server's answer faked; a real send fails the test."""
+    asked = []
+    monkeypatch.setattr(vw, 'request', lambda method, path, wait=None, **kw: asked.append((method, path, kw.get('json'))) or (answer, code))
+    monkeypatch.setattr(vw, 'write', lambda *a, **k: pytest.fail('a check never sends the scene'))
+    return asked
+
+
+def scene_file(ws):
+    (ws / 'work' / 'guide' / 'VS1').mkdir(parents=True)
+    (ws / 'work' / 'guide' / 'VS1' / 'scene.json').write_text(json.dumps({'recipe': 'walker', 'seconds': 5}), encoding='utf-8')
+    return ws / 'work' / 'guide' / 'VS1'
+
+
+def test_a_check_asks_the_check_route_and_leaves_the_sent_layouts_two_files_alone(harness, monkeypatch, capsys):
+    ws, _ = harness
+    folder = scene_file(ws)
+    (folder / 'last.json').write_text('{"sha256": "sent"}', encoding='utf-8')
+    (folder / 'layout.txt').write_text('THE SENT LAYOUT', encoding='utf-8')
+    asked = checking(monkeypatch, {'sha256': 'b' * 64, 'checked_only': True, 'warnings': ['one warning'], 'cannot_see': 'The checks cannot see steps.', 'layout': 'EXACT LAYOUT', 'next': 'Nothing was stored.'})
+    code, out, err = run(args(what='scene', shot='VS1', file='work/guide/VS1/scene.json', override='the shelf is fixed to the wall', check=True), capsys)
+    assert code == 0 and asked == [('POST', '/api/runs/run-1/visuals/guide/scene/check', {'shot_id': 'VS1', 'scene': {'recipe': 'walker', 'seconds': 5}, 'overrides': {'support': 'the shelf is fixed to the wall'}})]
+    assert out['layout'] == 'EXACT LAYOUT' and '1 warnings: one warning.' in err and 'Nothing was stored.' in err
+    assert (folder / 'last.json').read_text(encoding='utf-8') == '{"sha256": "sent"}' and (folder / 'layout.txt').read_text(encoding='utf-8') == 'THE SENT LAYOUT'
+
+
+def test_a_check_of_a_scene_never_sent_writes_neither_file(harness, monkeypatch, capsys):
+    ws, _ = harness
+    folder = scene_file(ws)
+    checking(monkeypatch, {'sha256': 'b' * 64, 'checked_only': True, 'layout': 'EXACT LAYOUT'})
+    assert run(args(what='scene', shot='VS1', file='work/guide/VS1/scene.json', check=True), capsys)[0] == 0
+    assert sorted(p.name for p in folder.iterdir()) == ['scene.json']
+
+
+@pytest.mark.parametrize('status, body', [(404, {'detail': 'Not Found'}), (405, {'detail': 'Method Not Allowed'})])
+def test_a_check_on_a_server_without_it_stops_with_the_reason_and_never_sends(harness, monkeypatch, capsys, status, body):
+    ws, _ = harness
+    scene_file(ws)
+    checking(monkeypatch, {'action': 'refused', 'status': status, **body}, 2)
+    code, out, err = run(args(what='scene', shot='VS1', file='work/guide/VS1/scene.json', check=True), capsys)
+    assert code == 2 and 'this server has no check yet' in out['message'] and 'Nothing was sent' in out['message']
+
+
+def test_a_refused_check_says_what_the_server_said(harness, monkeypatch, capsys):
+    ws, _ = harness
+    scene_file(ws)
+    checking(monkeypatch, {'action': 'refused', 'status': 404, 'code': 'NOT_FOUND', 'message': 'Run not found.'}, 2)   # the server's own 404, not a missing route
+    assert run(args(what='scene', shot='VS1', file='work/guide/VS1/scene.json', check=True), capsys)[1]['message'] == 'Run not found.'
+    checking(monkeypatch, {'action': 'refused', 'status': 409, 'code': 'NOT_ALLOWED', 'message': 'Refused before any spend: the door is in the air.'}, 2)
+    code, out, err = run(args(what='scene', shot='VS1', file='work/guide/VS1/scene.json', check=True), capsys)
+    assert code == 2 and out['message'].startswith('Refused before any spend')
+
+
+def test_the_check_flag_is_known_to_the_command_line():
+    assert '--check' in (PLUGIN / 'scripts' / 'vw.py').read_text(encoding='utf-8')
+
+
 def test_a_missing_or_broken_scene_file_is_refused_before_anything_is_sent(harness, sent, capsys):
     ws, _ = harness
     assert run(args(what='scene', shot='VS1'), capsys)[0] == 2

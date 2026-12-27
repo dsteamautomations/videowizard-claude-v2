@@ -17,6 +17,7 @@ SEGMENT_STAGE = {'voice': 'voice', 'analysis': 'analysis', 'options': 'options',
                  'delivery': 'delivery', 'files': 'media'}
 PLAIN_KINDS = ('step', 'question', 'answer')   # design/192 (intake 8, brief 7): the prepare of a text stage, a question asked with the question tool, its answer
 HELPERS_WORDS = {'visuals/guide/verdict'}   # release 1 (20 Nov 2026): a step whose `notes` are a helper's finding, never the operator's words: logged as the assistant's
+CHECK = ('visuals', 'guide/scene/check')   # stage 1 of the layout speed work (27 Dec 2026): a check of a layout sends nothing and decides nothing: no entry, answered or refused
 SKIP = {'log', 'files'}   # the assistant's entries are written by their own endpoint; design/145 L4: upload signs and receipts (the media record says it)
 PLAN_READ = ('visuals', 'plan', 'Propose a visual plan first.')   # idle set of 5 Dec 2026 (item 14): the plugin reads the plan before each join; before the first proposal this answer is the one it expects
 log = logging.getLogger('vw2.runlog')
@@ -51,7 +52,7 @@ def entry_from(path, body, status, response, read=False):
         stage = 'options' if page.group(2) == 'review' and body.get('action') == 'record' else PAGE_STAGE[page.group(2)]
         return _entry(None, stage, f"{page.group(2)} page: {body.get('action') or 'action'}", body, status, response, run_code=page.group(1))
     m = PATH.match(path or '')
-    if not m or m.group(2) in SKIP:
+    if not m or m.group(2) in SKIP or (m.group(2), m.group(3)) == CHECK:
         return None
     run_id, segment, rest = m.group(1), m.group(2), m.group(3) or ''
     e = _entry(run_id, stage_of(segment, body), f"{segment}{('/' + rest) if rest else ''}", body, status, response)

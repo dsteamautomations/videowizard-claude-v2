@@ -1467,8 +1467,10 @@ def shots_of(body):
     return ([one] if isinstance(one, str) and one else []) + ([s for s in many if isinstance(s, str)] if isinstance(many, list) else [])
 
 
-def _visuals_run(conn, user, run_id, shots=()):
-    run = core.load_run(conn, user, run_id, lock=True, stage='visuals', shots=shots)
+def _visuals_run(conn, user, run_id, shots=(), lock=True):
+    run = core.load_run(conn, user, run_id, lock=lock, stage='visuals', shots=shots)
+    if not lock:   # a check of a layout (`visuals_guide_scene_check`): no lock, the same refusal while an open defect holds the shot or the step
+        core.need_free(core.open_defect_rows(conn, run_id), 'visuals', shots)
     visuals_stage.need_free(conn, storage(), run, shots)   # the critic's point 2 on release 3: and the drawings that continue from a held shot
     if run['status'] == 'closed':
         raise Problem(409, 'RUN_CLOSED', 'This run is closed.')
@@ -1875,6 +1877,20 @@ class GuideShoot(Write):
 @app.post('/api/runs/{run_id}/visuals/guide/scene', status_code=201)
 def visuals_guide_scene(run_id: UUID, body: GuideScene, user=User, conn=DB):
     return _visuals_call(conn, user, run_id, body, lambda run, outputs: guide.set_scene(conn, storage(), user, run, outputs, body.shot_id, body.scene, body.overrides), 201)
+
+
+class GuideSceneCheck(Strict):   # no request_id: nothing is written, so there is nothing to repeat
+    shot_id: str = Field(min_length=1, max_length=80)
+    scene: dict
+    overrides: dict[str, str] = Field(default_factory=dict)
+
+
+@app.post('/api/runs/{run_id}/visuals/guide/scene/check')
+def visuals_guide_scene_check(run_id: UUID, body: GuideSceneCheck, user=User, conn=DB):
+    """Stage 1 of the layout speed work (SK, 27 Dec 2026): the checks of a scene with nothing sent. A read: no run lock, no receipt, no entry of
+    the run's log. A route of its own, not a field of the send: an older server would refuse an unknown field of `GuideScene` (422)."""
+    run, outputs = _visuals_run(conn, user, run_id, [body.shot_id], lock=False)
+    return Response(visuals_stage.guarded(lambda: guide.check_scene(conn, storage(), run, outputs, body.shot_id, body.scene, body.overrides)))
 
 
 @app.post('/api/runs/{run_id}/visuals/guide/verdict')

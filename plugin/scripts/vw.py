@@ -910,7 +910,16 @@ def cmd_guide(a):
                                               "A fault in the layout is said on the still's card."}, 2)
     if a.what == 'scene':
         spec = _guide_json(ws, a.file, 'scene')
-        out = write(base + '/guide/scene', {'shot_id': a.shot, 'scene': spec, 'overrides': {'support': a.override} if a.override else {}})
+        body = {'shot_id': a.shot, 'scene': spec, 'overrides': {'support': a.override} if a.override else {}}
+        if getattr(a, 'check', False):   # stage 1 of the layout speed work (27 Dec 2026): the checks alone; nothing is sent, and last.json and layout.txt stay those of the layout that was sent
+            out, code = request('POST', base + '/guide/scene/check', json=body)
+            if code and out.get('status') in (404, 405) and not out.get('code'):   # a server from before the check (its own 404 carries a code): never a real send in its place
+                emit({'action': 'refused', 'message': 'this server has no check yet (`vw guide scene --check` needs a newer server). Nothing was sent. '
+                                                      f'Send the scene as before: `vw guide scene --shot {a.shot} --file {a.file}`.'}, 2)
+            if code:
+                finish(out, code)
+            emit(out, 0, ' '.join([f"{len(out.get('warnings') or [])} warnings" + (': ' + ' '.join(out['warnings']) if out.get('warnings') else '') + '.', out.get('cannot_see') or '', out.get('next') or '']).strip())
+        out = write(base + '/guide/scene', body)
         folder.mkdir(parents=True, exist_ok=True)
         save_json(folder / 'last.json', {'sha256': out['sha256'], 'at': datetime.now(timezone.utc).isoformat()})
         if out.get('layout'):
@@ -4841,6 +4850,7 @@ def build_parser():
     for flag in ('--shot', '--file', '--override', '--still', '--sha', '--quote', '--notes', '--region', '--prompt', '--fix', '--reason', '--reopen', '--fault'):
         s.add_argument(flag)
     s.add_argument('--withdraw', action='store_true', help='correct: withdraw the correction the operator asked for, with their words in --reason; nothing is made (design/223)')
+    s.add_argument('--check', action='store_true', help='scene: the checks alone, free: the refusals, the warnings and the layout numbers; nothing is sent, stored or rendered (27 Dec 2026)')
     s.add_argument('--cause')   # retired (design/223): `vw guide cause` is refused by name
     s.add_argument('--again', action='store_true', help='shoot: send the same request once more, only after a take that failed at the provider, once, on the operator\'s word (design/223)')
     s.add_argument('--cancel', action='store_true', help='retired (design/223): the server refuses it by name; withdraw a correction with `vw guide correct --shot S --withdraw`')

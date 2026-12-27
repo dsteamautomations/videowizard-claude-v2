@@ -88,6 +88,16 @@ def _put(store, k, data, mime):
     return hashlib.sha256(data).hexdigest()
 
 
+def replaced(store, job):
+    """S4: the shot of this job has another layout by now (a newer scene was sent): its video is not rendered to the end. A session that
+    cannot be read stops nothing. (Until then a running video of a replaced layout ran on, up to 16 minutes, with every other video behind it.)"""
+    try:
+        g = (json.loads(store.get(f"{job['run_id']}/visuals/session.json").decode('utf-8')).get('guides') or {}).get(job['request']['shot_id']) or {}
+    except Exception:
+        return False
+    return bool(g.get('sha256')) and g['sha256'] != job['request']['sha256']
+
+
 def process(job, renew=None):
     """One guide job. Returns (status, result, error, cost, retry_in)."""
     req, jid, store = job['request'], str(job['id']), storage()
@@ -140,6 +150,8 @@ def process(job, renew=None):
             run_blender(spec_path, folder / 'all', list(range(a, min(a + s.GUIDE_CHUNK, n + 1))), 1, s.GUIDE_VIDEO_LOOK)
             if renew:
                 renew()   # a guide of 15 s is about half an hour of rendering; the claim lasts twenty minutes
+            if replaced(store, job):   # stage 1 of the layout speed work (27 Dec 2026), S4; the folder with its frames goes in `finally`
+                return 'failed', {'phase': req['kind']}, SUPERSEDED, None, None
         out = folder / 'guide.mp4'
         r = subprocess.run([s.FFMPEG_EXECUTABLE, '-y', '-v', 'error', '-framerate', str(G.FPS), '-i', str(folder / 'all' / 'g%04d.png'), '-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p', str(out)],
                            capture_output=True, text=True, timeout=300)
@@ -160,7 +172,7 @@ def finish(job, status, result, error, cost, retry_in):
     store = storage()
     with connect() as conn:
         jobs.finish(conn, job['id'], status, result=result, error=error, cost=cost, retry_in=retry_in)
-        if status not in ('ready', 'retained', 'failed', 'rejected'):
+        if status not in ('ready', 'retained', 'failed', 'rejected') or error == SUPERSEDED:   # S4: a stopped video writes nothing on the shot
             return
         conn.execute('select pg_advisory_xact_lock(hashtextextended(%s, 0))', ('run:' + str(job['run_id']),))
         k = f"{job['run_id']}/visuals/session.json"

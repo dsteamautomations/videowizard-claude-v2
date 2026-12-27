@@ -40,7 +40,8 @@ def back(store, kind, ok=True, error=None):
     result = {'frame1_key': base(store) + '/frame1.png', 'frame1_sha256': 'sha-f1'}
     if kind == 'guide-render':
         result.update(guide_key=base(store) + '/guide.mp4', sha256='sha-guide', bytes=9, render_seconds=600)
-    entry = GD.apply_result(s, {'id': 'job-x', 'request': {'kind': kind, 'shot_id': 'VS1', 'sha256': g['sha256']}}, 'ready' if ok else 'failed', result if ok else {}, error)
+    jid = (g.get('render') or {}).get('job_id', 'job-x') if kind == 'guide-render' else 'job-x'   # 27 Dec 2026, S5: a video's result counts only from the job the shot waits for
+    entry = GD.apply_result(s, {'id': jid, 'request': {'kind': kind, 'shot_id': 'VS1', 'sha256': g['sha256']}}, 'ready' if ok else 'failed', result if ok else {}, error)
     VS.save_session(store, NEW, s)
     return entry
 
