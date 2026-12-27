@@ -1,9 +1,10 @@
 # Requirement: fewer layout redraws on AI-video shots, with no loss of quality
 
-27 Dec 2026, version 2 (after the outside review). For SK's approval. No code is written yet.
+27 Dec 2026, version 2 (after the outside review).
+Status: stage 1 is approved by SK (27 Dec 2026) and built on branch `feat/layout-speed` (commit `cb2f3fb`); it is not released. Stages 2, P, 3 and 4 are not approved and nothing of them is built.
 Decision-log row: to be given at approval.
 Kind: global (every film that has AI-video shots, every category). Server, worker and plugin change. Worker restart and an operator restart of Claude Code are needed at each release.
-Evidence: `visuals-timing-27-dec.md` (sections 12 and 13) and `review-layout-speed-antigravity.md`, both in this folder. Code lines are those of `origin/main` at `a13cedc`.
+Evidence: `visuals-timing-27-dec.md` (sections 12 and 13) and `review-layout-speed-antigravity.md`, both in the builder's archive, `vw2-archive/2026-12-27/` (beside the repository, not in git). Code lines are those of `origin/main` at `a13cedc`.
 
 ## What changed from version 1
 

@@ -56,6 +56,10 @@ def test_the_check_answers_as_the_send_does_and_writes_nothing(film):
     assert snapshot(store, conn) == before   # no session, no file, no job, no record
     real = scene(store, conn)
     assert {k: out[k] for k in ('sha256', 'warnings', 'info', 'cannot_see', 'layout', 'drawing_notes')} == {k: real[k] for k in ('sha256', 'warnings', 'info', 'cannot_see', 'layout', 'drawing_notes')}
+    warned = spec10()
+    warned['action'] = {'start': 0, 'end': 6}   # a warning: the action ends before the clip does
+    w = check(store, conn, warned)['warnings']
+    assert any(x.startswith('The action ends at 6 s') for x in w) and w == scene(store, conn, warned)['warnings']
     assert out['checked_only'] is True and 'job_id' not in out and 'Nothing was stored' in out['next'] and '`vw guide scene --shot VS1' in out['next']
 
 
