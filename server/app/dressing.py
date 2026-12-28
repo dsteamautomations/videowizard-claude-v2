@@ -289,7 +289,8 @@ def page_line(session, plan):
 
 
 def page_answer(store, user, run, outputs, choice, words):
-    """The page's answer to that line: `strike:D1,D4`. Returns (what the operator said, the function's answer)."""
-    need(choice.startswith('strike:') and choice[7:], f'Not an answer to this line: {choice!r}.')
-    out = strike(store, user, run, outputs, ids=[x for x in choice[7:].split(',') if x], words=words or 'Removed on the plan page')
+    """The page's answer to that line: the choice `strike`, with the ticked ids as its words ("D1,D4"). Returns (what the operator said, the function's answer)."""
+    ids = [x for x in re.split(r'[,\s]+', words or '') if x]
+    need(choice == 'strike' and ids, f'Not an answer to this line: {choice!r}.')
+    out = strike(store, user, run, outputs, ids=ids, words='Removed on the plan page')
     return 'Removed: ' + ', '.join(out['removed']), out

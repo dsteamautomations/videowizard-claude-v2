@@ -2081,7 +2081,7 @@ def _round_one(a, base):
     emit(out, 0, (out.get('next') or ('Set aside.' if what == 'aside' else 'Brought back.')).replace('Bring back returns it', f'`vw visuals round --back {eid}` returns it'))
 
 
-VISUALS_WHAT = ['push', 'prepare', 'treatment', 'sequence', 'budget', 'check', 'propose', 'select', 'accept', 'revise', 'elements', 'round', 'search', 'pick', 'nothing-fits', 'frame', 'supply', 'own', 'web',
+VISUALS_WHAT = ['dressing', 'push', 'prepare', 'treatment', 'sequence', 'budget', 'check', 'propose', 'select', 'accept', 'revise', 'elements', 'round', 'search', 'pick', 'nothing-fits', 'frame', 'supply', 'own', 'web',
                 'image', 'approve', 'reject', 'bind', 'packet', 'generator', 'prepare-take', 'take', 'status', 'fetch', 'review', 'still', 'asset', 'generations', 'record', 'feedback', 'footage', 'clip', 'reuse', 'spec', 'measure', 'unplace', 'fix', 'note', 'ask', 'answer', 'correction', 'approve-against', 'not-this', 'draw', 'font', 'scene', 'plan-join', 'plan', 'next', 'decide', 'card', 'page', 'cap', 'likeness', 'digest', 'trial', 'look', 'pictures', 'boards']   # design/113; design/117   # design/74 L26, L7; design/76; design/73; design/79; design/106 N4
 
 
@@ -2089,6 +2089,7 @@ VISUALS_WHAT = ['push', 'prepare', 'treatment', 'sequence', 'budget', 'check', '
 _PLACE = {'file', 'element', 'name', 'clip', 'at', 'url', 'quote'}
 _REUSE = {'reuse', 'considered', 'crop'}
 VISUALS_FLAGS = {
+    'dressing': {'file', 'strike', 'quote'},   # design/233: the film's scene dressing: the helper's file, items removed on the operator's word, or the record read
     'push': {'shot', 'x', 'y', 'quote', 'off', 'on'},   # 9 Dec 2026: where a still's strong push-in ends; 18 Dec 2026: --off / --on to switch the strong push-in off or on
     'boards': {'make'},   # SK, 23 Nov 2026: the look boards of a film with no camera footage
     'digest': set(), 'trial': {'file', 'element', 'clip', 'at'}, 'look': {'file'},   # design/211 part A: the digest of the footage, trial frames, the looks
@@ -2679,6 +2680,21 @@ def cmd_visuals(a):
             out = write(base + '/pictures/looks', {'by': (sent.get('by') if isinstance(sent, dict) else None) or 'assistant', 'pictures': sent.get('pictures') if isinstance(sent, dict) else sent})
             emit(out, 0 if not out.get('refused') else 2, out.get('then') + (' Refused: ' + ' '.join(out['refused'].values()) if out.get('refused') else ''))
         emit({'action': 'refused', 'message': 'List the pictures waiting for your check: `vw visuals pictures --looks`; send the looks: `vw visuals pictures --looks work/visuals/pictures/looks.json`.'}, 2)
+    if a.what == 'dressing':   # design/233 (SK, 28 Dec 2026): scene dressing is kept on the server beside the plan; the server writes it into the pictures and the take
+        if getattr(a, 'strike', None):
+            if not str(getattr(a, 'quote', None) or '').strip():
+                emit({'action': 'refused', 'message': "An item is removed on the operator's word: give their words (--quote). Nothing was sent."}, 2)
+            what = str(a.strike).strip()
+            body = {'everything': True} if what == 'all' else {'place': what[len('place:'):]} if what.startswith('place:') else {'ids': [x.strip() for x in what.split(',') if x.strip()]}
+            out = write(base + '/dressing/strike', {**body, 'quote': a.quote})
+        elif getattr(a, 'file', None):
+            doc = _json_file(m, a.file)
+            if not isinstance(doc, dict) or not isinstance(doc.get('items'), list):
+                emit({'action': 'refused', 'message': 'The file is {"items": [...], "places": [...]}; "items": [] when the film gets none. Nothing was sent.'}, 2)
+            out = write(base + '/dressing', {'items': doc['items'], 'places': doc.get('places') or []})
+        else:
+            out = call('GET', base + '/dressing')
+        emit(out, 0, out.get('next') or (f"{len(out.get('items') or [])} item(s) of scene dressing on record." if out.get('recorded') else 'This film has no scene dressing recorded.'))
     if a.what == 'round':   # design/79: every element at once; the operator answers on the page in two passes
         if getattr(a, 'looks', None) is True:   # design/211 part B: the made sets Claude looks at before the operator does, with their pictures; the server's `then` is the only sentence
             out = call('GET', base + '/round/looks')
@@ -4819,6 +4835,7 @@ def build_parser():
     for flag in ('--inr', '--file', '--gap', '--choice', '--quote', '--element', '--name', '--clip', '--at', '--propose', '--url', '--kind', '--prompt', '--parents', '--size', '--quality', '--ref', '--sha', '--shot', '--provider', '--model', '--start', '--end', '--motion', '--continuity', '--seconds', '--job', '--decision', '--notes', '--timing', '--answer', '--variants', '--end-answer', '--camera', '--support', '--look', '--reuse', '--considered', '--crop', '--question',
                  '--keywords', '--search', '--n', '--reason', '--verdicts', '--picks', '--sets', '--move', '--role', '--item', '--choices', '--cost', '--keeps', '--source', '--accept', '--send-back', '--base', '--verdict', '--words', '--make', '--aside', '--back', '--made', '--in-s', '--uploaded', '--answers'):   # design/177: round's step-2 actions   # design/124 Changes 6, 9   # design/73, design/79; design/94 --move; design/106 --role; design/110; design/121 --source
         s.add_argument(flag)
+    s.add_argument('--strike', help='dressing: the ids to remove (D1,D4), `place:ID` for every item of a place, or `all`; with --quote, the operator\'s words')
     s.add_argument('--x', help='push: per cent across the picture from its left, 0 to 100'); s.add_argument('--y', help='push: per cent down the picture from its top, 0 to 100')
     s.add_argument('--off', action='store_true', help='push: switch the strong push-in off (keeps the faint 5%% move)'); s.add_argument('--on', action='store_true', help='push: put the strong push-in back on')
     s.add_argument('--undo', action='store_true', help='round: undo Done until the next step used it (design/110 rule 0)')

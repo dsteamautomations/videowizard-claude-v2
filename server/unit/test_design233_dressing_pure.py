@@ -196,9 +196,9 @@ def test_the_plan_pages_line_is_read_with_the_plan_and_never_holds_the_step_open
     line = D.page_line(session, plan)
     assert (line['key'], line['state']) == ('dressing', 'recorded') and line['strike'] == [{'id': 'D1', 'label': row()['item']}, {'id': 'D2', 'label': MOVER['item']}]
     assert ['', 'the house'] in line['rows'] and ['', 'Shot VS1'] in line['rows'] and ['', 'breeze: 1, water pot: 1'] in line['rows']
-    told, out = D.page_answer(None, USER, NEW, [], 'strike:D1,D2', '')
+    told, out = D.page_answer(None, USER, NEW, [], 'strike', 'D1,D2')
     assert told == 'Removed: D1, D2' and out['items'] == [] and ['', 'Removed by you'] in D.page_line(session, plan)['rows']
-    assert 'Not an answer to this line' in said(lambda: D.page_answer(None, USER, NEW, [], 'yes', ''))
+    assert 'Not an answer to this line' in said(lambda: D.page_answer(None, USER, NEW, [], 'yes', 'D1'))
 
 
 def test_the_routes_serve_the_tool_and_the_page_from_the_same_functions():
@@ -251,3 +251,66 @@ def test_the_take_carries_the_mover_and_an_item_removed_before_the_order_is_in_n
 
 def test_a_shot_with_a_camera_move_gets_no_mover_sentence():
     assert 'Behind the action' not in GD.effective_prompt({'camera_move': 'a slow glide to the right', 'seconds': 5, 'mover': 'Behind the action, the leaves stir, gently.'}, TAKE_WORDS)
+
+
+# ---------- through the film: a place's reference set and a still of step 6 ----------
+
+def test_a_places_set_names_its_fixed_dressing_in_words_and_gets_no_picture_for_it():
+    from app import ref_sets as RS
+    import test_design216_server_pure as T
+    plan, s = T.street_plan(), T.listed(T.ready('making', T.street_plan()))
+    plain = RS.set_request(plan, T.RUN, s, T.el('STREET', plan), s['round']['elements']['STREET'])
+    assert 'Also standing in this place' not in plain['prompt']   # no record: as it always was
+    s['dressing'] = {'n': 1, 'places': {}, 'items': [{'id': 'D1', 'kind': 'fixed', 'what': 'thing', 'place': 'STREET', 'item': 'a hand pump at the corner', 'group': 'hand pump', 'reason': 'r'}]}
+    req = RS.set_request(plan, T.RUN, s, T.el('STREET', plan), s['round']['elements']['STREET'])
+    assert 'Also standing in this place, as part of it: a hand pump at the corner.' in req['prompt'] and len(req['inputs']) == len(plain['inputs'])
+    s['dressing']['items'][0]['struck'] = {'words': 'no pump'}
+    assert RS.set_request(plan, T.RUN, s, T.el('STREET', plan), s['round']['elements']['STREET'])['prompt'] == plain['prompt']
+
+
+def test_a_still_of_step_6_names_its_dressing_is_stamped_and_is_asked_texture_not_wear():
+    from test_design151_refs_pure import KILN, MASON, NEW as FILM, doc_with, frames_only
+    from test_visuals_stage_pure import FakeConn, accepted
+    doc = doc_with(KILN, MASON)
+    store = frames_only(doc)
+    s = saved(store)
+    s['accepted'] = accepted(doc)
+    s['references']['F1']['status'] = 'approved'
+    s['round'] = {'elements': {}}
+    s['dressing'] = {'n': 1, 'places': {}, 'items': [{'id': 'D1', 'kind': 'passing', 'what': 'thing', 'shot': 'IM1', 'item': 'a coil of rope on a peg behind', 'group': 'rope', 'reason': 'r'}]}
+    VS.save_session(store, FILM, s)
+    body = {'element_id': 'E1', 'kind': 'keyframe', 'shot_id': 'IM1', 'name': 'plinth', 'subject': 'the plinth', 'parents': ['F1'],
+            'prompt': 'Image 1 is the footage frame of the plinth: take its shape. The plinth in the yard, the kiln behind it.'}
+    out = VS.generate_image(FakeConn([]), store, USER, FILM, [], {**body, 'request_id': 'q1'})
+    r = saved(store)['references'][out['reference_id']]
+    assert r['generation']['prompt'].count('Also in the frame, as part of the place: a coil of rope on a peg behind.') == 1 and r['dressing'] == {'ids': ['D1'], 'wear': False}
+    names = [l['check'] for l in IC.lines_of(r)]
+    assert 'texture' in names and 'wear' not in names and 'nothing extra' in names   # the item is in the request, so "nothing extra" passes it
+    s = saved(store)
+    del s['dressing']
+    VS.save_session(store, FILM, s)
+    out = VS.generate_image(FakeConn([]), store, USER, FILM, [], {**body, 'request_id': 'q2'})
+    old = saved(store)['references'][out['reference_id']]
+    assert 'Also in the frame' not in old['generation']['prompt'] and 'dressing' not in old and 'wear' in [l['check'] for l in IC.lines_of(old)]
+
+
+# ---------- through the film: the plan page ----------
+
+def test_the_plan_page_shows_the_line_uncounted_and_a_tick_on_it_removes_the_item():
+    import test_design207_page_cost_pure as T
+    from app import page_flow as P, visual_contract as VC
+    store, conn = T.start(T.world_plan())
+    s = T.H.session(store)
+    shot = VC.all_scenes(VS.current_plan(store, s)['gaps'][0])[0]['shots'][0]
+    s['dressing'] = {'n': 1, 'places': {}, 'items': [{'id': 'D1', 'kind': 'passing', 'what': 'thing', 'shot': shot['id'], 'item': 'a coil of rope on a peg', 'group': 'rope', 'reason': 'such rope hangs in every yard here'}]}
+    VS.save_session(store, T.H.RUN, s)
+    p = T.page(store, conn)
+    line = p['lines'][1]
+    assert [l['key'] for l in p['lines']] == ['world', 'dressing', 'G1', 'G2', 'G3'] and line['state'] == 'recorded' and line['strike'] == [{'id': 'D1', 'label': 'a coil of rope on a peg'}]
+    assert p['summary'].startswith('3 gaps: 3 to answer, 0 recorded, 0 with the assistant') and p['open'] is True   # it is no question and is counted nowhere
+    out = P.page_record(conn, store, T.H.USER, T.H.RUN, {}, [{'key': 'dressing', 'choice': 'strike', 'notes': 'D1'}])
+    assert 'dressing' in out['recorded'] and not out.get('refused') and T.H.session(store)['dressing']['items'][0]['struck']['by'] == T.H.USER['id']
+    again = T.page(store, conn)['lines'][1]
+    assert again['strike'] == [] and ['', 'Removed by you'] in again['rows']
+    out = P.page_record(conn, store, T.H.USER, T.H.RUN, {}, [{'key': 'dressing', 'choice': 'strike', 'notes': 'D1'}])
+    assert out['refused'] and 'already removed' in out['refused'][0]['message']   # a second tick on a removed item is refused in plain words, and nothing else stops

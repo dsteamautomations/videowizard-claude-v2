@@ -21,3 +21,5 @@ Write `out/images.json`: a list, one row per still, every field as text:
 Leave out a still that is made from another picture (its start is another shot's picture): the main assistant orders it itself, after that picture is approved.
 
 Answer with the number of rows written, then one line for each shot you left out and why.
+
+Scene dressing: the server adds the film's accepted scene dressing to each still's request by itself. Never add a thing, a person or background life that the plan does not name to make a place look real, and never copy a scene dressing item into a prompt.
