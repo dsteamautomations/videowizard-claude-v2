@@ -89,6 +89,9 @@ def _row(plan, shots, r):
         shot = shots[sid][1]
         if shot.get('visual_type') not in CAMERA:
             return None, f'{sid} is drawn, a graphic or footage: scene dressing is for the camera pictures the tool makes'
+        clean = next((els[p] for p in _places(plan, shot) if _one(els[p].get('staged_clean'))), None)
+        if clean:
+            return None, f"{sid} is in {clean['id']}, shown clean on purpose ({_one(clean['staged_clean'])[:80]}): it gets none"
         if item['kind'] == 'mover' and shot.get('visual_type') != 'video':
             return None, f'{sid} is a still: only an AI video shot has something that moves'
         if shot.get('visual_type') == 'video' and item['what'] not in VIDEO_ALLOWED:

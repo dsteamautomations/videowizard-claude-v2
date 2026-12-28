@@ -197,7 +197,9 @@ One branch, one release: server first, then the tool. The new prompt library ver
 - **The plan page has one line for the film** (items under their place or shot, tick boxes to remove), read like the world of the film; it holds no step open and is counted nowhere.
 - **The switch for the take's sentence** is `VW2_DRESSING_MOVER=false` in the server's settings file, read when the services start.
 - **One note each** in `vw-guide-scene`, the `vw:guide` skill and `vw-still-prompts`: never a box, never written into a prompt by the assistant.
-- **A fix of a picture and an edit of a set keep the stamp of the picture they change.**
+- **A fix of a picture, an edit of a set and a masked repair of a start picture keep the stamp of the picture they change** (the repair: review of 28 Dec).
+- **A place shown clean on purpose gets none through its shots either**: a passing item or a mover on a shot in such a place is refused, like a fixed item of the place (review of 28 Dec).
+- **A tick on the plan page is saved at the click**, like every answer of the page, and is drawn from what the server holds; there is no second button. News from the server and the Send never lose it (review of 28 Dec).
 - **Claude's look of a start picture is given the line with the request** (`pictures.looks_due`), so "nothing extra" is judged against all that was asked (decision 5A). A still of step 6 and a place's set already show the whole request.
 - **The pictures named after a removal include a place's reference set** (by the place's id): a removed fixed item stays in a set that was made with it until the operator has it made again.
 - **Ticks sent twice** (a Send pressed again after a lost answer) are named stale and change nothing.
@@ -207,7 +209,7 @@ One branch, one release: server first, then the tool. The new prompt library ver
 ## 14. Not verified
 
 - No picture, start picture or take was made: the helper's judgement, the picture model's handling of an item with no box, and the take's sentence are judged on the first film (section 9).
-- The plan page's new controls were not opened in a browser. Tested: the page's data, the saved answer recorded through `page_record`, and the script parses. Read, not run: the click that saves the ticks and the Send.
+- The plan page's line is tested in a headless browser against the stand-in for the server (`test_design233_browser_pure.py`: the tick, the news, the Send), and the saved answer through `page_record`. Not tested: the page against the live server.
 - The three routes were not called over HTTP. Tested: the functions they call, on a film's real session, through the same wrapper that turns a refusal into the tool's sentence (`visuals_stage.guarded`, status 422).
 - `server/tests` (the database tests) were not run.
 

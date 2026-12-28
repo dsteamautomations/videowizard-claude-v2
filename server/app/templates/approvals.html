@@ -589,7 +589,7 @@ const comment=line=>String(drafts['c:'+line.line]||'').trim().slice(0,MAX);
 
 function tagOf(line,a){
   if(line.key==='world') return ['t-open','To read'];   // the world of the film is read, not answered
-  if(line.key==='dressing') return a?['t-chg','You removed items']:['t-open','To read'];   // design/233: scene dressing is read with the plan
+  if(line.key==='dressing'){ const n=a?String(a.notes||'').split(',').length:0; return a?['t-chg','Remove '+n+(n===1?' item':' items')+' from every picture']:['t-open','To read']; }   // design/233: scene dressing is read with the plan
   if(line.state==='recorded') return a&&a.choice==='reopen'?['t-chg','You reopened it']:['t-rec','Answered earlier'];
   if(line.state==='with_assistant') return ['t-chg','With the assistant'];
   if(line.state==='making') return ['t-mak',line.tag||'Being made'];   // design/210 part 2: its set is on its way; design/211: or Claude is looking at it, or its request is written again
@@ -906,9 +906,16 @@ function block(line,n){
     save.addEventListener('click',()=>{const w=(ta.value||'').trim(); if(!w){ta.focus(); ta.placeholder='Your words are needed here'; return;} const c=editing[line.line]; delete editing[line.line]; delete drafts[line.line]; write(line,c,w);});
     cancel.addEventListener('click',()=>{delete editing[line.line]; draw(true);});
     row.appendChild(save); row.appendChild(cancel); row.appendChild(count); wrap.appendChild(ta); wrap.appendChild(row); acts.appendChild(wrap);
+  } else if(line.key==='dressing'){   // design/233: scene dressing, read with the plan. A tick is saved at the click, like every answer, and drawn from what the server holds: news and Send never lose it
+    if(!(line.strike||[]).length) acts.appendChild(el('span','said','For reading only: nothing to answer here.'));
+    else { const on=a&&a.choice==='strike'?String(a.notes||'').split(','):[], pick=el('div','edit');
+      line.strike.forEach(x=>{ const lab=el('label'), cb=el('input'); cb.type='checkbox'; cb.value=x.id; cb.checked=on.indexOf(x.id)>=0; lab.style.display='block'; lab.appendChild(cb); lab.appendChild(document.createTextNode(' Remove: '+x.label));
+        cb.addEventListener('change',()=>{ const ids=Array.prototype.map.call(pick.querySelectorAll('input:checked'),c=>c.value); if(ids.length) write(line,'strike',ids.join(',')); else undo(line); }); pick.appendChild(lab); });
+      pick.appendChild(el('span','said',!a?'Nothing here needs an answer: what you leave unticked is approved with the plan.':NET.want[line.line]?(NET.bad[line.line]?UNSAVED:'Saving…'):'Saved. What is ticked is removed from every picture when you press Send.'));
+      acts.appendChild(pick); }
   } else if(a){
     ownFigs(a).forEach(x=>acts.appendChild(x));   // design/210 part 2: shown at once, until "done"; VW-25 issue 10: every one of them
-    if(a.notes) acts.appendChild(el('span','said',line.key==='dressing'?'You ticked '+a.notes.split(',').length+' item(s): they will be in no picture.':'Your words: “'+a.notes+'”'));
+    if(a.notes) acts.appendChild(el('span','said','Your words: “'+a.notes+'”'));
     const un=el('button',null,a.choice==='own'?(ownOf(a).length>1?'Remove my pictures':'Remove my picture'):'Undo'); un.addEventListener('click',()=>undo(line)); acts.appendChild(un);
     acts.appendChild(el('span','said',NET.want[line.line]?(NET.bad[line.line]?UNSAVED:'Saving…'):'Saved.'+(a.by?' Answered by '+a.by+'.':'')));
     if(a.choice==='own'&&line.own) acts.appendChild(ownBox(line));   // VW-25 issue 10: another picture, or one removed
@@ -928,11 +935,6 @@ function block(line,n){
   } else if(line.state==='recorded'&&line.reopen){
     acts.appendChild(el('span','said','This line is recorded in VideoWizard.'));
     const re=el('button',null,'Reopen'); re.addEventListener('click',()=>{editing[line.line]='reopen'; draw(true); const ta=$('ta-'+line.line); if(ta) ta.focus();}); acts.appendChild(re);
-  } else if(line.key==='dressing'){   // design/233: scene dressing, read with the plan; what is ticked goes into no picture
-    if(!(line.strike||[]).length) acts.appendChild(el('span','said','For reading only: nothing to answer here.'));
-    else { const pick=el('div','edit'); line.strike.forEach(x=>{ const lab=el('label'), cb=el('input'); cb.type='checkbox'; cb.value=x.id; lab.style.display='block'; lab.appendChild(cb); lab.appendChild(document.createTextNode(' Remove: '+x.label)); pick.appendChild(lab); });
-      const go=el('button',null,'Remove the ticked items'); go.addEventListener('click',()=>{ const ids=Array.from(pick.querySelectorAll('input:checked')).map(c=>c.value); if(ids.length) write(line,'strike',ids.join(',')); });
-      const row=el('div','row'); row.appendChild(go); row.appendChild(el('span','said','Nothing here needs an answer: what you leave is approved with the plan.')); pick.appendChild(row); acts.appendChild(pick); }
   } else if(line.key==='world'){ acts.appendChild(el('span','said','For reading only: nothing to answer here. The assistant follows these in every picture.')); }
   else if(line.state==='recorded'){ acts.appendChild(el('span','said','This line is recorded in VideoWizard.')); }
   if(acts.childNodes.length) box.appendChild(acts);
@@ -1776,7 +1778,7 @@ function need(){   // how many lines still need an answer, and each saved answer
   if(kind==='things'){ const t=tThings(); return {left:t.filter(tWaits).length,n:t.filter(tOwn).length,rows:t.filter(tOwn).map(l=>[l.name,tSays(l)[1]+by(tOwn(l))])}; }
   if(kind){ const it=sItems(), done=it.filter(l=>sAns(l)); return {left:it.filter(l=>!sDone(l)).length,n:done.length,rows:done.map(l=>{ const a=sAns(l), b=sBtn(l,a); return [l.name||l.title,TK()&&b.end?String(b.end).replace('{words}',a.notes||'')+by(a):sSays(l)[1]]; })}; }
   let left=0; const rows=[];
-  (round.lines||[]).forEach(l=>{ const x=answers[l.line], a=x&&x.choice!=='pics'?x:null; if(l.state==='open'&&!a&&!l.kept) left++; if(a) rows.push([l.title,tagOf(l,a)[1].replace('You chose: ','')+(a.notes?': “'+a.notes+'”':'')+by(a)]); });
+  (round.lines||[]).forEach(l=>{ const x=answers[l.line], a=x&&x.choice!=='pics'?x:null; if(l.state==='open'&&!a&&!l.kept) left++; if(a) rows.push([l.title,tagOf(l,a)[1].replace('You chose: ','')+(a.notes&&l.key!=='dressing'?': “'+a.notes+'”':'')+by(a)]); });
   return {left:left,n:rows.length,rows:rows};
 }
 const copy=text=>mk('button',{type:'button',class:'cp',on:{click:e=>{ const b=e.currentTarget; (navigator.clipboard?navigator.clipboard.writeText(text):Promise.reject()).then(()=>{ b.textContent='Copied'; },()=>{ b.textContent='Select the word and copy it'; }); }}},'Copy');

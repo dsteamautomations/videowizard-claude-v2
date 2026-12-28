@@ -548,7 +548,7 @@ def request_still(conn, store, user, run, outputs, shot_id, prompt, parents, rep
     spec = VS.load_json(store, g['key'])
     still = video_generators.still_for(film.frame(run, video=True))
     sheets = []
-    dress = None   # design/233: the shot's scene dressing, None on a film with none recorded and on a repair
+    dress = kept = None   # design/233: the shot's scene dressing, None on a film with none recorded and on a repair; `kept`: the stamp the picture carries
     d = _ensure_drawing(store, run, session, g, spec)   # design/200, Area B
     # A1: the scene's check passed, or the operator took a held layout as it is; a masked repair too (a still kept from an earlier scene is not
     # repaired under a layout nobody checked). (Until 25 Nov 2026: the operator's Yes on this scene's layout drawing; retired.)
@@ -557,6 +557,7 @@ def request_still(conn, store, user, run, outputs, shot_id, prompt, parents, rep
     if repair_of:
         base = next((s for s in g['stills'] if s['id'] == repair_of and s.get('key') and s.get('status') in ('candidate', 'approved')), None)
         need(base, f'{repair_of} is not a finished still of this shot.')
+        kept = base.get('dressing')   # a repair changes one part: the rest of the picture, its scene dressing with it, is still in the frame
         need(isinstance(region, dict) and all(isinstance(region.get(k), (int, float)) for k in ('left', 'top', 'width', 'height')),
              'A repair names its region: {"left", "top", "width", "height"} as fractions of the picture.')
         inputs, jobs_ = [{'id': base['id'], 'key': base['key'], 'sha256': base['sha256']}], []
@@ -584,7 +585,7 @@ def request_still(conn, store, user, run, outputs, shot_id, prompt, parents, rep
         facts = _drawn_facts(session, parents)
         size = VS.size_line(*VS.guarded(lambda: VS.locate(store, session, shot_id))[::3])   # design/207: (plan, shot): the size sentence, when size is the message
         from . import dressing
-        dress = dressing.for_shot(session, plan_, shot_)   # design/233: in words only: a thing of the dressing is never a box of the layout
+        dress = kept = dressing.for_shot(session, plan_, shot_)   # design/233: in words only: a thing of the dressing is never a box of the layout
 
         def build(how, block):
             return '\n'.join(x for x in [STILL_OPEN, marks_line(spec.get('marks'), 'image', fronts=G.fronted(spec)), how, diagram_words(dress['wear'] if dress else None), words, (dress or {}).get('line'), block, ' '.join(roles), size,
@@ -622,7 +623,7 @@ def request_still(conn, store, user, run, outputs, shot_id, prompt, parents, rep
     g.pop('kept_still', None), g.pop('kept_refused', None)   # item 2: this order stands in for one kept earlier, and for the word that one was not made
     g.setdefault('stills', []).append({'id': still_id, 'job_id': job_id, 'status': 'generating', 'guide_sha256': g['sha256'], 'prompt': words, 'effective_prompt': effective,
                                        'inputs': [{'id': i['id'], 'job': j} for i, j in zip(inputs[1 + len(sheets):], jobs_)], **({'look': look} if look and not repair_of else {}), **({'repair_of': repair_of, 'region': region} if repair_of else {}),
-                                       **({'dressing': dict(dress)} if dress else {}), 'model': still['model'], 'by': user['id'], 'by_name': user.get('name') or '', 'at': now()})
+                                       **({'dressing': dict(kept)} if kept else {}), 'model': still['model'], 'by': user['id'], 'by_name': user.get('name') or '', 'at': now()})
     if retried:   # counted once for the shot; the first picture stays in the record as the earlier try
         lines_ = ' '.join(P._failed_lines(retried))
         session.setdefault('still_retries', {})[shot_id] = {'of': retried['id'], 'by': still_id, 'lines': lines_, 'at': now()}

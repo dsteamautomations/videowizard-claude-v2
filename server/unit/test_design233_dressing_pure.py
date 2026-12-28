@@ -21,7 +21,8 @@ PLAN = {'foundation': {}, 'elements': [
         {'id': 'DR1', 'visual_type': 'drawn', 'element_ids': ['HOUSE']}]}]},
         {'gap_id': 'G2', 'scenes': [{'id': 'SC2', 'shots': [
             {'id': 'IM2', 'visual_type': 'image', 'element_ids': ['SHOP']},
-            {'id': 'IM3', 'visual_type': 'image', 'element_ids': ['SHOWROOM']}]}]}]}
+            {'id': 'IM3', 'visual_type': 'image', 'element_ids': ['SHOWROOM']},
+            {'id': 'VS2', 'visual_type': 'video', 'element_ids': ['SHOWROOM']}]}]}]}
 
 
 def row(kind='fixed', where='HOUSE', item='a steel water pot on the ledge by the door', group='water pot', what='thing', **over):
@@ -88,6 +89,8 @@ def test_what_the_plan_names_what_is_shown_clean_and_what_is_not_a_camera_pictur
     assert "Kettle is the film's own there" in no([row(item='a steel kettle on the stove', group='stove things')])
     assert "Kettle is the film's own there" in no([row('passing', 'IM1', 'two kettles on the shelf', 'shelf things')])
     assert 'shown clean on purpose' in no([row(where='SHOWROOM')])
+    assert 'IM3 is in SHOWROOM, shown clean on purpose' in no([row('passing', 'IM3')])   # the review of 28 Dec: a clean place gets none through one of its shots either
+    assert 'VS2 is in SHOWROOM, shown clean on purpose' in no([{**MOVER, 'shot': 'VS2'}])
     assert 'DR1 is drawn, a graphic or footage' in no([row('passing', 'DR1')])
     assert "'NOWHERE' is not a place of the plan" in no([row(where='NOWHERE')]) and "'IM9' is not a shot of the plan" in no([row('passing', 'IM9')])
     assert 'row 1' in no([row(reason='')]) and '`reason` is needed' in no([row(reason='')])
@@ -288,6 +291,12 @@ def test_a_still_of_step_6_names_its_dressing_is_stamped_and_is_asked_texture_no
     assert r['generation']['prompt'].count('Also in the frame, as part of the place: a coil of rope on a peg behind.') == 1 and r['dressing'] == {'ids': ['D1'], 'wear': False}
     names = [l['check'] for l in IC.lines_of(r)]
     assert 'texture' in names and 'wear' not in names and 'nothing extra' in names   # the item is in the request, so "nothing extra" passes it
+    D.strike(store, USER, FILM, [], ids=['D1'], words='no rope')   # removed after the picture was made
+    s = saved(store)
+    s['references'][out['reference_id']].update(status='approved', key='run-1/visuals/references/made.png', sha256='a' * 64)   # the fixture's stand-in for a picture that came back: a fix is ordered from a finished one
+    VS.save_session(store, FILM, s)
+    fix = VS.generate_image(FakeConn([]), store, USER, FILM, [], IC.fix_body({**s['references'][out['reference_id']], 'id': out['reference_id']}, {'pass_when': 'the plinth is one course taller'}))
+    assert saved(store)['references'][fix['reference_id']]['dressing'] == {'ids': ['D1'], 'wear': False}   # a fix is an edit of its picture: it still shows the item, and is named with it
     s = saved(store)
     del s['dressing']
     VS.save_session(store, FILM, s)
@@ -381,3 +390,33 @@ def test_claudes_look_of_a_start_picture_reads_the_dressing_with_the_request(hel
     assert row['kind'] == 'start' and row['request'] == 'The mason at the wall. ' + line and 'nothing extra' in [l['check'] for l in row['lines']]
     T.seven(held, monkeypatch, prompt='The mason at the wall.')
     assert T.P.looks_due(None, T.RUN, [], [])['pictures'][0]['request'] == 'The mason at the wall.'   # no record: as it was
+
+
+def test_a_repair_of_a_start_picture_keeps_the_stamp_and_the_line_for_claudes_look(film):
+    """The review of 28 Dec: a masked repair changes one part of a start picture; the rest, the dressing with it, is still in the frame."""
+    from app import pictures as P
+    store, conn = film
+    rendered(store, conn)
+    dressed(store)
+    sid = still_made(store, conn)
+    GD.request_still(conn, store, USER, NEW, [], 'VS1', 'the band at the wall foot is teal; make it grey stone paving.', None, repair_of=sid, region={'left': 0.2, 'top': 0.8, 'width': 0.4, 'height': 0.15})
+    stills = saved(store)['guides']['VS1']['stills']
+    assert stills[-1]['repair_of'] == sid and stills[-1]['dressing'] == stills[-2]['dressing'] and stills[-1]['dressing']['ids'] == ['D1', 'D2']
+    assert 'Also in the frame' not in conn.queued[-1]['request']['prompt']   # the repair's own request is the masked part and its words, as before
+    assert ' '.join(x for x in (stills[-1].get('prompt'), stills[-1]['dressing'].get('line')) if x).endswith(stills[-2]['dressing']['line'])   # what pictures.looks_due gives the look
+    assert D.strike(store, USER, NEW, [], ids=['D1'], words='no pot')['made_with'] == ['VS1']
+
+
+def test_an_edit_of_a_set_keeps_the_stamp_of_the_set_it_corrects(monkeypatch, _older_round_tests):
+    monkeypatch.setattr(VS, 'ROUND_V', 2)
+    import test_minor_edit_pure as M
+    store, conn = M.at_two()
+    before = M.pics(store)
+    s = M.saved(store)
+    for rid in before:
+        s['references'][rid]['dressing'] = {'ids': ['D1'], 'wear': False}
+    VS.save_session(store, M.RUN, s)
+    M.asked(store, conn)
+    M.where(store, conn)
+    edits = [r for r in M.saved(store)['references'].values() if r.get('edit_of')]
+    assert edits and edits[-1]['dressing'] == {'ids': ['D1'], 'wear': False}
