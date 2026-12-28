@@ -1,0 +1,178 @@
+{
+  "version": "vwlib-2026-12-28-d40ac521ddf2",
+  "created": "2026-12-28",
+  "library_master": "C:/Rev/DS/image-prompt-library 2 (not under git; this snapshot is identified by its fingerprint)",
+  "fingerprint_sha256": "d40ac521ddf20977d422b363987a82b290dcbbdd5599139f27f4264c7e9f8b25",
+  "fingerprint_rule": "sha256 over the files in path order, each contributing \"<path>\" NUL \"<file sha256>\" newline",
+  "note": "design/233 (SK, 28 Dec 2026): the lines that asked for things nobody worded are gone: a count of named objects, three imperfections with \"never zero\", movement around the action in a motion brief, a foreground on every still. Real texture on skin, hair and fabric stays. Copied from vwlib-2026-11-02-059255a96ede.",
+  "files": [
+    {
+      "path": "FIELD-SOURCES.md",
+      "sha256": "0459834e4cbdeb720a3c555d756862eab60c68230b0d4d517cfbff2c782bf4b4",
+      "bytes": 3649,
+      "library_source": null,
+      "status": "videowizard-specific"
+    },
+    {
+      "path": "VW-MAP.md",
+      "sha256": "0ac53c681a2e5931fb331ab7c16e4df1ca3ed1783e235beb1c1fefe950e3c73d",
+      "bytes": 5805,
+      "library_source": null,
+      "status": "videowizard, design/233: scene dressing is proposed per film, not asked for by rule (2026-12-28)"
+    },
+    {
+      "path": "library/00-method/craft.md",
+      "sha256": "5f2ecfb05fb50c2c695adfd961d96d39c69ea887ef8d4483c0c9669c4b547975",
+      "bytes": 3744,
+      "library_source": "00-method/craft.md",
+      "status": "videowizard, design/136: general part plus parts by video category (2026-11-02)"
+    },
+    {
+      "path": "library/00-method/de-slop.md",
+      "sha256": "ae174cd06889d2ec15942a9520d282da5e56eaec199815036d553e2d7f6a35e5",
+      "bytes": 5548,
+      "library_source": "00-method/de-slop.md",
+      "status": "videowizard, design/233: scene dressing is proposed per film, not asked for by rule (2026-12-28)"
+    },
+    {
+      "path": "library/RULEBOOK.md",
+      "sha256": "6bac824106d7aebed9890b8c9f627078a7dc247725c2348af205588377587803",
+      "bytes": 7816,
+      "library_source": "RULEBOOK.md",
+      "status": "videowizard, design/233: scene dressing is proposed per film, not asked for by rule (2026-12-28)"
+    },
+    {
+      "path": "library/agency/compliance-checklist.md",
+      "sha256": "57daa37287c1458c27f69fe216c137d91ff0f40070273627f86c146b57b4ff5a",
+      "bytes": 3151,
+      "library_source": "agency/compliance-checklist.md",
+      "status": "videowizard, design/136: general part plus parts by video category (2026-11-02)"
+    },
+    {
+      "path": "library/agency/deterministic-checks.md",
+      "sha256": "c487c321cd2e1cb7c567bffeff97f24789a95e3593b4023c1ff7c85960aeb988",
+      "bytes": 2778,
+      "library_source": "agency/deterministic-checks.md",
+      "status": "videowizard, design/136: general part plus parts by video category (2026-11-02)"
+    },
+    {
+      "path": "library/feedback/README.md",
+      "sha256": "e586a5d6c28d337c6031fbbc6a5539280bde0ce6bf5a7960404d1edc6c12d1f3",
+      "bytes": 3636,
+      "library_source": "feedback/README.md",
+      "status": "snapshot"
+    },
+    {
+      "path": "library/feedback/record-template.videowizard.yaml",
+      "sha256": "dea231baed27bb6ae8c4aa6fe1d42e11c4bb3677a6b9e6676a86c7533be5fd91",
+      "bytes": 1865,
+      "library_source": null,
+      "status": "draft, untested (new 2026-10-21)"
+    },
+    {
+      "path": "library/feedback/record-template.yaml",
+      "sha256": "115e3bb6f3639d35b000f26027eb82e745994e8fe00c825912e0f184286f8daf",
+      "bytes": 975,
+      "library_source": "feedback/record-template.yaml",
+      "status": "snapshot"
+    },
+    {
+      "path": "library/forms/answer-form.md",
+      "sha256": "2a7f28849001707c0f4e85ae1e51056fa75a601d035b6b658da8137367acd8bc",
+      "bytes": 13395,
+      "library_source": "forms/answer-form.md",
+      "status": "snapshot"
+    },
+    {
+      "path": "library/forms/answer-form.videowizard.md",
+      "sha256": "4eaf5f5e0648e4acfa8b99946891f9901187d2cde65c3c5665c5d2a19a432521",
+      "bytes": 5447,
+      "library_source": null,
+      "status": "videowizard, design/136: general part plus parts by video category (2026-11-02)"
+    },
+    {
+      "path": "library/forms/job-form.md",
+      "sha256": "4510c916e0c6f91e3b7e61b82668bc042f2f7c6aa61e3b24a47aa31c223fca62",
+      "bytes": 11780,
+      "library_source": "forms/job-form.md",
+      "status": "snapshot"
+    },
+    {
+      "path": "library/models/gpt-image/FACT-SHEET.md",
+      "sha256": "78fa01aead71e50e647e0bdb4101c8c8e8454ae37774843d32f01482cbf6da06",
+      "bytes": 5715,
+      "library_source": "models/gpt-image/FACT-SHEET.md",
+      "status": "videowizard, design/233: scene dressing is proposed per film, not asked for by rule (2026-12-28)"
+    },
+    {
+      "path": "library/playbooks/video-clip.md",
+      "sha256": "35f3d7ef6651fac640f4945ac7c7e68d858f5f6bed825139e9f2af17a3bb98cf",
+      "bytes": 3659,
+      "library_source": "playbooks/video-clip.md",
+      "status": "videowizard, design/233: scene dressing is proposed per film, not asked for by rule (2026-12-28)"
+    },
+    {
+      "path": "library/playbooks/video-frame.md",
+      "sha256": "0e353c8268c03bc769eff2c9fd0499aece14706685a7428a993bd4b4e199609b",
+      "bytes": 5420,
+      "library_source": "playbooks/video-frame.md",
+      "status": "videowizard, design/233: scene dressing is proposed per film, not asked for by rule (2026-12-28)"
+    },
+    {
+      "path": "library/playbooks/web-app.md",
+      "sha256": "a6aaf0e091d3328820277862744b845c6709351aa5dcb9637308024114412754",
+      "bytes": 3323,
+      "library_source": "playbooks/web-app.md",
+      "status": "videowizard, design/136: general part plus parts by video category (2026-11-02)"
+    },
+    {
+      "path": "library/prompts/05-information.md",
+      "sha256": "bd5692e2a7f55448cb3ebbba4778fc3b1895e21ee47587d336007034b2f90d95",
+      "bytes": 5359,
+      "library_source": "prompts/05-information.md",
+      "status": "videowizard, design/136: general part plus parts by video category (2026-11-02)"
+    },
+    {
+      "path": "library/video/consistent-character-frames.md",
+      "sha256": "c518595de0e8b0ec13307ca362693e65c227ef6cb55648c06906e4b7c54dbf44",
+      "bytes": 2834,
+      "library_source": "video/consistent-character-frames.md",
+      "status": "videowizard, design/136: general part plus parts by video category (2026-11-02)"
+    },
+    {
+      "path": "library/video/craft/camera-lighting-vocabulary.md",
+      "sha256": "0d9a2922e68b44208bfba5d0f4004f1c0ae335dff11ca88589d435c115344ff2",
+      "bytes": 5609,
+      "library_source": "video/craft/camera-lighting-vocabulary.md",
+      "status": "videowizard, design/136: general part plus parts by video category (2026-11-02)"
+    },
+    {
+      "path": "library/video/diagram-in-states.md",
+      "sha256": "79d7ce77781c7657f4d325b9faa2cb76c0f5119ec2eaa079cc2866c31d96670e",
+      "bytes": 4916,
+      "library_source": "video/diagram-in-states.md",
+      "status": "videowizard, design/136: general part plus parts by video category (2026-11-02)"
+    },
+    {
+      "path": "library/video/gap-fill.md",
+      "sha256": "cf4462bf23fc7755984f6eaf728abd614305e18d8c37b19793e4c7e43647e84a",
+      "bytes": 3398,
+      "library_source": "video/gap-fill.md",
+      "status": "videowizard, design/136: general part plus parts by video category (2026-11-02)"
+    },
+    {
+      "path": "library/video/models/gemini-omni-1-1/FACT-SHEET.md",
+      "sha256": "84e2cd775691c9cb26bff6420eb647d1410fd723a2a7c9118e3ac31e710a7ab4",
+      "bytes": 4394,
+      "library_source": "video/models/gemini-omni-1-1/FACT-SHEET.md",
+      "status": "videowizard, design/233: scene dressing is proposed per film, not asked for by rule (2026-12-28)"
+    },
+    {
+      "path": "library/video/still-to-motion-pipeline.md",
+      "sha256": "38c5dc1f8d3ba1c38450ce6ef64ed7d04a007f114d6bd7708c8dd70d7344c9bd",
+      "bytes": 7431,
+      "library_source": "video/still-to-motion-pipeline.md",
+      "status": "videowizard, design/136: general part plus parts by video category (2026-11-02)"
+    }
+  ]
+}

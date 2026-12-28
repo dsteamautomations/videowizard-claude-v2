@@ -39,14 +39,12 @@ TAKE_LINES = [   # design/91 N3: the fixed questions every take is read against
     {'check': 'same tools, clothes, faces', 'pass_when': 'every tool, piece of clothing and face stays the same from the first frame to the last', 'weight': 'must'},
     {'check': 'no repeat without its precondition', 'pass_when': 'no action is repeated without what it needs (pouring again from a pan already emptied)', 'weight': 'must'},
     {'check': 'no change of shape or size', 'pass_when': 'no object changes shape or size (a window, a wall, a tool)', 'weight': 'must'},
-    {'check': 'planned end', 'pass_when': 'the clip ends in the state the plan below describes', 'weight': 'must'},
-    {'check': 'frozen person', 'pass_when': 'no person stands frozen while others move', 'weight': 'should'}]   # design/104 C4
+    {'check': 'planned end', 'pass_when': 'the clip ends in the state the plan below describes', 'weight': 'must'}]   # design/233: the "frozen person" and "surroundings move" lines are retired
 LIGHT_KEPT = {'check': 'light kept', 'pass_when': "the light keeps the direction and brightness the plan's light line gives, from the first frame to the last", 'weight': 'must'}   # design/104 C5
 TOOL_KEPT = {'check': 'tool kept', 'pass_when': 'every held tool keeps its identity (shape, size, colour, handle) from the first frame to the last and ends where the tool line says; it never changes into another thing or vanishes without a cause', 'weight': 'must'}   # design/110 F5
 HEADING_KEPT = {'check': 'heading kept', 'pass_when': 'each travelling subject keeps the heading its line gives (front toward its landmark, the same side to the camera) and never flips or reverses, unless its change is a turn', 'weight': 'must'}   # design/110 F6
 PERSON_KEPT = {'check': 'person kept', 'pass_when': 'each person keeps the build, age, skin, hair and the garment colours the person line gives, from the first frame to the last', 'weight': 'must'}   # design/111 F16
 BACKGROUND_KEPT = {'check': 'background kept', 'pass_when': 'the three fixed things the background line names stay in the same place, size and light from the first frame to the last', 'weight': 'must'}   # design/111 F8
-AMBIENT_LINE = {'check': 'surroundings move', 'pass_when': "what the plan's ambient line names moves visibly through the shot; nothing that should move is frozen", 'weight': 'must'}   # design/101 M4
 
 
 CAMERA_STEADY = {'check': 'camera steady', 'pass_when': 'the framing does not move, drift, zoom or slide from the first frame to the last; only the subjects move', 'weight': 'must'}   # design/112 S4
@@ -64,7 +62,7 @@ def take_lines_for(snapshot):
     """The fixed take lines plus those the snapshot earns (design/101 M4, design/104 C5, design/110 F5, F6, design/111 F8, F16, design/112 S4)."""
     if snapshot.get('kind') == 'guide':
         return GUIDE_TAKE_LINES
-    return (TAKE_LINES + ([AMBIENT_LINE] if ambient_moves(snapshot) else []) + ([LIGHT_KEPT] if snapshot.get('light') else [])
+    return (TAKE_LINES + ([LIGHT_KEPT] if snapshot.get('light') else [])
             + ([TOOL_KEPT] if snapshot.get('tool_lines') else []) + ([HEADING_KEPT] if snapshot.get('heading_lines') else []) + ([BACKGROUND_KEPT] if snapshot.get('fixed_line') else [])
             + ([PERSON_KEPT] if snapshot.get('person_lines') else []) + ([CAMERA_STEADY] if 'camera_move' in snapshot and not (snapshot.get('camera_move') or '').strip() else []))
 
@@ -151,12 +149,6 @@ def take_drift(video_path, snapshot, frames=None):
             'at_s': None, 'drift_pct': round(shift * 100, 2), 'zoom_pct': round(zoom * 100, 2)}
 
 
-def ambient_moves(snapshot):
-    """design/101 M1 allows `still: nothing else moves`; such a line asks for no movement and gets no must line."""
-    line = str(snapshot.get('ambient') or '').strip()
-    return line if line and not re.match(r'still\b', line, re.I) else ''
-
-
 TAKE_SCHEMA = {'type': 'object', 'properties': {'lines': {'type': 'array', 'items': {'type': 'object', 'properties': {'n': {'type': 'integer'}, 'pass': {'type': 'boolean'}, 'seen': {'type': 'string'},
                                                                                      'at_s': {'type': 'number'}}, 'required': ['n', 'pass', 'seen']}}}, 'required': ['lines']}
 
@@ -187,7 +179,6 @@ def _model_take_check(snapshot, video_path, sha256, transport_factory):
         plan = '\n'.join([('The edit asked for: ' + str(snapshot.get('prompt') or '')[:4000]) if snapshot.get('kind') == 'guide' else 'The motion asked for: ' + str(snapshot.get('motion_prompt') or '')[:2000]] +
                          [f"Planned change, {c['at_s'][0]}–{c['at_s'][1]} s: {c['what']}" for c in snapshot.get('changes') or []] +
                          (['What stays unchanged: ' + str(snapshot['continuity_notes'])[:1000]] if snapshot.get('continuity_notes') else []) +
-                         (['What must move around the action (the ambient line): ' + str(snapshot['ambient'])[:1000]] if ambient_moves(snapshot) else []) +
                          (['The light (the light line): ' + str(snapshot['light'])[:1000]] if snapshot.get('light') else []) +
                          [str(l)[:600] for l in (snapshot.get('tool_lines') or []) + (snapshot.get('heading_lines') or []) + (snapshot.get('gaze_lines') or [])
                           + ([snapshot['fixed_line']] if snapshot.get('fixed_line') else []) + (snapshot.get('person_lines') or [])

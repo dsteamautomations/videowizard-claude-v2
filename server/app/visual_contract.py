@@ -49,7 +49,7 @@ class Element(Model):
     size: list['Dimension'] = Field(default_factory=list, max_length=20)   # design/103 A5: real size, each with its source and status, never invented
     material_spec: 'MaterialSpec | None' = None   # design/111 F10
     description: str = Field(default='', max_length=3000)   # design/111 F16: a person's fixed layer (face, build, age, skin, hair), in every prompt; design/207: the clothes belong to the scene's outfit
-    signs_of_use: list['SignOfUse'] = Field(default_factory=list, max_length=30)   # design/111 F18: a place's traces of use, two written per shot
+    signs_of_use: list['SignOfUse'] = Field(default_factory=list, max_length=30)   # design/111 F18: a place's traces of use; design/233: nothing asks for them, the field is kept for stored plans
     staged_clean: str = Field(default='', max_length=1000)   # design/124-b item 4: why this place is shown clean and unused (a handover, a showroom); then no signs of use
     speaker: bool = False   # design/207 (SK, 16 Nov 2026): only marks a real, named person; the footage-only rule is gone and the field stays so stored plans load (was design/124-b decision (c))
 
@@ -935,15 +935,8 @@ def _validate_plan(document, source_gaps, fps=None, film_frames=None, frozen_lim
                     background = sorted({sub.element_id for s in scene.shots for sub in s.subjects if sub.role == 'background' and ekind.get(sub.element_id) == 'person'})
                     need(len(background) <= NAMED_BACKGROUND_MAX, f"scene {scene.id} names {len(background)} background people ({', '.join(background)}): up to {NAMED_BACKGROUND_MAX} background people are named, "
                          f'each with their own description; beyond {NAMED_BACKGROUND_MAX}, each further person is described one by one in a groups entry with mode different (one trait per head).')   # design/207 (SK, 16 Nov 2026); was three, then a loose group
-                    if scenes is counted and any(s.visual_type not in GRAPHIC_TYPES + ('drawn', 'footage') for s in scene.shots):   # design/91 N4: life in the frame; design/124-b item 1: footage has its own
-                        if not scene.activity_level:
-                            warnings.append({'scene_id': scene.id, 'kind': 'activity_missing', 'message': f'scene {scene.id}: state its activity level (activity_level: quiet, normal or busy) '
-                                             'from the narration and the brief'})
-                        elif (scene.activity_level != 'quiet' and not any(sub.role in ('secondary', 'background') for s in scene.shots for sub in s.subjects)
-                              and not (scene.ambient.strip() and any(s.groups for s in scene.shots))
-                              and not any(s.visual_type == 'video' for s in scene.shots)):   # integration step E: a scene with an AI video shot is not asked for more people; every person there is a box in the guide   # design/124-b decision (a): a crowd is the ambient line plus a group
-                            warnings.append({'scene_id': scene.id, 'kind': 'life_missing', 'message': f'scene {scene.id} is {scene.activity_level} but shows one subject and no background '
-                                             'activity: add who else is there and what they do (secondary or background subjects with beats) and the things in use around them'})
+                    # design/233 (SK, 28 Dec 2026): a scene is no longer asked for its activity level or for more life in the frame (`activity_missing`,
+                    # `life_missing`); scene dressing is proposed once for the whole film (dressing.py). The kinds stay in the lists below for stored answers.
                     last_states = {}
                     for shot in scene.shots:
                         try:

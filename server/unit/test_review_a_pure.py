@@ -101,7 +101,7 @@ def test_a_still_ambient_line_adds_no_motion_sentence_and_no_must_line(monkeypat
     video_path = tmp_path / 'output.mp4'
     video_path.write_bytes(b'mp4')
     rec = IC.run_take_check({'motion_prompt': 'm', 'ambient': 'Still: nothing else moves.'}, video_path, 'a' * 64, Video)
-    assert len(rec['lines']) == 6 and 'ambient line' not in json.dumps(Video.payload)
+    assert len(rec['lines']) == 5 and 'ambient line' not in json.dumps(Video.payload)   # design/233: five fixed lines
 
 
 # ---------- page 1: what the operator typed survives a redraw ----------

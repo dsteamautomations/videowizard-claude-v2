@@ -7184,8 +7184,7 @@ def packet(store, run, outputs, shot_id, session=None, card=None, rules=()):
               'checks': ['Treatment and narrated meaning', 'All visible subjects accounted for', 'World-relative layout and scale', 'Secondary action progression', 'Reference identity', 'Boundary continuity', 'Exact placement duration'],
               'footage_character': {k: (footage_view(session, outputs) or {}).get(k) for k in ('line', 'summary')},   # design/77 L42; design/88: measured, the correction winning
               'provider': {k: generator[k] for k in ('provider', 'model')}}
-    prompt['context'] = {**prompt['context'], 'ambient': {'line': scene.get('ambient') or '', 'instruction': AMBIENT_START},
-                         'guidance': shot_guidance(shot, prompt['context'].get('footage_neighbours') or {}, category_of(run)),   # design/102: in the context, so no take goes stale
+    prompt['context'] = {**prompt['context'], 'guidance': shot_guidance(shot, prompt['context'].get('footage_neighbours') or {}, category_of(run)),   # design/102: in the context, so no take goes stale
                          'bind_advice': bind_advice(plan, session, shot),   # design/104 D1, D2   # design/101 M5: in the context, so no take goes stale
                          'start_targets': {'lines': start_targets(scene, shot), 'instruction': NOT_YET_START}}   # design/110 F3: in the context, so no take goes stale
     identity = digest({**{k: v for k, v in prompt.items() if k not in ('context', 'footage_character')}, 'scene': note_free_scene(prompt['scene']),   # design/101, 103
@@ -7281,8 +7280,6 @@ def shot_guidance(shot, neighbours, category=library.DEFAULT_CATEGORY):
     if 'close' not in str(shot.get('framing') or '').lower():   # B1
         lines.append('Name a foreground, a midground and a background. When the camera travels, write the parallax: what is near slides past faster than what is far.')
     lines += ['Where a face is hidden or small, carry the action in the hands, shoulders and posture, beat by beat.',   # B2
-              'Two or three imperfections at their places in this shot, not copied from the scene. Work leaves traces: tools left out, offcuts, spills, '
-              'footprints where people work; signs of use in a place that is lived in.',   # B8
               ('The product may sit centred as the hero; elsewhere thirds, with leading lines and room ahead of a moving subject. '   # design/139 R12: by category
                if category == 'advertisement-product' else 'Thirds by default, the centre only on purpose; use leading lines and give a moving subject room ahead. ') +
               'To show a task, a first-person frame with the hands in front is an option.']   # B10, B13
@@ -7292,9 +7289,6 @@ def shot_guidance(shot, neighbours, category=library.DEFAULT_CATEGORY):
                      + 'the take is locked off on a tripod.')   # correction 1: a camera move is never made on this route
     return lines
 
-
-AMBIENT_START = ("Put in the frame what the scene's ambient line says moves (the trees, the people in the background, the dust in the light), "
-                 'so the take can move it.')   # design/101 M5
 
 
 OLD_PROMPT_RUNS = {'VW-12'}   # design/128 T4: these runs keep the take prompt without a timeline (design/35 old ways: until VW-12 closes)

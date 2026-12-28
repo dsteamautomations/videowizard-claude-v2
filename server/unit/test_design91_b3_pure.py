@@ -22,7 +22,7 @@ def rest(a=100):
 
 def test_a_busy_scene_with_one_subject_and_no_background_activity_warns():
     doc = plan([pshot('IM1', 0, 100, 'image')] + rest())
-    assert (None, 'SC1', 'activity_missing') in kinds(doc)
+    assert (None, 'SC1', 'activity_missing') not in kinds(doc)   # design/233 (SK, 28 Dec 2026): a scene is no longer asked for its activity level
     doc['gaps'][0]['scenes'][0]['activity_level'] = 'busy'
     found = kinds(doc)
     assert (None, 'SC1', 'life_missing') not in found and (None, 'SC1', 'activity_missing') not in found   # integration step E (SK, 12 Nov 2026): this scene has AI video shots: no life_missing (was: warned)

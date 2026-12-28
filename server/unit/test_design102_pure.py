@@ -38,8 +38,9 @@ def side(support):
 def test_a_wide_or_medium_shot_gets_layers_acting_traces_and_framing():
     lines = VS.shot_guidance(shot_('wide establishing'), {})
     text = ' '.join(lines)
-    for words in ('a foreground, a midground and a background', 'carry the action in the hands, shoulders and posture', 'Work leaves traces', 'Thirds by default'):
+    for words in ('a foreground, a midground and a background', 'carry the action in the hands, shoulders and posture', 'Thirds by default'):
         assert words in text
+    assert 'imperfections' not in text and 'traces' not in text   # design/233 (SK, 28 Dec 2026): no traces of work are asked for by rule
     assert not any('handheld' in l or 'steady' in l for l in lines)   # the neighbours' support is not known
 
 

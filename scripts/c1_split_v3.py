@@ -237,6 +237,8 @@ if __name__ == '__main__':
         prompt = ref_correction(prompt, parts)
         from d231_wording import apply as d231   # design/231, 24 Dec 2026 (row 646): the operator names the kind of fault in an AI video; the assistant asks which kind
         prompt = d231(prompt, parts)
+        from d233_wording import apply as d233   # design/233, 28 Dec 2026: scene dressing: the fixed sentences leave the text; the one `vw-scene-dressing` helper
+        prompt = d233(prompt, parts)
         from shortshots_wording import check as shortshots   # short shots and list items (VW-25 issues 3b and 2), 25 Nov 2026: the options and the master, not the visuals; v3.json holds its sentences
         shortshots(d)
         from d132_wording_v3 import apply_steps as d132   # design/132: the editor's package before the assembly
