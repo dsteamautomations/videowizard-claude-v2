@@ -740,7 +740,7 @@ def test_the_procedure_carries_life_intent_one_world_and_one_message():
     vp, vsteps, doc = STAGES['visuals']['prompt'], ' '.join(STAGES['visuals']['steps']), (PLUGIN / 'commands' / 'vw.md').read_text(encoding='utf-8')
     for needle in ('`activity_level`', 'comes into view', '`studio_background`', '`message`', '`adds`'):
         assert needle in vp and needle in vsteps, needle
-    assert 'light and colour' in vp and '`activity_level`' in doc and '`message`' in doc
+    assert 'light and colour' in vp and '`activity_level`' not in doc and '`message`' in doc   # design/233 (SK, 28 Dec 2026): the command text no longer asks for an activity level
 
 
 def test_the_procedure_carries_builds_labels_the_frame_and_transitions():
