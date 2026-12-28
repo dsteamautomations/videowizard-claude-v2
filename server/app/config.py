@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     SHARED_SUPABASE_SERVICE_KEY: SecretStr = SecretStr('')
     APP_ID: str = ''
     SESSION_HOURS: int = 168
+    DRESSING_MOVER: bool = True                 # design/233: the take's one sentence for what moves behind the action; VW2_DRESSING_MOVER=false switches it off without a release
     DEFAULT_PROCEDURE_VERSION: str = '3'  # clip-log-v1 analysis; version 1 keeps the v1 evidence contract
     MAX_BODY_BYTES: int = 256 * 1024            # guard against blobs in the database; files go to storage
     PLAN_MAX_BODY_BYTES: int = 4 * 1024 * 1024   # defect 41: a visual plan is stored as a file, never in the database; VW-12's is about 280 KB

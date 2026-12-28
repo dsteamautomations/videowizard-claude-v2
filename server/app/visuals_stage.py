@@ -5921,6 +5921,12 @@ def generate_image(conn, store, user, run, outputs, body, round_set=False):
         lines = lines + picture_rule_lines(plan, found[2], named, 'end' if is_end else 'start')
         if not body.get('fix_of'):
             body = {**body, 'prompt': with_composed(body['prompt'], composed_block(plan, found[2], named, 'end' if is_end else 'start'))}
+    from . import dressing   # design/233: a still of an image shot names the scene dressing of its place and its own; every picture is stamped with what it was asked for
+    dress = (dressing.for_place(session, plan, element['id']) if is_set and element['kind'] == 'place' else   # a place's set: its line is written by ref_sets.set_request
+             dressing.for_shot(session, plan, named) if found and body['kind'] in ('keyframe', 'isolated') and named.get('visual_type') == 'image' else
+             dressing.for_place(session, plan, None))   # any other picture: no item; the film's record alone decides the wear line (image_check.lines_of)
+    if dress and dress['line'] and not is_set and not body.get('fix_of'):
+        body = {**body, 'prompt': with_composed(body['prompt'], dress['line'])}
     lw = light_warning(found[2], body['kind'], body['prompt']) if found else None   # design/103 A1
     if found and element['kind'] not in ('graphic', 'style') and body['kind'] in ('keyframe', 'isolated'):   # design/104 C5: the scene's light and air, the shot's size, real sizes
         lines = list(lines or []) + picture_lines(found[2], found[3], plan['elements']) + height_lines(found[2])   # design/119 rule 8
@@ -5968,6 +5974,8 @@ def generate_image(conn, store, user, run, outputs, body, round_set=False):
             session['references'][made[-1]['reference_id']]['server_checklist'] = lines
         if found:   # design/91 N9: the check measures its light against the footage beside the shot's gap
             session['references'][made[-1]['reference_id']].update(shot_id=named['id'], gap_id=found[1]['gap_id'])
+        if dress is not None:
+            session['references'][made[-1]['reference_id']]['dressing'] = {'ids': dress['ids'], 'wear': dress['wear']}
     for r in spent:   # S29: for one try: no later request of this place carries them, also when none had room (the rejection keeps them, to name them on the earlier try)
         r['rejection']['guides_used'] = {'at': datetime.now(timezone.utc).isoformat(), 'by': [m['reference_id'] for m in made], 'n': len(given)}
     if given_said:

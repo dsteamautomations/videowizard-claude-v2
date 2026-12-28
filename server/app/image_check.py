@@ -29,6 +29,7 @@ SCENE_FIXED = [   # design/91 N7: for scene pictures, not graphics; should lines
     {'check': 'practitioner', 'pass_when': 'people handle tools and materials as a practitioner would (nothing set down on fresh work, the right tool for the task)', 'weight': 'should'},
     {'check': 'wear', 'pass_when': 'materials show their real age and wear (uneven colour, chipped and worn edges, irregular joints, dust where work happens); '
                                    'clothes on people doing dirty work are soiled; skin shows texture', 'weight': 'should'}]   # design/104 C2
+TEXTURE = {'check': 'texture', 'pass_when': 'surfaces and skin show real texture and natural variation; nothing looks like smooth plastic', 'weight': 'should'}   # design/233 C2
 SCHEMA = {'type': 'object', 'properties': {'lines': {'type': 'array', 'items': {'type': 'object', 'properties': {'n': {'type': 'integer'}, 'pass': {'type': 'boolean'}, 'seen': {'type': 'string'}},
                                                                                 'required': ['n', 'pass', 'seen']}}},
           'required': ['lines']}
@@ -288,7 +289,10 @@ def lines_of(ref):
         # is asked "a real face" by its own lines, and only where a picture of the film was sent with the request (ref_sets._lines): never a set made from words alone
         if ref.get('ask') or (ref.get('element_kind') == 'person' and [p for p in (ref.get('generation') or {}).get('parents') or [] if not p.get('given')]):   # S29: an operator's guide is not the person's own photo
             fixed = [l for l in FIXED if l['check'] != 'a real face']
-    return own + fixed + ([] if ref.get('element_kind') in ('graphic', 'style') or ref.get('kind') in ('component', 'sheet') else SCENE_FIXED)   # design/117 P1: a cut-out has no scene; design/124 A4 item 14: nor a sheet
+    # design/233 (SK, 28 Dec 2026), C2: a picture ordered on a film with scene dressing recorded is stamped (`dressing.wear`): age, wear and soiled clothes are
+    # asked only where its place is marked worn, real texture everywhere else. A picture with no stamp is read as it always was.
+    scene = SCENE_FIXED if (ref.get('dressing') or {}).get('wear', True) else SCENE_FIXED[:2] + [TEXTURE]
+    return own + fixed + ([] if ref.get('element_kind') in ('graphic', 'style') or ref.get('kind') in ('component', 'sheet') else scene)   # design/117 P1: a cut-out has no scene; design/124 A4 item 14: nor a sheet
 
 
 def build(candidate_png, parents, lines, prompt):
