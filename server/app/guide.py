@@ -622,7 +622,7 @@ def request_still(conn, store, user, run, outputs, shot_id, prompt, parents, rep
     g.pop('kept_still', None), g.pop('kept_refused', None)   # item 2: this order stands in for one kept earlier, and for the word that one was not made
     g.setdefault('stills', []).append({'id': still_id, 'job_id': job_id, 'status': 'generating', 'guide_sha256': g['sha256'], 'prompt': words, 'effective_prompt': effective,
                                        'inputs': [{'id': i['id'], 'job': j} for i, j in zip(inputs[1 + len(sheets):], jobs_)], **({'look': look} if look and not repair_of else {}), **({'repair_of': repair_of, 'region': region} if repair_of else {}),
-                                       **({'dressing': {'ids': dress['ids'], 'wear': dress['wear']}} if dress else {}), 'model': still['model'], 'by': user['id'], 'by_name': user.get('name') or '', 'at': now()})
+                                       **({'dressing': dict(dress)} if dress else {}), 'model': still['model'], 'by': user['id'], 'by_name': user.get('name') or '', 'at': now()})
     if retried:   # counted once for the shot; the first picture stays in the record as the earlier try
         lines_ = ' '.join(P._failed_lines(retried))
         session.setdefault('still_retries', {})[shot_id] = {'of': retried['id'], 'by': still_id, 'lines': lines_, 'at': now()}

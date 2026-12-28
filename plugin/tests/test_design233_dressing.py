@@ -47,7 +47,8 @@ def test_the_guard_allows_the_helper_and_its_text_keeps_to_its_task(tmp_path):
     for helper in ('vw:vw-scene-dressing', 'vw-scene-dressing'):
         assert guard('Agent', {'subagent_type': helper, 'prompt': 'the whole film'}, tmp_path)[0] == 0, helper
     text = (PLUGIN / 'agents' / 'vw-scene-dressing.md').read_text(encoding='utf-8')
-    assert 'name: vw-scene-dressing' in text and 'tools: Read, Write' in text and 'out/scene-dressing.json' in text
+    assert 'name: vw-scene-dressing' in text and 'tools: Read, Write, Glob' in text and 'out/scene-dressing.json' in text
+    assert all(f in text for f in ('work/visuals/brief.json', 'work/visuals/gaps.json', 'out/visual-plan.json', 'work/visuals/world*.json'))   # the files the tool really writes (vw.py, the visuals package)
     for words in ('"None" is a full answer', 'The audience accepts it', 'There is no list of objects to choose from', 'Never a person, an animal or a vehicle', 'never one per gap'):
         assert words in text, words
     for other in ('vw-guide-scene.md', 'vw-still-prompts.md'):

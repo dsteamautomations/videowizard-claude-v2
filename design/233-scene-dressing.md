@@ -197,10 +197,21 @@ One branch, one release: server first, then the tool. The new prompt library ver
 - **The plan page has one line for the film** (items under their place or shot, tick boxes to remove), read like the world of the film; it holds no step open and is counted nowhere.
 - **The switch for the take's sentence** is `VW2_DRESSING_MOVER=false` in the server's settings file, read when the services start.
 - **One note each** in `vw-guide-scene`, the `vw:guide` skill and `vw-still-prompts`: never a box, never written into a prompt by the assistant.
+- **A fix of a picture and an edit of a set keep the stamp of the picture they change.**
+- **Claude's look of a start picture is given the line with the request** (`pictures.looks_due`), so "nothing extra" is judged against all that was asked (decision 5A). A still of step 6 and a place's set already show the whole request.
+- **The pictures named after a removal include a place's reference set** (by the place's id): a removed fixed item stays in a set that was made with it until the operator has it made again.
+- **Ticks sent twice** (a Send pressed again after a lost answer) are named stale and change nothing.
+- **The helper is told the real files**: `work/visuals/brief.json`, `rest.json`, `gaps.json`, `intended-visuals.json`, `world*.json` and `out/visual-plan.json`.
 - `server/procedures/v2.json` is not touched (it is the older procedure and a test pins its text).
 
 ## 14. Not verified
 
 - No picture, start picture or take was made: the helper's judgement, the picture model's handling of an item with no box, and the take's sentence are judged on the first film (section 9).
-- The plan page's new controls were not opened in a browser: the page data and the recorded answer are tested, the script is only checked to parse.
-- The routes are tested as functions and models, not over HTTP. `server/tests` (the database tests) were not run.
+- The plan page's new controls were not opened in a browser. Tested: the page's data, the saved answer recorded through `page_record`, and the script parses. Read, not run: the click that saves the ticks and the Send.
+- The three routes were not called over HTTP. Tested: the functions they call, on a film's real session, through the same wrapper that turns a refusal into the tool's sentence (`visuals_stage.guarded`, status 422).
+- `server/tests` (the database tests) were not run.
+
+## 15. To know before the release
+
+- **Install the tool straight after the server.** A tool older than 0.130.0 on the new server reads a plan step that names a helper its guard does not allow and a command it does not have. The step says to go on with none when the helper fails, so the film is not stopped; it simply gets no scene dressing, and the old fixed rules are gone. The minimum tool is not raised, so no older tool is refused.
+- A film in progress keeps its guidebook version. Its plan text is the server's (new), its picture rules are the version it started with (old) until it is restarted or finished.

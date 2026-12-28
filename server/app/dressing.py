@@ -289,8 +289,13 @@ def page_line(session, plan):
 
 
 def page_answer(store, user, run, outputs, choice, words):
-    """The page's answer to that line: the choice `strike`, with the ticked ids as its words ("D1,D4"). Returns (what the operator said, the function's answer)."""
+    """The page's answer to that line: the choice `strike`, with the ticked ids as its words ("D1,D4"). Returns (what the operator said, the function's answer);
+    None when every ticked item is already removed (a Send pressed twice): the caller names the answer stale and nothing changes."""
     ids = [x for x in re.split(r'[,\s]+', words or '') if x]
     need(choice == 'strike' and ids, f'Not an answer to this line: {choice!r}.')
+    gone = {i['id'] for i in (VS.session_of(store, run, outputs).get('dressing') or {}).get('items') or [] if i.get('struck')}
+    ids = [x for x in ids if x not in gone]
+    if not ids:
+        return None
     out = strike(store, user, run, outputs, ids=ids, words='Removed on the plan page')
     return 'Removed: ' + ', '.join(out['removed']), out

@@ -53,4 +53,4 @@ def test_the_instruction_no_longer_asks_for_two_signs():
     st = next(s for s in json.loads((Path(__file__).resolve().parents[1] / 'procedures' / 'v3.json').read_text(encoding='utf-8'))['stages'] if s['name'] == 'visuals')
     text = ' '.join([st['prompt'], *(p['text'] for p in st['parts'])])
     assert 'signs_of_use' not in text and 'two signs of use' not in text
-    assert 'write them in the shot that should show them' in text
+    assert 'People leave traces' not in text   # design/233 (SK, 28 Dec 2026): the sentence that asked for traces of people is removed with the other fixed rules; scene dressing is proposed by its own helper

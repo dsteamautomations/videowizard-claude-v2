@@ -169,5 +169,5 @@ def test_a_take_carries_the_tool_and_heading_lines_into_the_motion_text_and_the_
     video_path = tmp_path / 'o.mp4'
     video_path.write_bytes(b'mp4')
     rec = IC.run_take_check({'motion_prompt': 'm', 'tool_lines': record['tool_lines'], 'heading_lines': record['heading_lines']}, video_path, 'a' * 64, Video)
-    assert [l['check'] for l in rec['lines']][-2:] == ['tool kept', 'heading kept'] and len(rec['lines']) == 8
-    assert len(IC.run_take_check({'motion_prompt': 'm'}, video_path, 'a' * 64, Video)['lines']) == 6
+    assert [l['check'] for l in rec['lines']][-2:] == ['tool kept', 'heading kept'] and len(rec['lines']) == 7   # design/233: the frozen-person line is removed
+    assert len(IC.run_take_check({'motion_prompt': 'm'}, video_path, 'a' * 64, Video)['lines']) == 5

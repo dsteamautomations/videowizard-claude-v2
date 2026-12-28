@@ -5974,8 +5974,9 @@ def generate_image(conn, store, user, run, outputs, body, round_set=False):
             session['references'][made[-1]['reference_id']]['server_checklist'] = lines
         if found:   # design/91 N9: the check measures its light against the footage beside the shot's gap
             session['references'][made[-1]['reference_id']].update(shot_id=named['id'], gap_id=found[1]['gap_id'])
-        if dress is not None:
-            session['references'][made[-1]['reference_id']]['dressing'] = {'ids': dress['ids'], 'wear': dress['wear']}
+        stamp = (session['references'].get(body['fix_of']) or {}).get('dressing') if body.get('fix_of') else dress and {'ids': dress['ids'], 'wear': dress['wear']}   # a fix is an edit of its picture: it holds what that one held
+        if stamp:
+            session['references'][made[-1]['reference_id']]['dressing'] = dict(stamp)
     for r in spent:   # S29: for one try: no later request of this place carries them, also when none had room (the rejection keeps them, to name them on the earlier try)
         r['rejection']['guides_used'] = {'at': datetime.now(timezone.utc).isoformat(), 'by': [m['reference_id'] for m in made], 'n': len(given)}
     if given_said:

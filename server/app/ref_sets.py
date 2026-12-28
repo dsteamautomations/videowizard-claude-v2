@@ -1617,7 +1617,7 @@ def _edit_order(conn, store, run, outputs, session, plan, eid, where):
             'views': [p.get('ask') or '' for p in pics], 'view_names': [p.get('view') or WORDS['own_view'] for p in pics]}
     out = V._queue_image(conn, store, session, run, outputs, element, body, pics, None, 'edit', f'set-{eid}-r{n}',
                          str(uuid.uuid5(uuid.NAMESPACE_OID, f"{run['id']}-set-{eid}-{n}-edit-{due['at']}")), None)
-    session['references'][out['reference_id']].update(edit_of=due.get('set'), server_checklist=[
+    session['references'][out['reference_id']].update(edit_of=due.get('set'), **({'dressing': pics[0]['dressing']} if pics[0].get('dressing') else {}), server_checklist=[   # design/233: an edit of a set holds the scene dressing its set held
         *(l for l in pics[0].get('server_checklist') or [] if l.get('check') != EDIT_LINE[0]),
         {'check': EDIT_LINE[0], 'pass_when': EDIT_LINE[1].format(words=due['words']), 'weight': 'should', 'pictures': sorted(t['n'] for t in turns)}])
     row.pop('rewrite_due')

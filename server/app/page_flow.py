@@ -1376,7 +1376,11 @@ def page_record(conn, store, user, run, outputs, answers):
                 tell = tell or str((out or {}).get('tell') or '')
             elif _at_plan(ctx) and key == 'dressing':   # design/233: scene dressing items ticked out on the plan page
                 from . import dressing
-                said, out = dressing.page_answer(store, user, run, outputs, choice, words)
+                got = dressing.page_answer(store, user, run, outputs, choice, words)
+                if not got:
+                    stale.append(key)
+                    continue
+                said, out = got
             elif _at_plan(ctx):   # design/206: a plan line; design/209: after the plan, a drawing's or a material's line
                 step = _plan_step(ctx)[0]
                 at_spec = step == 'spec'

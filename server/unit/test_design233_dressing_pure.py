@@ -199,6 +199,7 @@ def test_the_plan_pages_line_is_read_with_the_plan_and_never_holds_the_step_open
     told, out = D.page_answer(None, USER, NEW, [], 'strike', 'D1,D2')
     assert told == 'Removed: D1, D2' and out['items'] == [] and ['', 'Removed by you'] in D.page_line(session, plan)['rows']
     assert 'Not an answer to this line' in said(lambda: D.page_answer(None, USER, NEW, [], 'yes', 'D1'))
+    assert D.page_answer(None, USER, NEW, [], 'strike', 'D1 D2') is None   # ticked again after they were removed: nothing to do
 
 
 def test_the_routes_serve_the_tool_and_the_page_from_the_same_functions():
@@ -229,7 +230,8 @@ def test_a_start_picture_names_the_dressing_in_words_and_is_stamped(film):
     still_made(store, conn)
     made = saved(store)['guides']['VS1']['stills'][-1]
     assert 'Also in the frame, as part of the place: a clay water pot by the far wall; the neem leaves above the wall.' in made['effective_prompt']
-    assert 'wear and dust' not in made['effective_prompt'] and 'with natural variation.' in made['effective_prompt'] and made['dressing'] == {'ids': ['D1', 'D2'], 'wear': False}
+    assert 'wear and dust' not in made['effective_prompt'] and 'with natural variation.' in made['effective_prompt'] and (made['dressing']['ids'], made['dressing']['wear']) == (['D1', 'D2'], False)
+    assert made['dressing']['line'].startswith('Also in the frame')   # Claude's look of the start picture is given this line with the request (pictures.looks_due)
     assert json.dumps(VS.load_json(store, saved(store)['guides']['VS1']['key'])).count('water pot') == 0   # never a box of the layout
 
 
@@ -313,4 +315,69 @@ def test_the_plan_page_shows_the_line_uncounted_and_a_tick_on_it_removes_the_ite
     again = T.page(store, conn)['lines'][1]
     assert again['strike'] == [] and ['', 'Removed by you'] in again['rows']
     out = P.page_record(conn, store, T.H.USER, T.H.RUN, {}, [{'key': 'dressing', 'choice': 'strike', 'notes': 'D1'}])
-    assert out['refused'] and 'already removed' in out['refused'][0]['message']   # a second tick on a removed item is refused in plain words, and nothing else stops
+    assert out['stale'] == ['dressing'] and not out.get('refused')   # a Send pressed twice: the same ticks are named stale and change nothing
+
+
+# ---------- through a real session in the store, the way the routes call it ----------
+
+def test_a_record_is_kept_in_the_films_session_a_refusal_arrives_as_its_sentence_and_a_new_proposal_keeps_it():
+    """The three routes are `visuals_stage.guarded(lambda: dressing.<fn>(storage(), user, run, outputs, ...))` inside the run's lock, as every visuals route is.
+    Here: the same call on a film whose plan is proposed and not yet answered, with nothing of the session faked."""
+    import test_design207_page_cost_pure as T
+    from app import visual_contract as VC
+    store, conn = T.start(T.world_plan())
+    plan = VS.current_plan(store, T.H.session(store))
+    shot = next(s for g in plan['gaps'] for sc in VC.all_scenes(g) for s in sc['shots'] if s.get('visual_type') in D.CAMERA)
+    good = {'kind': 'passing', 'shot': shot['id'], 'item': 'a coil of rope on a peg behind', 'group': 'rope', 'what': 'thing', 'reason': 'such rope hangs in every yard here'}
+    call = lambda fn: VS.guarded(fn)
+    out = call(lambda: D.record(store, T.H.USER, T.H.RUN, {}, [good]))
+    assert out['recorded'] and [i['id'] for i in out['items']] == ['D1'] and T.H.session(store)['dressing']['items'][0]['item'] == good['item']
+    read = D.view(T.H.session(store), VS.current_plan(store, T.H.session(store)))
+    assert read['recorded'] and read['counts'] == {'rope': 1}
+    with pytest.raises(Problem) as e:
+        call(lambda: D.record(store, T.H.USER, T.H.RUN, {}, [good, {**good, 'item': 'a second thing behind', 'group': 'second'}]))
+    assert 400 <= e.value.status < 500 and f"{shot['id']} has 2 passing items: at most 1" in e.value.message   # the tool prints this sentence; the helper sends the file again
+    assert [i['id'] for i in T.H.session(store)['dressing']['items']] == ['D1']   # a refused file changes nothing
+    with pytest.raises(Problem) as e:
+        call(lambda: D.strike(store, T.H.USER, T.H.RUN, {}, ids=['D7'], words='no'))
+    assert 400 <= e.value.status < 500 and 'D7' in e.value.message
+    T.H.propose(store, T.world_plan())   # the plan proposed again (a revision): the record stands beside it
+    assert [i['id'] for i in T.H.session(store)['dressing']['items']] == ['D1'] and D.page_line(T.H.session(store), VS.current_plan(store, T.H.session(store)))['strike'][0]['id'] == 'D1'
+    assert call(lambda: D.strike(store, T.H.USER, T.H.RUN, {}, ids=['D1'], words='no rope'))['removed'] == ['D1']
+
+
+def test_a_places_set_made_by_the_round_is_stamped_and_named_when_its_item_is_removed(monkeypatch, _older_round_tests):
+    monkeypatch.setattr(VS, 'ROUND_V', 2)   # the round of today (conftest posts an older round for a module not named test_design211*)
+    import test_design216_server_pure as T
+    from app import ref_sets as RS
+    from test_design211b_older_pure import saved as held
+    from test_design211b_round_pure import jobs, judge, yes
+    store, conn = T.held_film(fail=('BRICK',))
+    s = held(store)
+    s['dressing'] = {'n': 1, 'places': {'STREET': {'surfaces': 'as new', 'reason': 'laid this year'}}, 'items': [
+        {'id': 'D1', 'kind': 'fixed', 'what': 'thing', 'place': 'STREET', 'item': 'a hand pump at the corner', 'group': 'hand pump', 'reason': 'r'}]}
+    VS.save_session(store, T.RUN, s)
+    waits = [e for e in s['round']['elements']['STREET']['held'] if e != 'BRICK']
+    if waits:
+        judge(store, conn, {e: yes(store, e) for e in waits})
+    VS.set_aside(store, {'id': 'u1'}, T.RUN, [], 'BRICK', 'Go on without a reference')
+    assert RS.release(conn, store, {'id': 'u1'}, T.RUN, []) == ['STREET']
+    assert 'Also standing in this place, as part of it: a hand pump at the corner.' in jobs(conn)['STREET']['prompt']
+    made = [r for r in held(store)['references'].values() if r.get('element_id') == 'STREET' and r.get('dressing')]
+    assert made and made[-1]['dressing'] == {'ids': ['D1'], 'wear': False} and 'wear' not in [l['check'] for l in IC.lines_of(made[-1])]
+    out = D.strike(store, {'id': 'u1'}, T.RUN, [], ids=['D1'], words='no pump on this street')
+    assert out['made_with'] == ['STREET']   # the place's set is named: the operator decides whether it is made again
+
+
+from test_design217_server_pure import held  # noqa: E402,F401  (the fixture of Claude's looks)
+
+
+def test_claudes_look_of_a_start_picture_reads_the_dressing_with_the_request(held, monkeypatch):
+    """Decision 5A: "nothing extra" asks for nothing the request did not ask for. The look is given the still's words and the line the server added."""
+    import test_rel1a_who_checks_pure as T
+    line = D.SHOT_LINE.format(things='a clay water pot by the far wall')
+    T.seven(held, monkeypatch, prompt='The mason at the wall.', dressing={'ids': ['D1'], 'wear': False, 'line': line})
+    row = T.P.looks_due(None, T.RUN, [], [])['pictures'][0]
+    assert row['kind'] == 'start' and row['request'] == 'The mason at the wall. ' + line and 'nothing extra' in [l['check'] for l in row['lines']]
+    T.seven(held, monkeypatch, prompt='The mason at the wall.')
+    assert T.P.looks_due(None, T.RUN, [], [])['pictures'][0]['request'] == 'The mason at the wall.'   # no record: as it was
