@@ -168,7 +168,7 @@ def srt(cues_, fps):
 
 NO_CAMERA = (   # SK, 23 Nov 2026: what the words lose when the cut has no camera file (no clip of the film's own, no library clip)
     ("`Media/Voiceover/` (the final narration), `Relink-list.csv` (every camera file the film uses, with its length, frame rate, timecode and fingerprint), `manifest.json`.\n"
-     "The camera files themselves are not in this folder: you hold the originals. The timeline names them by their file names, and every cut carries its source in and out.\n\n",
+     "`Media/Camera/` holds the camera files when the download brought them (it does unless `--no-camera` was given): they are the copies kept on the server, and the originals give the full quality. The timeline names them by their file names, and every cut carries its source in and out.\n\n",
      "`Media/Voiceover/` (the final narration), `manifest.json`.\nEverything the film shows is in `Media/AI/`: no other file is needed.\n\n"),
     ('1. `vw delivery open --originals "<the folder with the camera originals>"` imports the timeline into a project named after the run and links the camera cuts to the originals in one step; ',
      '1. `vw delivery open` imports the timeline into a project named after the run; '),
@@ -210,7 +210,7 @@ def _open_edit_text(code, pieces=1):
     return (f"# {code}: the editor's package (made once every shot was placed, before the server's assembly)\n\n"
             "What is here: `Timeline/` (the FCPXML timeline, an EDL, `Cut-list.csv`), `Subtitles.srt` (the subtitles), `Media/AI/` (every AI take, picture and drawing, the only copies),\n"
             "`Media/Voiceover/` (the final narration), `Relink-list.csv` (every camera file the film uses, with its length, frame rate, timecode and fingerprint), `manifest.json`.\n"
-            "The camera files themselves are not in this folder: you hold the originals. The timeline names them by their file names, and every cut carries its source in and out.\n\n"
+            "`Media/Camera/` holds the camera files when the download brought them (it does unless `--no-camera` was given): they are the copies kept on the server, and the originals give the full quality. The timeline names them by their file names, and every cut carries its source in and out.\n\n"
             "## Open it in DaVinci Resolve Studio\n\n"
             "1. `vw delivery open --originals \"<the folder with the camera originals>\"` imports the timeline into a project named after the run and links the camera cuts to the originals in one step; "
             "or, by hand: File > Import > Timeline, pick `Timeline/" + code + ".fcpxml`; then in the Media Pool select the camera clips, right-click, Relink, and pick the originals' folder.\n"

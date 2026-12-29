@@ -47,7 +47,7 @@ def film(monkeypatch, tmp_path):
 
 
 def run(what, capsys, **kw):
-    a = argparse.Namespace(what=what, camera=False, quote=None, originals=None, run_it=False, check=False, inspect=False, close=False, note=None)
+    a = argparse.Namespace(what=what, camera=False, no_camera=False, quote=None, originals=None, run_it=False, check=False, inspect=False, close=False, note=None)
     for k, v in kw.items():
         setattr(a, k, v)
     with pytest.raises(SystemExit) as exc:
@@ -109,7 +109,7 @@ def test_confirm_names_a_camera_copy_missing_from_a_camera_download(film, capsys
     manifest['files'].append({'name': 'Media/Camera/C2.MP4', 'role': 'original', 'sha256': 'c' * 64, 'bytes': 5})
     put(manifest)   # C1 is here, so the copies were brought; C2 is not
     code, out, err = run('confirm', capsys, quote='the start, the middle and the end match')
-    assert code == 2 and 'C2.MP4' in out['message'] and '`vw delivery download --camera`' in out['message'] and not say['writes']
+    assert code == 2 and 'C2.MP4' in out['message'] and '`vw delivery download`' in out['message'] and '--camera' not in out['message'] and not say['writes']
 
 
 def test_confirm_still_names_any_other_missing_file(film, capsys):
@@ -119,6 +119,60 @@ def test_confirm_still_names_any_other_missing_file(film, capsys):
     (d / 'Media' / 'AI' / 'VS1.mp4').unlink()
     code, out, err = run('confirm', capsys, quote='the start, the middle and the end match')
     assert code == 2 and 'VS1.mp4' in out['message']
+
+
+# ---------- SK, 29 Dec 2026: the camera copies come with every download; `--no-camera` leaves them out ----------
+
+def _asked(film, monkeypatch, capsys, **kw):
+    """Run `download`; what it asked the download for (roles; None is every file), and its answer."""
+    d, manifest, ws, say, put = film
+    put(manifest)
+    asked = []
+    monkeypatch.setattr(vw, 'download_bundle', lambda m, manifest, into=None, roles=None: asked.append(roles) or {})
+    code, out, err = run('download', capsys, **kw)
+    return asked, code, out, err
+
+
+def test_the_default_download_brings_the_camera_copies_and_says_where_they_are(film, monkeypatch, capsys):
+    asked, code, out, err = _asked(film, monkeypatch, capsys)
+    assert code == 0, out
+    assert asked == [None]   # every file of the package, the camera files too
+    assert 'camera copies left out' not in out['check']['present']   # they are counted by the cross-check
+    folder = str(film[0] / 'Media' / 'Camera')
+    assert folder in err and 'copies kept on the server' in err and '--originals "<folder>"' in err
+    assert 'left out' not in err
+
+
+def test_camera_still_works_and_equals_the_default(film, monkeypatch, capsys):
+    asked, code, out, err = _asked(film, monkeypatch, capsys, camera=True)
+    assert code == 0 and asked == [None] and 'left out' not in err
+
+
+def test_no_camera_leaves_the_camera_copies_out_and_says_how_to_bring_them(film, monkeypatch, capsys):
+    (film[0] / 'Media' / 'Camera' / 'C1.MP4').unlink()
+    asked, code, out, err = _asked(film, monkeypatch, capsys, no_camera=True)
+    assert code == 0, out
+    assert len(asked) == 1 and asked[0] is not None and 'original' not in asked[0] and asked[0]
+    assert 'camera copies left out' in out['check']['present']
+    assert 'The camera copies were left out' in err and '`vw delivery download` brings' in err and '--camera' not in err
+
+
+def test_camera_wins_over_no_camera_so_no_cut_is_left_offline(film, monkeypatch, capsys):
+    asked, code, out, err = _asked(film, monkeypatch, capsys, camera=True, no_camera=True)
+    assert code == 0 and asked == [None]
+
+
+def test_the_default_download_names_a_camera_copy_that_did_not_arrive(film, monkeypatch, capsys):
+    (film[0] / 'Media' / 'Camera' / 'C1.MP4').unlink()   # the download brought nothing (it is stubbed): the check must say so, not pass
+    asked, code, out, err = _asked(film, monkeypatch, capsys)
+    assert code == 2 and 'C1.MP4' in out['message']
+
+
+def test_the_tool_knows_both_flags():
+    import inspect
+    src = inspect.getsource(vw)
+    assert "'--no-camera'" in src and "'--camera', action='store_true'" in src
+    assert 'left out by default' not in src
 
 
 # ---------- fix 1: the Resolve timeline file goes to the server ----------

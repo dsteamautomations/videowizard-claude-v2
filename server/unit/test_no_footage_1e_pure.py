@@ -27,7 +27,7 @@ def test_the_early_package_names_no_camera_file_when_the_cut_has_none():
 
 
 def test_the_next_step_of_the_early_package_asks_for_no_folder_of_originals():
-    assert '--originals' in D.early_next(True) and 'no camera copies by default' in D.early_next(True)
+    assert '--originals' in D.early_next(True) and 'with the camera copies' in D.early_next(True) and 'no camera copies by default' not in D.early_next(True)
     assert clean(D.early_next(False)) == [] and '`vw delivery download`' in D.early_next(False) and '`vw delivery open`' in D.early_next(False)
 
 

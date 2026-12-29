@@ -3672,7 +3672,11 @@ def download_words(manifest, skip, studio, code):
     how = handoff.try_route_text(camera) if not studio else \
         'Resolve Studio found: `vw delivery open --originals "<folder>"` links the camera cuts to the originals and imports the timeline into Resolve (Resolve must be running with external scripting on).' if camera else \
         'Resolve Studio found: `vw delivery open` imports the timeline into Resolve (Resolve must be running with external scripting on).'
-    copies = " The camera copies were left out: the cuts name your originals (`vw delivery download --camera` brings the copies)." if skip and camera else ''
+    # SK, 29 Dec 2026: the camera copies come with every download, so a person who takes over the editor step with no folder of originals finds
+    # every camera cut linked. Before (design/115 H2): left out unless `--camera` was given, and the cuts were offline in Resolve.
+    folder = workspace(code) / 'edit' / Path(next((f['name'] for f in manifest['files'] if f.get('role') == 'original'), '')).parent
+    copies = '' if not camera else " The camera copies were left out (`--no-camera`): the cuts name your originals (`vw delivery download` brings the copies)." if skip else \
+        f" The camera files are in {folder}: they are the copies kept on the server, so the camera cuts open linked. To finish on the full-quality originals, give their folder: `vw delivery open --originals \"<folder>\"`. With no originals on this computer, run `vw delivery open` without `--originals`."
     copies += " The camera files are copies made by an editor: get the originals' folder and run `vw delivery relink-check --originals \"<folder>\"` before the handover." if manifest.get('camera_copies') == 'copies' else ''   # design/107 §6
     return how, copies
 
@@ -3804,8 +3808,8 @@ def cmd_delivery(a):
             emit({'resolve': found, 'needed_bytes': needed, 'free_bytes': free, 'message': words}, 0, words + ' Next: `vw delivery download`.')
         manifest = _current_list(m, st, fetch=True)
         edit_dir = ws / 'edit'
-        skip = () if a.camera else ('original',)   # design/115 H2: the camera copies are low resolution and the editor has the originals; `--camera` brings them
-        download_bundle(m, manifest, into=edit_dir, roles=None if a.camera else [r for r in {f['role'] for f in manifest['files']} if r != 'original'])
+        skip = ('original',) if getattr(a, 'no_camera', False) and not a.camera else ()   # SK, 29 Dec 2026: brought by default; `--no-camera` leaves them out; `--camera` (the older way to ask) wins over it
+        download_bundle(m, manifest, into=edit_dir, roles=[r for r in {f['role'] for f in manifest['files']} if r != 'original'] if skip else None)
         rep = handoff.cross_check(edit_dir, manifest, skip_roles=skip)
         if not rep['ok']:
             emit({'action': 'refused', 'check': rep, 'message': 'The download is incomplete or wrong: ' + '; '.join(rep['problems'][:6]) + '. Run `vw delivery download` again: only what is missing or wrong moves.'}, 2)
@@ -3873,10 +3877,10 @@ def cmd_delivery(a):
             emit({'action': 'refused', 'message': 'The operator\'s words are required: that the start, the middle and the end match the approved film (`--quote`).'}, 2)
         manifest = _current_list(m, call('GET', f'/api/runs/{run}/stage3'))
         cam = [f['name'] for f in manifest['files'] if f.get('role') == 'original']
-        skip = () if any((ws / 'edit' / n).exists() for n in cam) else ('original',)   # hand-over stoppers, fix 3 (23 Nov): the default download left the camera copies out; none here means they are not counted. Before: always counted
+        skip = () if any((ws / 'edit' / n).exists() for n in cam) else ('original',)   # hand-over stoppers, fix 3 (23 Nov): a download may have left the camera copies out (`--no-camera`; the default until 29 Dec 2026); none here means they are not counted. Before: always counted
         rep = handoff.cross_check(ws / 'edit', manifest, skip_roles=skip)
         if not rep['ok']:
-            emit({'action': 'refused', 'check': rep, 'message': 'The edit folder does not pass the cross-check: ' + '; '.join(rep['problems'][:6]) + f". Run `vw delivery download{'' if skip or not cam else ' --camera'}` again first."}, 2)
+            emit({'action': 'refused', 'check': rep, 'message': 'The edit folder does not pass the cross-check: ' + '; '.join(rep['problems'][:6]) + ". Run `vw delivery download` again first."}, 2)
         write(base + '/resolve/reserve', {'machine': machine_id(), 'authorization': a.quote})
         write(base + '/resolve/mark', {'machine': machine_id(), 'state': 'dispatched'})
         led = write(base + '/resolve/mark', {'machine': machine_id(), 'state': 'reported',
@@ -4878,7 +4882,8 @@ def build_parser():
     s = sub.add_parser('delivery'); s.add_argument('what', choices=['bundle', 'status', 'check', 'download', 'open', 'confirm', 'zip', 'relink-check', 'resolve', 'final'])   # design/107
     s.add_argument('--check', action='store_true'); s.add_argument('--run', dest='run_it', action='store_true'); s.add_argument('--inspect', action='store_true'); s.add_argument('--close', action='store_true')
     s.add_argument('--authorization'); s.add_argument('--note'); s.add_argument('--quote'); s.add_argument('--originals', help="relink-check, open: the folder that holds the camera originals (design/107, design/115)")
-    s.add_argument('--camera', action='store_true', help='download: bring the low-resolution camera copies too (left out by default, design/115)'); s.set_defaults(fn=cmd_delivery)
+    s.add_argument('--camera', action='store_true', help='download: bring the camera copies (the default since 29 Dec 2026; kept so the older way to ask still works)')
+    s.add_argument('--no-camera', action='store_true', help='download: leave the camera copies out (for an editor who has the originals)'); s.set_defaults(fn=cmd_delivery)
     s = sub.add_parser('pull'); s.add_argument('code'); s.add_argument('--take-over', action='store_true'); s.set_defaults(fn=cmd_pull)
     closing = sub.add_parser('close')
     closing.add_argument('--drop', help="a language version that is not wanted: the operator's own words; ends it at any step")

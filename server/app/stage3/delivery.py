@@ -431,7 +431,7 @@ ASSEMBLY_NEXT = ('the package is made. Next on this computer: the assembly and t
 
 def early_next(camera):
     """What follows the early package. SK, 23 Nov 2026: a cut with no camera file asks for no folder of originals."""
-    return (ASSEMBLY_NEXT + "the editor's package, before the assembly: on the operator's computer `vw delivery check`, `vw delivery download` (no camera copies by default), then `vw delivery open --originals \"<folder>\"` on Resolve Studio."
+    return (ASSEMBLY_NEXT + "the editor's package, before the assembly: on the operator's computer `vw delivery check`, `vw delivery download` (with the camera copies), then `vw delivery open --originals \"<folder>\"` on Resolve Studio."
             if camera else ASSEMBLY_NEXT + "the editor's package, before the assembly: on the operator's computer `vw delivery check`, `vw delivery download`, then `vw delivery open` on Resolve Studio.")
 
 

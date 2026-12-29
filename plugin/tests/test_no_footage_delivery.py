@@ -8,8 +8,9 @@ NONE = {'files': [{'role': 'ai', 'name': 'Media/AI/a.mp4'}, {'role': 'narration'
 
 def test_a_package_with_camera_files_reads_as_before():
     how, copies = vw.download_words(CAMERA, ('original',), True, 'VW-T')
-    assert '--originals "<folder>"' in how and 'The camera copies were left out' in copies
-    assert vw.download_words(CAMERA, (), True, 'VW-T')[1] == ''
+    assert '--originals "<folder>"' in how and 'The camera copies were left out' in copies and '`vw delivery download` brings' in copies and '--camera' not in copies
+    brought = vw.download_words(CAMERA, (), True, 'VW-T')[1]   # SK, 29 Dec 2026: brought by default; the tool says where they are and what they are
+    assert 'Media' in brought and 'Camera' in brought and 'copies kept on the server' in brought and '--originals "<folder>"' in brought and 'left out' not in brought and '`vw delivery open` without `--originals`' in brought
     assert 'relink-check' in vw.download_words({**CAMERA, 'camera_copies': 'copies'}, (), True, 'VW-T')[1]
     assert vw.download_words(CAMERA, ('original',), False, 'VW-T')[0] == vw.handoff.try_route_text(True) and '--originals "<folder>"' in vw.handoff.try_route_text(True)
 

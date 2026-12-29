@@ -241,6 +241,7 @@
     "The operator's word for the others is needed only when a first set did not pass",
     "A still whose check failed is made again once, without asking.",
     "Background music is the operator's choice and is never needed for the film",
-    "Never ask them for seconds, a cause or a way to correct"
+    "Never ask them for seconds, a cause or a way to correct",
+    "no camera copies by default"
   ]
 }
