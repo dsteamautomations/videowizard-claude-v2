@@ -132,6 +132,7 @@ def test_r1_prepare_exposes_client_images_and_share(monkeypatch):
     session = _base_session()
 
     monkeypatch.setattr(V, 'session_of', lambda *a, **k: session)
+    monkeypatch.setattr(V, 'gaps_source', lambda s, o: session['source'])   # ticket 135: prepare reads the master's gaps each time; this test's master is a stand-in
     monkeypatch.setattr(V, 'first_cut_events', lambda s, o: session['first_cut_events'])
     monkeypatch.setattr(V, 'client_images_for_visuals', lambda o, r: session['client_images'])
     monkeypatch.setattr(V, 'gap_neighbours', lambda s, o: {})

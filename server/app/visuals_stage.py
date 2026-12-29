@@ -225,6 +225,15 @@ def clip_logs(store, outputs):
 
 def prepare(conn, store, user, run, outputs):
     session = session_of(store, run, outputs, create=True)
+    changed = None
+    fresh = gaps_source(store, outputs)   # ticket 135 (VW-48, 29 Dec 2026): before, the gaps were read once, when this record was first made; a master recorded again was never read
+    frames = lambda src: {g: (v['start_frame'], v['end_frame']) for g, v in src['gaps'].items()}
+    if (fresh['plan_digest'], frames(fresh)) != (session['source'].get('plan_digest'), frames(session['source'])):
+        was, now = frames(session['source']), frames(fresh)
+        if was != now:
+            changed = {'gaps_before': len(was), 'gaps_now': len(now), 'removed': [g for g in was if g not in now], 'added': [g for g in now if g not in was],
+                       'moved': [g for g in now if g in was and was[g] != now[g]]}
+        session['source'] = fresh
     new = not session.get('updated_at') and not session.get('cap_inr') and not session.get('cap_from')   # never saved (save_session stamps it) and no limit yet: read from the session itself, never from a second storage call that may fail
     if new or session.get('cap_from') == 'length':   # design/207: a new film's limit follows its length and only ever rises with it; a film in progress and the owner's figure are left alone
         session.update(cap_inr=max(float(session.get('cap_inr') or 0), cap_for(film_seconds(session, outputs))), cap_from='length')
@@ -263,7 +272,11 @@ def prepare(conn, store, user, run, outputs):
     return {'package': pk, 'gaps': list(session['source']['gaps']), 'library_version': session['library_version'], 'footage': (footage_view(session, outputs) or {}).get('line'),
             'client_images_count': len(session['client_images']), 'client_photo_share': client_share,   # design/226 R1
             'cap_inr': cap_of(session), 'cap_from': session.get('cap_from') or 'older',   # design/207: the film's cost limit, told here so no instruction types a figure
-            'next': 'settle the treatment with the operator and record it (`vw visuals treatment`), then write the plan (out/visual-plan.json, `vw visuals check`)'}   # design/124 A4 item 1
+            **({'master_changed': changed} if changed else {}),
+            'next': (f"the master was recorded again: the film now has {changed['gaps_now']} gaps (before: {changed['gaps_before']}"
+                     + (f"; gone: {', '.join(changed['removed'])}" if changed['removed'] else '') + (f"; new: {', '.join(changed['added'])}" if changed['added'] else '')
+                     + (f"; longer, shorter or moved: {', '.join(changed['moved'])}" if changed['moved'] else '') + '). Work only from these gaps. ' if changed else '')
+                    + 'settle the treatment with the operator and record it (`vw visuals treatment`), then write the plan (out/visual-plan.json, `vw visuals check`)'}   # design/124 A4 item 1
 
 
 def gap_timing(store, run, gaps, fps):
