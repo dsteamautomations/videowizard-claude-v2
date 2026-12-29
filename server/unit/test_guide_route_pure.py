@@ -200,7 +200,7 @@ def test_a_verdict_needs_the_frames_and_the_current_scene(film):
     assert 'not ready yet' in refused(lambda: GD.verdict(conn, store, OTHER, NEW, [], 'VS1', sha, True, looks))
     frames_back(store, conn)
     assert 'The scene changed' in refused(lambda: GD.verdict(conn, store, OTHER, NEW, [], 'VS1', 'f' * 64, True, looks))
-    assert 'passes only when every look passes' in refused(lambda: GD.verdict(conn, store, OTHER, NEW, [], 'VS1', sha, True, [{'look': 'a', 'pass': False}]))
+    assert 'passes when no look fails' in refused(lambda: GD.verdict(conn, store, OTHER, NEW, [], 'VS1', sha, True, [{'look': 'a', 'pass': False}]))
 
 
 def test_a_pass_queues_the_render_once_and_a_fail_does_not(film):

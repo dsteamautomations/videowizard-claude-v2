@@ -39,23 +39,26 @@ def real_ago(minutes):
 
 
 def made(box, minutes, *shots):
-    """Each of these things (all six of the film when none is named) was made and checked `minutes` ago: the newest time recorded on it."""
+    """Each of these things (all six of the film when none is named) was made and checked `minutes` ago: the newest time recorded on it.
+    Lighter checks T6.2 (SK, 29 Dec 2026): a still's 15 minutes count from when its picture was made (`ready_at`, stamped by the worker on every
+    picture Claude checks; a still with none counts from the plan's last version, as before), a step's from its look as before; so both are set here. Until then: only the look's time, with `ready_at` an hour older."""
     for sid in shots or (*PICS, *DRAWN):
         for rid in PICS.get(sid, ()):
             r = box['s']['references'][rid]
             r.setdefault('look', look()(r['sha256']))   # k3 too (in the fixture its look never came and its question is open)
-            r['look']['at'] = ago(minutes)
-            for k in ('ready_at', 'asked_at'):
-                if k in r:
-                    r[k] = ago(max(minutes, 0) + 60)
+            r['look']['at'] = r['ready_at'] = ago(minutes)
+            if 'asked_at' in r:
+                r['asked_at'] = ago(minutes)
         for j in box['jobs']:
             if j['id'] == DRAWN.get(sid):
                 j['created_at'] = ago(minutes)
 
 
 def slow(box, touched=1):
-    """S4's picture is made and waits for Claude's check; the assistant touched it `touched` minutes ago, so it never counts as "not moving"."""
-    box['s']['references']['k4'].update(status='candidate', sha256='d' * 64, asked_at=real_ago(touched))
+    """S4's picture is being made; the assistant touched it `touched` minutes ago, so it never counts as "not moving".
+    Lighter checks T6 (SK, 29 Dec 2026): a still that is made and waits only for Claude's check is no longer a slow thing (it is shown when
+    made), so the slow thing of these tests is a still being made. Until then: S4's picture was made and waited for Claude's check."""
+    box['s']['references']['k4'].update(status='generating', sha256=None, asked_at=real_ago(touched))
     box['s']['references']['k4'].pop('look', None)
 
 
@@ -74,7 +77,7 @@ def names(pg):
 
 # ---------- the fault, and the rule ----------
 
-def test_ready_things_that_waited_30_minutes_are_given_while_another_is_still_being_checked(server):
+def test_ready_things_that_waited_30_minutes_are_given_while_another_is_still_being_made(server):   # T6: "being made"; until then "being checked"
     made(server, 31)
     slow(server)
     six = P.expected(server['s'], server['p'], server['jobs'])
@@ -166,11 +169,17 @@ def test_everything_made_is_shown_at_once_whatever_its_age(server):
 
 # ---------- edge cases ----------
 
-def test_a_picture_made_but_not_checked_is_never_given_however_old(server):
+def test_a_still_made_but_not_checked_is_given_by_the_same_rule_as_the_checked_ones(server):
+    """Lighter checks T6.1, T6.2 (SK, 29 Dec 2026). Until then: `test_a_picture_made_but_not_checked_is_never_given_however_old` (a still with no
+    look was never given while it waited for Claude's check)."""
     made(server, 31)
-    slow(server, touched=45)
-    server['s']['references']['k4b'] = ref('k4b', shot_id='S4', status='generating', sha=None)   # busy, so not "not moving"
-    assert 'S4' not in cards(server) and not any('kiln at dusk' in n for n in names(emit(server)))
+    server['s']['references']['k5'].update(status='generating', sha256=None)                 # another thing is still being made: the page is not complete
+    k4 = server['s']['references']['k4']
+    k4.update(status='candidate', sha256='d' * 64, ready_at=ago(14))
+    k4.pop('look', None)
+    assert 'S4' not in cards(server)                                        # made 14 minutes before the mark: its card waits for the next quarter hour
+    k4['ready_at'] = ago(16)
+    assert 'S4' in cards(server) and any('kiln at dusk' in n for n in names(emit(server)))   # given with no look: its card says the check has not come yet
 
 
 def test_a_thing_sent_back_gets_no_card_until_its_new_picture_is_checked_and_its_clock_starts_again(server):
@@ -180,10 +189,12 @@ def test_a_thing_sent_back_gets_no_card_until_its_new_picture_is_checked_and_its
     refs['k1'].update(status='rejected', rejection={'notes': 'the building is too tall', 'at': ago(40)})
     refs['k1b'] = ref('k1b', shot_id='S1', status='generating', sha=None)
     assert cards(server) == ['D1', 'D2', 'G1', 'S2', 'S3']
-    refs['k1b'].update(status='candidate', sha256='e' * 64, look=look()('e' * 64))
+    refs['k1b'].update(status='candidate', sha256='e' * 64, look=look()('e' * 64), ready_at=ago(3))
     refs['k1b']['look']['at'] = ago(3)                                       # made again and checked 3 minutes ago
     assert 'S1' not in cards(server)
     refs['k1b']['look']['at'] = ago(31)
+    assert 'S1' not in cards(server)                                         # T6.2 (29 Dec 2026): never from the look. Until then: the look's time gave the card
+    refs['k1b']['ready_at'] = ago(31)
     assert 'S1' in cards(server)
 
 
@@ -215,19 +226,24 @@ def test_the_list_of_step_6_marks_only_made_and_checked_things_as_waited(server)
     slow(server, touched=20)
     six = {i['id']: i for i in P.expected(server['s'], server['p'], server['jobs'])}
     assert [k for k, i in six.items() if i.get('waited')] == ['D1', 'D2', 'S1', 'S2', 'G1', 'S3']
-    assert six['S4']['state'] == P.STATE['checking'] and not six['S4'].get('stuck') and not six['S4'].get('waited')
+    assert six['S4']['state'] == P.STATE['making'] and not six['S4'].get('stuck') and not six['S4'].get('waited')   # T6: the slow thing is being made; until then 'being checked by Claude'
     assert not six['S5'].get('waited')                                      # could not be made: no card
 
 
-def test_a_picture_claude_never_looked_at_is_offered_after_30_minutes_and_its_clock_runs_from_when_it_was_asked(server):
-    """C3 (the older rule, unchanged): a picture whose look never comes is offered "not checked" after PICTURE_LOOK_MINUTES; it was made that long
-    ago, so it is in the group of the next half hour."""
+def test_a_still_claude_never_looked_at_is_given_by_when_it_was_made_and_says_not_checked_after_30_minutes(server):
+    """Lighter checks T6 (SK, 29 Dec 2026): a still's card never waits for the look; its clock runs from when it was made. After
+    PICTURE_LOOK_MINUTES from the first ask its card says "not checked", as before. Until then
+    (`test_a_picture_claude_never_looked_at_is_offered_after_30_minutes_and_its_clock_runs_from_when_it_was_asked`): hidden for those 30 minutes."""
     made(server, 31)
-    slow(server)
-    server['s']['references']['k4']['asked_at'] = ago(P.PICTURE_LOOK_MINUTES + 1)
+    k4 = server['s']['references']['k4']
+    k4.update(status='candidate', sha256='d' * 64, ready_at=ago(16), asked_at=ago(P.PICTURE_LOOK_MINUTES + 1))
+    k4.pop('look', None)
     server['s']['references']['k5'].update(status='generating')             # another thing is still being made
     six = {i['id']: i for i in P.expected(server['s'], server['p'], server['jobs'])}
-    assert six['S4']['state'] == P.STATE['done'] and six['S4'].get('waited') and 'S4' in cards(server)
+    assert six['S4']['state'] == P.STATE['done'] and six['S4'].get('waited') and six['S4'].get('unchecked') and 'S4' in cards(server)
+    assert P.check_view(server['s'], k4, server['p'])['head'].startswith("Not checked: Claude's check did not come within 30 minutes")
+    k4['asked_at'] = ago(1)                                                  # asked a minute ago: the card is given all the same
+    assert 'S4' in cards(server) and P.check_view(server['s'], k4, server['p'])['head'] == P.W['coming']
 
 
 # ---------- VW-29 on 7 Dec: 36 ready cards behind six things ----------
@@ -240,7 +256,7 @@ def vw29(box, monkeypatch, ready=45):
     for n in range(1, 23):
         sid = f'ST{n:02d}'
         shots.append(_shot(sid, 'still', 100 * n, f'Still {n}'))
-        refs.append(ref(f'p{n:02d}', shot_id=sid, sha=f'{n:02d}' * 32, look={**look()(f'{n:02d}' * 32), 'at': ago(ready)}))
+        refs.append(ref(f'p{n:02d}', shot_id=sid, sha=f'{n:02d}' * 32, ready_at=ago(ready), look={**look()(f'{n:02d}' * 32), 'at': ago(ready)}))   # T6.2: a still's clock is `ready_at`
     for n in range(1, 15):
         sid, sha = f'DR{n:02d}', f'{50 + n}' * 32
         shots.append(_shot(sid, 'drawn', 3000 + 100 * n, f'Drawing {n}'))

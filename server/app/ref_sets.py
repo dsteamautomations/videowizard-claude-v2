@@ -42,18 +42,22 @@ REST_RULE = "design/220: every first set passed Claude's check, so the other set
 REST_BY_RULE = 'Every first set passed your look: the other {n} ordered by the server, with no question to the operator.'
 REST_HELD = "The other sets wait for the operator's word: {why}."
 HELD_WHY = {'fault': 'your look did not say use for {names}', 'unmade': '{names} could not be made', 'unchecked': '{names} could not be checked',
+            'late': 'your look at {names} did not come in time',   # lighter checks, T5 (D4): a set of the round was shown to the operator as not checked
             'limit': 'the film has reached the limit its owner set'}
 ALL_MAKING = '{k} set(s) are being made. Wait: `vw visuals status --wait 900`.'
 SETS_LOOK = ('The sets are back. Look at them before the operator does: `vw visuals round --looks` lists them, fetches the pictures and says how to judge them and the '
              "shape of the file to send (`how`, in work/visuals/sets/looks.json); every line of every picture's check list gets its answer. "
              'With more than 5 sets start `vw-set-look` helpers, about 5 sets each, each given its group name, '
              "its element ids, the run folder's path and the tool's command line; with 5 sets or fewer, look yourself. Each records its looks: `vw visuals round --looks <file>`. "
-             'No set is shown to the operator before its look is recorded.')
+             'A set whose look does not come within 30 minutes is shown to the operator as not checked; its look stays due.')   # lighter checks, T5. Older way: 'No set is shown to the operator before its look is recorded.'
 SETS_MAKING = 'The sets are being made. Wait for them (`vw visuals status --wait 900`); then look at them before the operator does (`vw visuals round --looks`).'
 ROUND_STEP1 = 'The reference round is at step 1: the operator answers it on the page (`vw visuals page`); in the chat (`vw visuals next`) only where the page cannot be shown.'
 ROUND_STEP2 = 'The reference round is with the operator: its lines are on the page (`vw visuals page`).'
 ROUND_DONE = 'The reference round is complete: the approved sets and the footage pictures taken are the references.'
-SETS_PAGE = 'Every set has its look. Run `vw visuals page`: the operator judges the sets there, in one visit.'
+PAGE_GO = 'Run `vw visuals page`: the operator judges the sets there, in one visit.'
+SETS_PAGE = 'Every set has its look. ' + PAGE_GO
+# lighter checks, T5 (SK, 29 Dec 2026): the look of a set shown as not checked stays owed, and every `then` says so
+SETS_OWED = '{n} set(s) still wait for your look (`vw visuals round --looks`): the operator sees them as not checked meanwhile.'
 REWRITE_DUE = ("{n} set(s) wait for your rewrite: {things}. For each, write the request again from the operator's words, the check and your look: out/round-rewrites.json, "
                'rows {{element_id, prompt}}. Send it: `vw visuals round --rewrite out/round-rewrites.json`. The sets are made then, not before.')
 REWRITE_WORDS, REWRITE_NO_WORDS = '{eid} ("{words}")', '{eid} (no words: from the check and your look)'
@@ -122,9 +126,9 @@ LOOK_HOW = {
                  'the subject. A way of working as the action or the change itself: hands and a tool are allowed, never required, and no face. Lettering only where the description names it.'),
     'file': {'by': 'helper | assistant',
              'sets': [{'element_id': '<the element id>', 'set': '<the set id of this listing>', 'recommend': 'use | remake | doubt',
-                       'golden': '<with use: the id of the picture every shot starts from; null for a person, and with remake or doubt>', 'reason': '<one line, at most 300 characters>',
+                       'golden': '<with use: the id of the picture every shot starts from; null for a person, and with remake or doubt>', 'reason': '<with remake or doubt: one line, at most 300 characters; with use it may be left out>',
                        'chose': '<one line, at most 300 characters: what the image model chose>', 'aside': '<one line, at most 300 characters: what it set aside>',
-                       'pictures': [{'ref': '<the picture id>', 'view': '<its view>', 'verdict': 'pass | weak | fail', 'seen': '<one line: what you saw, at most 300 characters>',
+                       'pictures': [{'ref': '<the picture id>', 'view': '<its view>', 'verdict': 'pass | weak | fail', 'seen': '<with weak or fail: one line of what you saw, at most 300 characters; with pass it may be left out>',
                                      'lines': [{'id': "<the id of a line of this picture's `lines`>", 'pass': 'true | false | "na"',
                                                 'seen': '<with a fail, with "na" (why it does not apply) and with a pass of a line marked `say`: one plain sentence of what you saw, at most 300 characters>'}],
                                      'not_checked': '<only for a picture you could not open: why, in one line; it then needs no verdict, seen or lines>'}]}]},
@@ -143,9 +147,12 @@ FIRST_TOO_MANY = '{n} rows are marked `first`: at most {max} sets are made in th
 CLEAN_NO_FRAME = '{eid} has no footage picture: a clean set is made from one. Have a set made, or say it needs no reference.'
 SET_NO_LOOK = '{eid}: its set has no recorded look yet: it is not shown or answered before (`vw visuals round --looks`).'
 LOOK_SET_UNKNOWN = '{eid}: {set} is not its set now (it was made again, or never made): list the sets to look at again (`vw visuals round --looks`).'
+LOOK_ANSWERED = '{eid}: its set is already answered by the operator; nothing to do.'   # lighter checks, T5: a late look. Older way: LOOK_SET_UNKNOWN
 LOOK_PICTURES = '{eid}: every picture of the set needs its look; missing: {missing}.'
 LOOK_VERDICT = '{eid}: the verdict of a look is pass, weak or fail, and the recommendation is use, remake or doubt.'
-LOOK_SEEN = '{eid}: a look says in one line what was seen, at most {max} characters, and the recommendation gives its reason.'
+# lighter checks, T7 (SK, 29 Dec 2026): the sentence only on a fail or a doubt. Older way: 'a look says in one line what was seen ... and the recommendation gives its reason', on a pass and on use too
+LOOK_SEEN = ('{eid}: a picture that is weak or fail says in one line what was seen (`seen`), and remake or doubt gives its reason (`reason`); a line given, '
+             'and the why of `not_checked`, is at most {max} characters.')
 LOOK_GOLDEN = '{eid}: the picture proposed as the starting picture is not a picture of this set.'
 LOOK_MODEL = ("{eid}: the pictures of this set carry the image model's notes: say what it chose (`chose`) and what it set aside (`aside`), one line each, at most {max} characters.")
 # design/214: the check of a set is answered line by line in the look
@@ -969,6 +976,67 @@ def looked(session, eid, row):
         p.get('look') and (judged or 'lines' in p['look'] or p['look'].get('not_checked')) for p in _pictures(session, eid, row, ('candidate',)))
 
 
+def shown_late(session, eid, row, now=None):
+    """Lighter checks, T5 (SK, 29 Dec 2026): the set the row holds was shown to the operator as "not checked": its look had not come
+    `pictures.PICTURE_LOOK_MINUTES` after Claude was first asked to look at it (`asked_at` on its pictures, `asked`). A look that came later
+    does not undo it (D4: the second go is then the operator's)."""
+    from . import pictures
+
+    def late(p):
+        look = p.get('look')
+        when = pictures._at(look, 'at') if look else now
+        return (not look or when is not None) and pictures.late(p, when)
+    pics = _pictures(session, eid, row)
+    return bool(pics) and all(late(p) for p in pics)
+
+
+def offered(session, eid, row, now=None):
+    """Lighter checks, T5: a made set is shown to the operator and answered: its look is complete (`looked`), or it did not come in time
+    (`shown_late`: shown as "not checked"; the look stays owed, `_due`). Older way: only with its look, with no time limit."""
+    return looked(session, eid, row) or shown_late(session, eid, row, now)
+
+
+def asked(session, listed=False):
+    """Lighter checks, T5 (D3): the first time the server asks Claude for the look of a set (`next`, status, `looks_due`), its pictures get
+    `asked_at`, as a picture of step 6 does (`pictures.asked`). A set made again is new pictures: a new time. True when the session changed.
+    Review of 29 Dec 2026: while a set is still being made, `next` and status say "wait" and ask for no look, so they start no time; only the
+    list of looks due (`listed`) does, for the sets it hands to Claude. (Until then: any of the three, also while the round was 'making'.)"""
+    rd = session.get('round')
+    if not V.round_v2(session) or rd.get('pass') == 1:
+        return False
+    from . import pictures
+    new = [p for eid, r in _due(session, rd) for p in _pictures(session, eid, r, ('candidate',)) if not p.get('asked_at')] if listed or state(session, rd) != 'making' else []
+    for p in new:
+        p['asked_at'] = pictures._now().isoformat()
+    return bool(new) | keep_late(session)
+
+
+def keep_late(session):
+    """Review of 29 Dec 2026 (D4, T5.5, T5.8): the round remembers each first set that was shown as "not checked" (`late_shown`), so the rule
+    of the second go (`rest_by_check`) never orders the other sets by itself in that round, also after that set is answered, made again or its
+    looks are cleared. Called when the server is asked (`asked`) and before anything changes the pictures a row holds (`visuals_stage`'s record
+    of the operator's answers, its `set_aside`, `reject_reference` and `likeness`, scripts/clear_set_looks.py). Only a round with a second go
+    still to order gets the mark: the stored list `rest`, also while the sets in it are set aside for now, since one brought back is ordered by
+    the same rule (second read of 29 Dec 2026; until then `rest_of`, so nothing was kept meanwhile). A round of today has an empty list. True
+    when the session changed.
+    (Until then: read from the pictures the row holds now, `shown_late`, so a set made again lost it and the others were ordered, paid.)"""
+    rd = session.get('round') or {}
+    if not V.round_v2(session) or rd.get('pass') == 1 or rd.get('go', 1) != 1 or not rd.get('rest'):
+        return False
+    late = sorted(set(rd.get('late_shown') or []) | {eid for eid, r in _sets(rd) if shown_late(session, eid, r)})
+    if late == (rd.get('late_shown') or []):
+        return False
+    rd['late_shown'] = late
+    return True
+
+
+def owed(session):
+    """Lighter checks, T5: SETS_OWED while a set shown as "not checked" still waits for its look; '' otherwise."""
+    rd = session.get('round')
+    n = sum(1 for eid, r in _due(session, rd) if shown_late(session, eid, r)) if V.round_v2(session) and rd.get('pass') != 1 else 0
+    return SETS_OWED.format(n=n) if n else ''
+
+
 def _sets(rd):
     return [(eid, r) for eid, r in rd['elements'].items() if r.get('set') and not r.get('ignored') and not r.get('from_footage')]
 
@@ -986,7 +1054,7 @@ def state(session, rd):
     sets = _sets(rd)
     if any(V._set_rows(session, eid, r['set'], ('generating',)) for eid, r in sets):
         return 'making'
-    if any(V._set_rows(session, eid, r['set']) and not looked(session, eid, r) for eid, r in sets):
+    if any(V._set_rows(session, eid, r['set']) and not offered(session, eid, r) for eid, r in sets):   # lighter checks, T5: a set shown as not checked no longer holds the round
         return 'looking'
     if any(r.get('rewrite_due') and not r.get('ignored') for r in rd['elements'].values()):
         return 'rewrite'
@@ -1007,8 +1075,9 @@ def then_of(session):
     if at == 'looking':
         return SETS_LOOK
     if at == 'rewrite':
-        return rewrite_due(session)
-    return SETS_PAGE if at == 2 and any(V._set_rows(session, eid, r['set']) for eid, r in _sets(rd)) else None
+        return ' '.join(x for x in (owed(session), rewrite_due(session)) if x)
+    page = at == 2 and any(V._set_rows(session, eid, r['set']) for eid, r in _sets(rd))
+    return (owed(session) + ' ' + PAGE_GO if owed(session) else SETS_PAGE) if page else None
 
 
 def rewrite_due(session):
@@ -1023,7 +1092,7 @@ def rewrite_due(session):
 def status_of(session):
     """The one sentence `vw visuals status` says of a v2 round, by its state (design/211 review, N1): the tool prints it and no line of its own."""
     at = state(session, session['round'])
-    return then_of(session) or {1: ROUND_STEP1, 'making': SETS_MAKING, 'complete': ROUND_DONE}.get(at, ROUND_STEP2)
+    return then_of(session) or ' '.join(x for x in (owed(session), {1: ROUND_STEP1, 'making': SETS_MAKING, 'complete': ROUND_DONE}.get(at, ROUND_STEP2)) if x)
 
 
 # ---------- the round file: a new round, and one sent again ----------
@@ -1216,7 +1285,8 @@ def _line_fault(eid, pic, sent):
 
 
 def _due(session, rd):
-    return [(eid, r) for eid, r in _sets(rd) if V._set_rows(session, eid, r['set']) and not looked(session, eid, r)]
+    # lighter checks, T5: a set shown as not checked stays here until its look comes; one the operator has answered meanwhile (its correction waits) is owed no look
+    return [(eid, r) for eid, r in _sets(rd) if V._set_rows(session, eid, r['set']) and not looked(session, eid, r) and not r.get('rewrite_due')]
 
 
 def looks_due(store, run, outputs):
@@ -1238,6 +1308,8 @@ def looks_due(store, run, outputs):
             return sized(store, key, 'zoom', mark) if key else None   # defect 55: the copy of this content, never one made of an earlier picture under the same key
         except Exception:   # a picture that cannot be shrunk is read at its full size
             return key
+    if asked(session, listed=True):   # lighter checks, T5: Claude is asked from now; the route holds the run's lock
+        V.save_session(store, run, session)
     sets = []
     for eid, row in _due(session, rd):
         element = _element(plan, eid) or {'id': eid}
@@ -1277,7 +1349,9 @@ def round_looks(store, user, run, outputs, sets, by):
         mine = [looks[p['id']] for p in pics if p['id'] in looks and not one(looks[p['id']].get('not_checked'))]   # design/214: a picture not checked has no verdict
         off = [looks[p['id']] for p in pics if p['id'] in looks and one(looks[p['id']].get('not_checked'))]
         model = {k: one(s.get(k)) for k in ('chose', 'aside')} if isinstance(s, dict) else {}
-        if not pics:
+        if row.get('set') and row['set'] == s.get('set') and (row.get('rewrite_due') or (not pics and V._set_rows(session, eid, row['set'], ('approved', 'rejected')))):
+            refused[eid] = LOOK_ANSWERED.format(eid=eid)   # lighter checks, T5: a late look for a set the operator already answered: nothing changes
+        elif not pics:
             refused[eid] = LOOK_SET_UNKNOWN.format(eid=eid, set=s.get('set'))
         elif missing:
             refused[eid] = LOOK_PICTURES.format(eid=eid, missing=', '.join(missing))
@@ -1285,7 +1359,8 @@ def round_looks(store, user, run, outputs, sets, by):
             refused[eid] = LOOK_NOT_CHECKED.format(eid=eid, pic=next(str(l.get('view') or l.get('ref')) for l in off if l.get('verdict') or l.get('lines')))
         elif s.get('recommend') not in RECOMMENDS or any(l.get('verdict') not in ref_find.VERDICTS for l in mine):
             refused[eid] = LOOK_VERDICT.format(eid=eid)
-        elif not one(s.get('reason')) or len(one(s.get('reason'))) > ref_find.SEEN_CHARS or any(not one(l.get('seen')) or len(one(l.get('seen'))) > ref_find.SEEN_CHARS for l in mine) \
+        elif (not one(s.get('reason')) and s['recommend'] != 'use') or len(one(s.get('reason'))) > ref_find.SEEN_CHARS \
+                or any((not one(l.get('seen')) and l['verdict'] != 'pass') or len(one(l.get('seen'))) > ref_find.SEEN_CHARS for l in mine) \
                 or any(len(one(l['not_checked'])) > ref_find.SEEN_CHARS for l in off):
             refused[eid] = LOOK_SEEN.format(eid=eid, max=ref_find.SEEN_CHARS)
         elif s.get('golden') and s['golden'] not in {p['id'] for p in pics}:
@@ -1295,16 +1370,19 @@ def round_looks(store, user, run, outputs, sets, by):
         elif any(_line_fault(eid, p, looks[p['id']]) for p in pics):
             refused[eid] = next(f for f in (_line_fault(eid, p, looks[p['id']]) for p in pics) if f)
         else:
-            at = _now()
+            # review of 29 Dec 2026: a look sent again keeps the time it was first recorded (`shown_late` compares that time with the first ask; until
+            # then a re-send after minute 30 turned a look that came in time into "did not come in time"); the same looks sent again change nothing
+            at = next((p['look']['at'] for p in pics if (p.get('look') or {}).get('at')), None) or _now()
             for p in pics:
                 l = looks[p['id']]
                 why, got = one(l.get('not_checked')), {a.get('id'): a for a in l.get('lines') or [] if isinstance(a, dict)}
-                p['look'] = {'who': who, 'at': at, 'view': one(l.get('view')) or p.get('view') or '', 'verdict': None if why else l['verdict'], 'seen': '' if why else one(l['seen']),
+                was = p.get('look')
+                p['look'] = {'who': who, 'at': at, 'view': one(l.get('view')) or p.get('view') or '', 'verdict': None if why else l['verdict'], 'seen': '' if why else one(l.get('seen')),
                              'trial': None, 'ref': p['id'],
                              **({'not_checked': why} if why else {'lines': [{'id': w['id'], 'check': w['check'], 'pass': got[w['id']]['pass'], 'seen': one(got[w['id']].get('seen'))}
                                                                              for w in check_lines(p)]})}
-                na += pictures.na_said(f"{eid}, {p.get('view') or p['id']}", p['look'])   # release 1, A5: for the run's log
-            row['set_look'] = {'who': who, 'at': at, 'set': row['set'], 'recommend': s['recommend'], 'golden': s.get('golden') or None, 'reason': one(s['reason']),
+                na += pictures.na_said(f"{eid}, {p.get('view') or p['id']}", p['look']) if p['look'] != was else []   # release 1, A5: for the run's log (once: not for the same look sent again)
+            row['set_look'] = {'who': who, 'at': at, 'set': row['set'], 'recommend': s['recommend'], 'golden': s.get('golden') or None, 'reason': one(s.get('reason')),
                                **({k: v for k, v in model.items() if v})}
             recorded.append(eid)
     V.save_session(store, run, session)
@@ -1357,7 +1435,10 @@ def rest_by_check(conn, store, user, run, outputs, out):
     if not V.round_v2(session) or rd.get('go', 1) != 1 or rd.get('rest_held') or not rest_of(rd) or state(session, rd) != 2:
         return out
     first, rest = first_sets(session, rd), rest_of(rd)
-    held = {k: first[k] for k in ('fault', 'unmade', 'unchecked') if first[k]}
+    # lighter checks, T5 (D4): once a first set was shown as not checked, the others wait for the operator's word, also when its late look says use; it is never called a fault of the look
+    keep_late(session)   # review of 29 Dec 2026: with the sets the round remembers (`late_shown`): a set made again since holds new pictures
+    late = list(rd.get('late_shown') or [])   # every one of them, also a set the operator has left out since (no first set any more)
+    held = {k: v for k, v in {**{k: [e for e in first[k] if e not in late] for k in ('fault', 'unmade', 'unchecked')}, 'late': late}.items() if v}
     if not held and not first['use']:
         return out   # no set of the first go was tried (a place waiting for its things): nothing to judge the method by
     if not held:
@@ -1400,7 +1481,7 @@ def rest_open(session, rd):
     if at not in ('making', 'looking'):
         return at in (2, 'rewrite')
     return all(makes(session, eid, r) > 1 for eid, r in _sets(rd)
-               if V._set_rows(session, eid, r['set'], ('generating',)) or (V._set_rows(session, eid, r['set']) and not looked(session, eid, r)))
+               if V._set_rows(session, eid, r['set'], ('generating',)) or (V._set_rows(session, eid, r['set']) and not offered(session, eid, r)))
 
 
 def round_rest(conn, store, user, run, outputs, quote):

@@ -1111,7 +1111,11 @@ def _pictures_answer(ctx, a, choice, words):
     # design/221: an answer on the page that opened is taken while a redo is made. The critic's point 2: the id carries the check as shown; an id of
     # a round written before the mark (0.118.0) is taken only while nothing of the item goes against its check, else it is stale and asked again
     # defect 111 (VW-40, 16 Dec 2026): first the card of this answer alone (`only`), then, when it is not found, every card, as before. Every card for every answer took 12 minutes for 77 answers
-    mine = lambda **only: next((i for i in CF._waiting_items({**ctx, 'page': True, **only}) if i.get('_line') and (i['id'] == a.get('item') or (i.get('_bare') == a.get('item') and not i.get('_against')))), None)
+    # lighter checks T6.5 (D14; SK, 29 Dec 2026): a still or the style sheet is shown before Claude's look, so its check as shown changes under a saved answer:
+    # the answer is taken under another mark too while nothing goes against the check, as the chat takes it (`chat_flow._match`). Older way: an id with an older mark was stale
+    said = str(a.get('item') or '')
+    bare = said.rsplit(':', 1)[0] if said.startswith('picture:') else said
+    mine = lambda **only: next((i for i in CF._waiting_items({**ctx, 'page': True, **only}) if i.get('_line') and (i['id'] == a.get('item') or (i.get('_bare') in (a.get('item'), bare) and not i.get('_against')))), None)
     item = mine(only=str(a.get('item') or '')) or mine()
     if not item:
         return None

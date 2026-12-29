@@ -74,5 +74,6 @@ def test_defect86_a_person_framed_on_the_hands_only_is_judged_on_what_shows():
     scene = (PLUGIN / "agents" / "vw-guide-scene.md").read_text(encoding='utf-8')
     assert "When BUILD.md says a person's head is outside the frame by the plan, look 2 is made on what the frames do show of that person" in check
     assert 'It fails when what shows points another way, or when BUILD.md does not say the head is outside the frame.' in check   # never a free pass
-    assert 'if a frame does not show it, the look fails with "not visible in the check frames"' in check   # the general rule stays
+    assert 'if the three check frames do not show it, answer `"not seen"`' in check   # the general rule, lighter checks T2 (29 Dec 2026). Before: 'the look fails with "not visible in the check frames"'
+    assert 'When BUILD.md does not say the head is outside the frame, that look fails, as above: it is not "not seen".' in check   # the hands-only shot whose notes are silent stays a fail
     assert 'the head is outside the frame by the plan, facing <what>' in scene   # the builder says it, so the checker can read it

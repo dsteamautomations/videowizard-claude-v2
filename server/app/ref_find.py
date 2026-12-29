@@ -57,7 +57,9 @@ TRIAL_LIMIT = '{max} trial frames were already taken for {eid}: choose among the
 TRIAL_UNKNOWN_CLIP = '{clip} at {at_s} s: not a clip of this run, or the time is outside it.'
 LOOK_UNKNOWN_TRIAL = 'No trial frame {trial} was taken for {eid}: a look is recorded only for a frame that was fetched (`vw visuals trial`).'
 LOOK_VERDICT = '{eid}: the verdict of a look is pass, weak or fail, not {verdict!r}.'
-LOOK_SEEN = '{eid}: a look says in one line what was seen, at most {max} characters.'
+# lighter checks, T7 (SK, 29 Dec 2026): the sentence only on a fail or a doubt. Older way: 'a look says in one line what was seen', on a pass too
+LOOK_SEEN = ('{eid}: a look that is weak or fail, or of a frame marked `closest`, says in one line what was seen (`seen`); a line given is at most {max} characters, '
+             'on a pass too.')
 LOOK_VIEW = '{eid}: a kept frame names its view.'
 KEEP_FAIL = '{eid}: frame {trial} has the verdict fail: it cannot be kept.'
 KEEP_LIMIT = '{eid}: at most {max} frames are kept for a thing, one per view.'
@@ -403,7 +405,7 @@ def _look_one(conn, store, user, run, outputs, doc, element, thing, by):
         trial = doc['trials'].get(tid) if isinstance(tid, str) else None
         V.need(trial and eid in trial['elements'], LOOK_UNKNOWN_TRIAL.format(trial=tid, eid=eid))
         V.need(isinstance(verdict, str) and verdict in VERDICTS, LOOK_VERDICT.format(eid=eid, verdict=verdict))
-        V.need(0 < len(seen) <= SEEN_CHARS, LOOK_SEEN.format(eid=eid, max=SEEN_CHARS))
+        V.need(len(seen) <= SEEN_CHARS and (seen or (verdict == 'pass' and not l.get('closest'))), LOOK_SEEN.format(eid=eid, max=SEEN_CHARS))   # T7.1: a pass needs no words, unless it is the closest frame
         if l.get('keep'):
             V.need(view, LOOK_VIEW.format(eid=eid))
             V.need(verdict != 'fail', KEEP_FAIL.format(eid=eid, trial=tid))

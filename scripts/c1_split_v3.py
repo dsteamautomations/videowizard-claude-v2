@@ -237,6 +237,16 @@ if __name__ == '__main__':
         prompt = ref_correction(prompt, parts)
         from d231_wording import apply as d231   # design/231, 24 Dec 2026 (row 646): the operator names the kind of fault in an AI video; the assistant asks which kind
         prompt = d231(prompt, parts)
+        from lighter_t6_wording import apply as lighter_t6   # lighter checks T6, 29 Dec 2026: a step 6 still and the style sheet are shown when made; their check is still due
+        prompt = lighter_t6(prompt, parts)
+        from lighter_t7_wording import apply as lighter_t7   # lighter checks, T7, 29 Dec 2026: a written sentence only on a fail or a doubt (the two helper files); nothing in v3.json changes
+        prompt = lighter_t7(prompt, parts)
+        from lighter_t5_wording import apply as lighter_t5   # lighter checks, T5, 29 Dec 2026: a set with no look after 30 minutes is shown as not checked
+        prompt = lighter_t5(prompt, parts)
+        from lighter_t2_wording import apply as lighter_t2   # lighter checks, T2, 29 Dec 2026: the layout checker answers "not seen"; nothing in v3.json changes
+        prompt = lighter_t2(prompt, parts)
+        from lighter_t3_wording import apply as lighter_t3   # lighter checks, T3, 29 Dec 2026: a failed still end-frame brings the operator's card; never redone by the assistant itself
+        prompt = lighter_t3(prompt, parts)
         from shortshots_wording import check as shortshots   # short shots and list items (VW-25 issues 3b and 2), 25 Nov 2026: the options and the master, not the visuals; v3.json holds its sentences
         shortshots(d)
         from d132_wording_v3 import apply_steps as d132   # design/132: the editor's package before the assembly

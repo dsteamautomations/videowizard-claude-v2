@@ -309,7 +309,7 @@ def test_closest_is_stored_only_when_nothing_is_kept():
 REFUSALS = [
     ('LOOK_UNKNOWN_TRIAL', lambda t: {'looks': [a_look('t00000000zzzz')]}, lambda t: {'eid': 'STREET', 'trial': 't00000000zzzz'}),
     ('LOOK_VERDICT', lambda t: {'looks': [a_look(t[0], 'good')]}, lambda t: {'eid': 'STREET', 'verdict': 'good'}),
-    ('LOOK_SEEN', lambda t: {'looks': [a_look(t[0], seen='  ')]}, lambda t: {'eid': 'STREET', 'max': 300}),
+    ('LOOK_SEEN', lambda t: {'looks': [a_look(t[0], 'weak', seen='  ')]}, lambda t: {'eid': 'STREET', 'max': 300}),   # lighter checks, T7 (29 Dec 2026): the sentence only on weak or fail; before: on a pass too (test_lighter_t7_find_pure)
     ('LOOK_SEEN', lambda t: {'looks': [a_look(t[0], seen='x' * 301)]}, lambda t: {'eid': 'STREET', 'max': 300}),
     ('LOOK_VIEW', lambda t: {'looks': [a_look(t[0], view=' ', keep=True)]}, lambda t: {'eid': 'STREET'}),
     ('KEEP_FAIL', lambda t: {'looks': [a_look(t[0], 'fail', keep=True)]}, lambda t: {'eid': 'STREET', 'trial': t[0]}),

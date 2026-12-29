@@ -22,13 +22,14 @@ import d220_wording_v3 as D220   # noqa: E402  (design/220: a later script still
 import d214_wording_v3 as D214   # noqa: E402  (design/214: a later script still: the check of a set is the look's)
 import seven_decisions_wording as SD   # noqa: E402  (SK's decisions of 11 Dec 2026, item 7: every set at once; these tests read the text as it was before it)
 import minor_edit_wording as MINOR   # noqa: E402  (Minor corrections as an edit, 25 Nov 2026: a later script still; it changes the sentences on step 2)
+import lighter_t5_wording as T5   # noqa: E402  (lighter checks, T5, 29 Dec 2026: a later script still; it replaces "The server shows the operator no set before its look."; these tests read the text as it was before it)
 
 OTHERS = ('`vw visuals elements` shows where each is seen', 'A clip frame is free and exact', 'never a blurred one for identity', 'The operator answers both steps on the page',
           'In the chat, one at a time (`vw visuals next`, section E)', "except the plugin's helpers the steps name")   # the anchors of parts A and C: never inside one of part B's
 
 
 def stage():
-    return REVIEW.before(LATER.before(D213.before(D214.before(D215.before(D216B.before(D220.before(MINOR.before(SD.before(next(s for s in json.loads((ROOT / 'server' / 'procedures' / 'v3.json').read_text(encoding='utf-8'))['stages'] if s['name'] == 'visuals'))))))))))   # design/216b changes a sentence of this script
+    return REVIEW.before(LATER.before(D213.before(D214.before(D215.before(D216B.before(D220.before(MINOR.before(SD.before(T5.before(next(s for s in json.loads((ROOT / 'server' / 'procedures' / 'v3.json').read_text(encoding='utf-8'))['stages'] if s['name'] == 'visuals')))))))))))   # design/216b changes a sentence of this script
 
 
 def applied():

@@ -5,6 +5,8 @@ Two parts, one source each:
   is v2 are no longer read by a model on the server. The server builds each picture's check list (`lines`), Claude answers every line
   (`looks_due`, `record_looks`), and a picture is offered to the operator only with its look recorded, or after PICTURE_LOOK_MINUTES as
   "not checked" (`offered`). The program's own measurements stay, as advice (`advice`).
+  Lighter checks T6 (SK, 29 Dec 2026): a still of a still shot and the style sheet are offered when made (`shown_when_made`); their look is
+  still owed and joins the card when it comes. Older way: they too were hidden until the look, or 30 minutes after Claude was first asked.
 - The lines of the step: one per item that waits (a question, the style sheet, a still, a graphic in steps, a drawn graphic), in the shape
   of design/217-contract.md section 3, built once here; the chat (`chat_flow._waiting_items`) says the same words from the same line.
 
@@ -80,8 +82,10 @@ W = {
     'held_short': 'It is shorter than its place in the film. Select uses it all the same.',
     # the check line (3.8)
     'pass': "Claude's check found nothing wrong", 'fail': "Claude's check found {problems}: {first}",
+    'pass_note': 'Passed, with 1 note', 'pass_notes': 'Passed, with {n} notes',   # lighter checks T9.4 (SK, 29 Dec 2026): every failed line is a "should" line
     'late': "Not checked: Claude's check did not come within {m} minutes. Judge it by eye.", 'unopened': 'Not checked: Claude could not open the picture. Judge it by eye.',
     'none': 'Not checked: no check was run on this picture. Judge it by eye.',
+    'coming': "Claude's check has not come yet. You can judge the picture by eye now; the check's notes are added here when they come.",   # lighter checks T6.3 (SK, 29 Dec 2026)
     # release 1, A5: the lines that did not apply, listed apart; a list where every line did not apply is not a check
     'na_head': '{n} lines did not apply', 'na_head_one': '1 line did not apply',
     'all_na': 'Not checked: every line of its list was answered "does not apply". Judge it by eye.',
@@ -118,7 +122,7 @@ W = {
     'help': ['Each line on the left needs one answer. Answer them in any order, then press Send my answers.',
              'A still is a picture that fills one shot of the film. A graphic in steps is shown as it plays: step 1, then step 2. A drawn graphic is a short video; its frames are one click away.',
              'Your footage before and after the shot is shown so you can judge whether the new picture fits between them. It needs no answer.',
-             'This page opens when everything of the step is made; before that, on each quarter hour, with what was made 15 minutes or more earlier. Claude checked each picture and drawing first.'],
+             'This page opens when everything of the step is made; before that, on each quarter hour, with what was made 15 minutes or more earlier. Claude checks each picture and drawing. A still or the style sheet may be shown before its check has come.'],   # T6.7. Before: 'Claude checked each picture and drawing first.'
     # design/221 phase 4 (rows 18, 19): what step 6 must make, each thing's state, the line of counts, the page at the end
     'page_later': 'The page opens when everything of step 6 is made; before that, on each quarter hour, with what was made 15 minutes or more earlier.',   # fix set 19.2: the 15 is SHOW_MINUTES
     'page_now': ('Everything of step 6 is made: the operator answers it on the page, in one visit: run `vw visuals page` instead; ask here only where the page '
@@ -210,6 +214,7 @@ PIC_LOOK_WORDS = ('{name}: the line "{check}" ({id}) needs one plain sentence of
 PIC_LOOK_NOT_CHECKED = ('{name}: `not_checked` is only for a picture that could not be opened, and then it carries no `lines`. This one carries both: take `not_checked` out if '
                         'the picture was checked, or the lines if it was not, and send the file again (`vw visuals pictures --looks <file>`).')
 PIC_LOOK_GONE = ('{name}: it is not a picture waiting for its check now (made again, answered, or changed): list the pictures again (`vw visuals pictures --looks`).')
+PIC_LOOK_ANSWERED = '{name}: already answered by the operator; nothing to do for this picture.'   # lighter checks T6.4 (SK, 29 Dec 2026): a look that comes after the operator's answer
 PIC_LOOK_NONE = 'No picture of this film waits for Claude\'s check: its reference round is not of the new kind, so its pictures keep the check of before.'
 LOOKS_DUE = "{n} picture(s) wait for Claude's check: run `vw visuals pictures --looks`."
 LOOKS_THEN = ("Look at each picture against its lines, as `how` says, write work/visuals/pictures/looks.json and send it (`vw visuals pictures --looks work/visuals/pictures/looks.json`). "
@@ -293,10 +298,11 @@ def claude_checks(session, ref, plan=None):
     return bool(V.round_v2(session) and ref.get('kind') in LOOK_KINDS and not ref.get('set'))
 
 
-def _line(check, pass_when, say=False):
+def _line(check, pass_when, say=False, weight=None):
+    # lighter checks T9.1 (SK, 29 Dec 2026): a "should" line carries its weight; a line with no weight is a must. The weight is no part of the id.
     # the critic's point 9: "a real face" changes its words when a person's permission is recorded (`face_line`): its id is of its name alone, so a look in progress is not refused
     lid = hashlib.sha1((check if check == 'a real face' else f'{check}|{pass_when}').encode('utf-8')).hexdigest()[:8]
-    return {'id': lid, 'check': check, 'pass_when': pass_when, **({'say': True} if say else {})}
+    return {'id': lid, 'check': check, 'pass_when': pass_when, **({'say': True} if say else {}), **({'weight': 'should'} if weight == 'should' else {})}
 
 
 def _scene_of(plan, session, ref):
@@ -370,13 +376,14 @@ def lines(session, plan, ref):
     style sheet's own lines, the original's list and two lines of a remade picture. Each line's id is made of its words.
     Release 1, A7: the fixed line "a real face" is asked as `face_line` says it for the picture's shot."""
     face = face_line(session, plan, _scene_of(plan, session, ref)[1])
-    own = [face if l['check'] == 'a real face' else l for l in image_check.lines_of(ref)]
     kind = ref.get('kind')
+    still = kind in ('keyframe', 'isolated') and V.made_for(session, ref) and not ref.get('set')   # a still picture of a shot
+    own = [face if l['check'] == 'a real face' else STILL_MERGED[l['check']] if still and l['check'] in STILL_MERGED else l for l in image_check.lines_of(ref)]   # T8: the merged lines, on a still of a shot only
     orig = session['references'].get(ref.get('fix_of') or '') if ref.get('fix_of') else None
     if orig:   # a remade picture is checked against its original's whole list, never a smaller one
         have = {l['check'] for l in own}
         own += [l for l in image_check.lines_of(orig) if l['check'] not in have]
-    out = [_line(l['check'], l['pass_when'], l['check'].startswith('drawn fact: ')) for l in own]
+    out = [_line(l['check'], l['pass_when'], l['check'].startswith('drawn fact: '), l.get('weight')) for l in own]
     if kind == 'style':
         palette = str((((plan or {}).get('foundation') or {}).get('graphic_style') or {}).get('palette') or '').strip()
         if palette:
@@ -389,8 +396,10 @@ def lines(session, plan, ref):
             _scene, shot = _scene_of(plan, session, ref)
             what = str((((shot or {}).get('states') or [{}] * n)[n - 1] or {}).get('what_appears') or '').strip() if shot and len(shot.get('states') or []) >= n else ''
             out.append(_line(f'step {n} adds its part', f"it adds what the plan's step {n} names" + (f' ({what})' if what else '') + f'; the rest is as step {n - 1}'))
-    elif kind in ('keyframe', 'isolated') and V.made_for(session, ref) and not ref.get('set'):
-        out += [_line(c, pw) for c, pw in STANDING_STILL_LINES]
+    elif still:
+        # T8.4 (D1): "bright and sharp enough" goes only from a step 6 still of a still shot (the pictures `shown_when_made` names); a picture made for an AI video
+        # or drawn shot, or for a shot the plan does not hold, keeps it, as before
+        out += [_line(c, pw) for c, pw in STANDING_STILL_LINES + (() if shown_when_made(session, ref, plan) else (START_BRIGHT,))]
         if scene_pictures(session, plan, ref):
             _scene, shot = _scene_of(plan, session, ref)
             if shot and V._has_figures(plan, shot):
@@ -495,19 +504,36 @@ def starts_failed(session, plan):
             for st in g.get('stills') or [] if start_retry_due(session, sh['id'], g, st)]
 
 
+def shown_when_made(session, ref, plan=None):
+    """Lighter checks T6.1 (SK, 29 Dec 2026): the pictures offered to the operator without waiting for Claude's look: the style sheet, and a still
+    picture made for a still shot of the plan. Every other picture (a step of a graphic, a part, a picture of the references step, a picture
+    made for an AI video or drawn shot), and a still whose shot the plan does not hold (or with no plan): as before."""
+    if ref.get('kind') == 'style':
+        return True
+    if ref.get('kind') not in ('keyframe', 'isolated') or ref.get('set') or not plan:
+        return False
+    shot = _scene_of(plan, session, ref)[1]
+    return bool(shot) and V.route_of(shot) == 'still'
+
+
 def offered(session, ref, plan=None, now=None):
     """C3: a picture Claude checks is offered with its look recorded, or PICTURE_LOOK_MINUTES after Claude was asked (as not checked).
-    A picture the model checked before the deploy, and any other picture: as before. Part D: never while it is made again by itself."""
+    A picture the model checked before the deploy, and any other picture: as before. Part D: never while it is made again by itself.
+    T6.1: a still of a still shot and the style sheet are offered when made; the look stays due (`due`)."""
     if not claude_checks(session, ref, plan) or older(ref):
         return True
     if retry_due(session, ref, plan):
         return False
-    return bool(looked(ref)) or late(ref, now)
+    return shown_when_made(session, ref, plan) or bool(looked(ref)) or late(ref, now)
 
 
 def due(session, plan, now=None):
     """The candidates that wait for Claude's look: checked by Claude, no look of their content yet. The ones past the time-out stay due: a look that comes before the operator's answer replaces "not checked"."""
-    return [r for r in session['references'].values() if r.get('status') == 'candidate' and r.get('sha256') and claude_checks(session, r, plan) and not older(r) and not looked(r)]
+    return [r for r in session['references'].values() if _due(session, plan, r)]
+
+
+def _due(session, plan, r):
+    return bool(r.get('status') == 'candidate' and r.get('sha256') and claude_checks(session, r, plan) and not older(r) and not looked(r))
 
 
 def stamp(session, plan):
@@ -528,13 +554,20 @@ START_ON_LAYOUT = ('on the layout', "every person and thing sits where the layou
 
 
 START_WHO = ('who and what', 'each person, thing and place in it is the one of the pictures sent as `parent`: the same face, build and clothes, the same object, the same place')   # the critic's point 6
-STANDING_STILL_LINES = (   # SK, 18 Dec 2026 (VW-40 fix 19): five standing questions on Step 6 still pictures of shots and Step 7 AI video start stills only
-    ('no film equipment in view', 'no camera, tripod, studio light, boom or microphone is in view unless the shot is meant to show filming'),
+# SK, 18 Dec 2026 (VW-40 fix 19): standing questions on Step 6 still pictures of shots and Step 7 AI video start stills only.
+# Lighter checks T8 (SK, 29 Dec 2026): two stand on both; "bright and sharp enough" only on the start still (D1: nothing else checks it before the paid take);
+# "no garbled writing" and "no film equipment in view" are merged into the fixed lines of these pictures (STILL_MERGED). Older way: five standing lines on both.
+STANDING_STILL_LINES = (
     ('subject not hidden', 'nothing in the foreground hides or blocks the main subject'),
-    ('bright and sharp enough', 'the main subject is bright and sharp enough to read clearly, unless the shot asks for a dark scene'),
-    ('no garbled writing', 'any writing in the picture is real, readable words matching what the shot asks for, with no garbled or invented lettering'),
     ('main thing complete', 'the main thing is complete, with no part missing among those the plan names and this framing brings into view'),
 )
+START_BRIGHT = ('bright and sharp enough', 'the main subject is bright and sharp enough to read clearly, unless the shot asks for a dark scene')
+STILL_MERGED = {   # T8.1 to T8.3: the words of two fixed lines on these pictures, under the names the operator knows; no weight, so both are must lines (D10). image_check.FIXED is not edited
+    'readable text': {'check': 'readable text', 'pass_when': 'no writing anywhere in the frame except the words the request or this list asks for; any writing that is asked for '
+                                                             'is real, readable words, with no garbled or invented lettering'},
+    'nothing extra': {'check': 'nothing extra', 'pass_when': 'nothing in the frame that the request did not ask for (a second person, a vehicle, a sign, a logo); no camera, tripod, '
+                                                             'studio light, boom, microphone or other film equipment in view, unless the shot is meant to show filming'},
+}
 
 
 def start_lines(session, plan, shot, still):
@@ -543,8 +576,8 @@ def start_lines(session, plan, shot, still):
     things among its inputs (the request's "What must be true", guide._drawn_facts); then the fixed lines of every made picture."""
     from . import guide
     return ([_line(*START_ON_LAYOUT), _line(*START_WHO, True)] + [_line('drawn fact: ' + f, f'the picture shows it as the approved drawings do: {f}', True) for f in guide._drawn_facts(session, still.get('inputs') or [])]
-            + [_line(l['check'], l['pass_when']) for l in (face_line(session, plan, shot) if l['check'] == 'a real face' else l for l in image_check.FIXED)]
-            + [_line(c, pw) for c, pw in STANDING_STILL_LINES])   # A7: the same face line as a still's; fix 19: and the five standing questions
+            + [_line(l['check'], l['pass_when']) for l in (face_line(session, plan, shot) if l['check'] == 'a real face' else STILL_MERGED.get(l['check'], l) for l in image_check.FIXED)]
+            + [_line(c, pw) for c, pw in STANDING_STILL_LINES + (START_BRIGHT,)])   # A7: the same face line as a still's; fix 19: the standing questions; T8: the merged lines, no weight (must)
 
 
 def starts_due(session, plan):
@@ -645,7 +678,7 @@ def looks_due(store, run, outputs, take_rows=None):
         out.append({'ref': r['id'], 'sha10': str(r['sha256'])[:10], 'kind': r.get('kind'), 'name': name_of(session, plan, r), 'shot_id': V.made_for(session, r),
                     **({'n': step_of(session, r)} if r.get('kind') == 'state' else {}), 'key': _big(store, session, r['id']),
                     'inputs': [{**i, 'key': _big(store, session, i['ref']) or made.get(i['ref'])} for i in inputs],   # ticket 129: a start picture made from an approved still: Claude's look is handed the still's file
-                    'request': (r.get('generation') or {}).get('prompt') or '', 'lines': lines(session, plan, r)})
+                    'request': (r.get('generation') or {}).get('prompt') or '', 'lines': [{k: v for k, v in l.items() if k != 'weight'} for l in lines(session, plan, r)]})   # T9.8: the helper is not told which lines are "should"
     for name, sh, g, st in starts_due(session, plan):   # release 1, A1: step 7's still: the picture, its overlay on the layout, the layout alone, the pictures it was made from
         out.append({'ref': st['id'], 'sha10': str(st['sha256'])[:10], 'kind': 'start', 'name': name, 'shot_id': sh['id'], 'key': st['key'],
                     'inputs': [{'ref': role, 'role': role, 'key': k} for role, k in (('overlay', st.get('overlay_key')), ('layout', (g.get('render') or {}).get('frame1_key'))) if k]
@@ -684,7 +717,8 @@ def _look(sha, want, sent, who, at):
     why = ' '.join(str(sent.get('not_checked') or '').split())
     got = {a.get('id'): a for a in sent.get('lines') or [] if isinstance(a, dict)}
     return {'who': who, 'at': at, 'sha256': sha,
-            **({'not_checked': why} if why else {'lines': [{'id': w['id'], 'check': w['check'], 'pass': got[w['id']]['pass'], 'seen': ' '.join(str(got[w['id']].get('seen') or '').split())} for w in want]})}
+            **({'not_checked': why} if why else {'lines': [{'id': w['id'], 'check': w['check'], 'pass': got[w['id']]['pass'], 'seen': ' '.join(str(got[w['id']].get('seen') or '').split()),
+                                                              **({'weight': 'should'} if w.get('weight') == 'should' else {})} for w in want]})}   # T9.1: the weight of a "should" line is kept with the look
 
 
 def na_said(name, look):
@@ -727,6 +761,10 @@ def record_looks(store, user, run, outputs, pictures, by, take_rows=None):
             continue
         r = session['references'].get(rid) or {}
         name = name_of(session, plan, r) if r else rid
+        if (r.get('status') in ('approved', 'rejected') and r.get('kind') != 'component' and (r.get('rejection') or {}).get('by') != 'server'
+                and p.get('sha10') and str(r.get('sha256'))[:10] == str(p['sha10'])[:10] and claude_checks(session, r, plan)):
+            refused[rid] = PIC_LOOK_ANSWERED.format(name=name)   # T6.4: the operator answered before the look came: a plain answer, nothing changes
+            continue
         if not (r.get('status') == 'candidate' and r.get('sha256') and claude_checks(session, r, plan) and str(r['sha256'])[:10] == str(p.get('sha10') or '')[:10] and p.get('sha10')):
             refused[rid] = PIC_LOOK_GONE.format(name=name)
             continue
@@ -802,22 +840,31 @@ def _view(state, head, by='', faults=(), passed=(), adv=(), show='first', passed
             **({'notes': list(notes)} if notes else {})}
 
 
-def look_view(ref, adv=(), now=None):
+def _pass_head(notes):
+    """T9.4: the head sentence of a check with no failed must line: "Passed, with N note(s)" when it has notes of the look."""
+    return W['pass'] if not notes else W['pass_note'] if len(notes) == 1 else W['pass_notes'].format(n=len(notes))
+
+
+def look_view(ref, adv=(), now=None, coming=False):
     """The check of a picture Claude looks at, from its look as it is now: a failed line is a problem; a line that does not apply (release 1, A5) is
-    neither a problem nor passed and is listed apart (`na`); a list where every line does not apply is not a check."""
+    neither a problem nor passed and is listed apart (`na`); a list where every line does not apply is not a check.
+    T6.3: `coming`: the picture is shown before its look (`shown_when_made`): until the look, or the 30 minutes, the card says the check has not come yet."""
     look = looked(ref)
     if look and look.get('not_checked'):
         return _view('not_checked', W['unopened'], adv=adv)
     if not look:
-        return _view('not_checked', W['late'].format(m=PICTURE_LOOK_MINUTES) if late(ref, now) else W['none'], adv=adv)
+        return _view('not_checked', W['late'].format(m=PICTURE_LOOK_MINUTES) if late(ref, now) else W['coming'] if coming else W['none'], adv=adv)
     rows = look.get('lines') or []
-    fails = [_say(l['check'], l.get('seen')) for l in rows if l.get('pass') is False]
+    # lighter checks T9 (SK, 29 Dec 2026): a failed line stored with the weight "should" is a note, not a failed check; a line with no weight (every line of a
+    # look stored before the change) is a must. Older way: every failed line of the look was a problem.
+    fails = [_say(l['check'], l.get('seen')) for l in rows if l.get('pass') is False and l.get('weight') != 'should']
+    notes = [_say(l['check'], l.get('seen')) for l in rows if l.get('pass') is False and l.get('weight') == 'should']
     passed = [_say(l['check'], l.get('seen') or l['check']) for l in rows if l.get('pass') is True]
     na = [_say(l['check'], l.get('seen')) for l in rows if l.get('pass') == V.NA]
     if all_na(look):
         return _view('not_checked', W['all_na'], W['by'].format(n=len(rows)), adv=adv, na=na)
-    return _view('fail' if fails else 'pass', W['fail'].format(problems=_problems(len(fails)), first=fails[0]) if fails else W['pass'],
-                 W['by'].format(n=len(rows)), fails, passed, adv, na=na)
+    return _view('fail' if fails else 'pass', W['fail'].format(problems=_problems(len(fails)), first=fails[0]) if fails else _pass_head(notes),
+                 W['by'].format(n=len(rows)), fails, passed, adv, na=na, notes=notes)
 
 
 def check_view(session, ref, plan=None, now=None):
@@ -825,7 +872,7 @@ def check_view(session, ref, plan=None, now=None):
     A film of before (round not v2) keeps its model's lines (`ref.check.lines`). States: pass, fail, not_checked, none."""
     adv = advice(ref)
     if claude_checks(session, ref, plan) and not older(ref):   # a picture the model checked before the deploy keeps that check
-        return look_view(ref, adv, now)
+        return look_view(ref, adv, now, shown_when_made(session, ref, plan))
     rows =[l for l in ((ref.get('check') or {}).get('lines') or []) if isinstance(l, dict)]
     if not rows:
         return _view('none', W['none'], adv=adv)
@@ -845,6 +892,9 @@ def steps_view(store, session, chain, plan=None, now=None):
     state = 'fail' if fails else 'not_checked' if any(v['state'] in ('not_checked', 'none') for v in views) else 'pass'
     head = (W['fail'].format(problems=_problems(len(fails)), first=fails[0][0].lower() + fails[0][1:]) if fails else
             next((v['head'] for v in views if v['state'] in ('not_checked', 'none')), W['pass']) if state == 'not_checked' else W['pass'])
+    notes = [f'Step {n}: {x}' for n, v in enumerate(views, 1) for x in v.get('notes') or []]   # T9: each step's failed "should" lines, as notes
+    if state == 'pass' and notes:
+        head = _pass_head(notes + alike)
     counts = [len((looked(r) or {}).get('lines') or []) for r in chain]
     by = W['by_steps'].format(ns=_and(counts)) if any(counts) else ''
     na = [f'Step {n}: {x}' for n, v in enumerate(views, 1) for x in (v.get('na') or {}).get('lines') or []]   # release 1, A5
@@ -853,7 +903,7 @@ def steps_view(store, session, chain, plan=None, now=None):
     if who:
         head, by = _named(head, who), ' '.join(f"Step {n}: {v['by']}" for n, v in enumerate(views, 1) if v['by'])
     names = [f'step {n}, {_name(f)}' for n, v in enumerate(views, 1) for f in v['faults']]   # release 1, B3: the short line names the step; two steps alike is a note
-    return {**_view(state, head, by, fails, passed, adv, na=na, notes=[W['alike'].format(a=a, b=b) for a, b in alike], names=names), **({'who': who} if who else {}), '_views': views, '_alike': alike}
+    return {**_view(state, head, by, fails, passed, adv, na=na, notes=notes + [W['alike'].format(a=a, b=b) for a, b in alike], names=names), **({'who': who} if who else {}), '_views': views, '_alike': alike}
 
 
 def alike_steps(store, chain):
@@ -1282,7 +1332,11 @@ def chat_text(line):
     c = line.get('check') or {}
     na = c.get('na') or {}   # release 1, A5: the lines that did not apply, one row: never among the faults
     said = c.get('short') or c.get('head')   # release 1, B3: the short line, a warning in full, the count of the lines that did not apply (the chat has no fold); a line with no short line says its head
-    rows = ([line['where']] if line.get('where') else []) + ([said] if said else []) + (c.get('faults') or [])[1 if c.get('state') == 'fail' and c.get('show') != 'all' and not c.get('short') else 0:6] \
+    # T9.2: the notes of Claude's look at a picture (a still, the style sheet, a graphic in steps), after the failed must lines. A drawn graphic's card is as
+    # before: the notes of its fact check are data for the page (design/221 row 11)
+    notes = [] if line.get('kind') == 'drawn' else [x for x in c.get('notes') or [] if x not in (c.get('advice') or [])][:6]
+    rows = ([line['where']] if line.get('where') else []) + ([said] if said else []) \
+        + (c.get('faults') or [])[1 if c.get('state') == 'fail' and c.get('show') != 'all' and not c.get('short') else 0:6] + notes \
         + ([na['head']] if na else []) + ([c['by']] if c.get('who') and c.get('by') and c.get('short') else []) \
         + (c.get('advice') or [])[:4] + ([line['finish']] if line.get('finish') else []) + ([line['held']] if line.get('held') else [])         + ([line['push']['say']] if line.get('push') else []) + ([line['holds']] if line.get('holds') else [])   # 9 Dec 2026: how a still moves in the film (`chat_flow._push_block`)
     return '\n'.join('- ' + r for r in rows if r)
@@ -1294,6 +1348,7 @@ STATE = {'none': 'not started', 'making': 'being made', 'checking': 'being check
          'held': 'held (needs a decision)', 'answered': 'answered', 'failed': 'could not be made',
          'stale': 'must be rendered again (the plan or the shared parts changed)'}   # design/221 (the critic's point 4)
 ORDER = ('done', 'answered', 'checking', 'making', 'stale', 'redo', 'held', 'failed', 'none')   # the order of the counts in the line
+UNCHECKED = 'made, not checked yet'   # lighter checks T6.7 (SK, 29 Dec 2026): a still shown before Claude's look, in the line of counts; its state stays STATE['done']
 GROUPS = (('drawn', 'Drawn graphics'), ('still', 'Stills'), ('steps', 'Graphics in steps'), ('component', 'Components'))
 COMPLETE = (STATE['done'], STATE['answered'], STATE['failed'])   # a thing that could not be made never keeps the page closed
 KIND_WORDS = {'drawn': 'kind_drawn', 'still': 'kind_still', 'steps': 'kind_steps', 'component': 'kind_component'}
@@ -1456,7 +1511,7 @@ def expected(session, plan, take_rows, now=None):
         kind = {'still': 'still', 'graphic_sequence': 'steps', 'drawn': 'drawn'}.get(V.route_of(sh))
         if not kind:
             continue
-        sid, job, due, turn = sh['id'], None, '', ('', '')
+        sid, job, due, turn, unchecked = sh['id'], None, '', ('', ''), False
         held = V.refs_waited(session, plan, sh) if kind == 'still' else []
         if sid in (session.get('selections') or {}) or sid in (session.get('assets') or {}):
             state, due = _selected_state(session, plan, sid, take_rows) if kind == 'drawn' and sid in (session.get('selections') or {}) else ('answered', '')   # F12
@@ -1467,6 +1522,7 @@ def expected(session, plan, take_rows, now=None):
         else:
             mine = [r for r in refs if r.get('kind') in (('keyframe', 'isolated') if kind == 'still' else ('state',)) and V.made_for(session, r) == sid and not r.get('set')]
             state = _pictures_state(session, plan, mine, now, len(sh.get('states') or []) if kind == 'steps' else 1)
+            unchecked = kind == 'still' and state == 'done' and any(_due(session, plan, r) for r in mine)   # T6.7: shown before its look: never counted as "made and checked"
         if kind == 'drawn' and state in ('none', 'making', 'checking', 'redo'):
             turn = V.drawn_turn(session, plan, gap, sh, shots)   # fix set A1.4: whose turn it is
             if turn == ('', '') and V.still_held(session, sid):
@@ -1483,10 +1539,13 @@ def expected(session, plan, take_rows, now=None):
             stuck = stuck_of(session, sid, STUCK['supplied' if kind == 'still' and sh.get('supplied') and state == 'none' else 'refs' if held and state == 'none' else state], made,
                              [j for j in take_rows or [] if j.get('unit') == sid], busy, now)
         else:   # fix set, section 19.2 (SK, 8 Dec 2026; VW-29: 36 ready cards behind six things): a thing made and checked SHOW_MINUTES before the clock's last quarter hour
-            late = STATE[state] == STATE['done'] and bool(stuck_of(session, sid, '', [r for r in refs if V.made_for(session, r) == sid], [j for j in take_rows or [] if j.get('unit') == sid], False,
+            # T6.2, T6.8 (D5; SK, 29 Dec 2026): a still's 15 minutes count from when its picture was made, never from the look or the ask, so a look
+            # or an ask that arrives later never withdraws a card. Older way (kept for a graphic in steps and a drawn graphic): the newest time of any kind
+            made = [{k: v for k, v in r.items() if k not in ('look', 'asked_at')} if kind == 'still' else r for r in refs if V.made_for(session, r) == sid]
+            late = STATE[state] == STATE['done'] and bool(stuck_of(session, sid, '', made, [j for j in take_rows or [] if j.get('unit') == sid], False,
                                                                    _show_mark(now or _now()), SHOW_MINUTES))
         out.append({'kind': kind, 'id': sid, 'name': V.coded(names, sid), 'state': STATE[state], **({'job': job} if job else {}), **({'due': due} if due else {}), **({'stuck': stuck} if stuck else {}),
-                    **({'waited': True} if late else {}),
+                    **({'waited': True} if late else {}), **({'unchecked': True} if unchecked else {}),
                     **({'supplied': sh['supplied']} if kind == 'still' and sh.get('supplied') else {}),   # release 3 (N4): it waits for the operator's own picture
                     **({'waits_for': [e.get('name') or e['id'] for e in held]} if held else {}),   # phase 2 part C: the things whose approved reference it waits for
                     **({'turn': turn[0]} if turn[0] else {}), **({'waits_on': turn[1]} if turn[1] else {})})
@@ -1616,9 +1675,9 @@ def status_line(items):
     """One short line of counts: 'Drawn graphics: 5 made and checked, 3 being redone, 1 held (needs a decision). Stills: 9 made and checked.'"""
     out = []
     for kind, head in GROUPS:
-        mine = [i['state'] for i in items if i['kind'] == kind]
+        mine = [UNCHECKED if i.get('unchecked') else i['state'] for i in items if i['kind'] == kind]
         if mine:
-            out.append(f"{head}: " + ', '.join(f'{mine.count(STATE[s])} {STATE[s]}' for s in ORDER if STATE[s] in mine) + '.')
+            out.append(f"{head}: " + ', '.join(f'{mine.count(w)} {w}' for s in ORDER for w in ((STATE[s], UNCHECKED) if s == 'done' else (STATE[s],)) if w in mine) + '.')
     return ' '.join(out)
 
 

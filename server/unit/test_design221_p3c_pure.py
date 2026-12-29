@@ -267,7 +267,8 @@ def test_the_parts_helper_and_the_texts():
     sys.path.insert(0, str(ROOT / 'scripts'))
     import d221e_wording_v3 as W
     import fixset2_wording as FIX2   # fix set phase 2: sentences added inside this script's sentences, and one replaced
-    stage = FIX2.before(visuals())
+    import lighter_t3_wording as LT3   # lighter checks, T3 (29 Dec 2026): the end of the still's paragraph replaced (a failed still brings the operator's card)
+    stage = FIX2.before(LT3.before(visuals()))
     st = json.loads(json.dumps(stage))
     assert W.apply(st['prompt'], st['parts']) == stage['prompt'] and st['parts'] == stage['parts']   # applying twice changes nothing
     before = W.before(stage)
@@ -374,8 +375,7 @@ def test_a_failed_must_on_the_still_sends_it_back_and_its_rounds_are_its_own():
     store = no_still(motion_store())
     sha = upload(store, still=True)
     out = still_verdict(store, sha, {SOLID: False})
-    assert out['next'] == ("1 rules failed on the still: give them to a vw-motion-shot helper for MO1 to redo the still (the still's rounds do not count against "
-                           "the animation's three)." + VS.APPROVE_HOW.format(shot='MO1'))   # fix set of 7 Dec 2026: the way to send the operator's approval is named (older way: the redo only)
+    assert out['next'] == VS.STILL_CARD.format(shot='MO1')   # lighter checks, T3 (29 Dec 2026): the operator decides on its card after the first failed check. Until then: "1 rules failed on the still: give them to a vw-motion-shot helper … to redo the still", with the `approve-against` command
     assert chat(store, 'still end-frame') == [] and 'motion_stills' not in saved(store)
 
 
@@ -446,7 +446,7 @@ def test_the_texts_say_the_still_first_and_the_motion_after():
     import d221e_wording_v3 as W
     later = next(p['text'] for p in visuals()['parts'] if p['name'] == 'later')
     assert '`vw motion upload --shot S --still`' in later and 'only the must rules a still can show' in later and 'the end framing' in later
-    assert 'with no pictures it stops at a still key frame first' not in later and "The still's rounds do not count against the animation's three" in later
+    assert 'with no pictures it stops at a still key frame first' not in later and 'A failed must brings a card (Use it as it is, Redo it): never redo it yourself.' in later   # lighter checks, T3 (29 Dec 2026). Until then: "The still's rounds do not count against the animation's three"
     skill = (ROOT / 'plugin' / 'skills' / 'motion' / 'SKILL.md').read_text(encoding='utf-8')
     assert '`vw motion upload --shot <shot> --still`' in skill and 'without changing what the still shows' in skill and 'the end framing' in skill
     assert 'answer "key frame ready"' not in skill

@@ -202,7 +202,7 @@ def test_a12_with_an_approved_still_to_compare_with_the_rule_is_a_must_from_the_
     with pytest.raises(Problem, match=r'D4: the verdict leaves 1 rule\(s\) of the project without an answer, first: "The rods are the same four rods'):
         still_verdict(store, out['sha256'], answers(STILL_OK), shot='D4', key=frame('D4'))
     failed = still_verdict(store, out['sha256'], answers({**STILL_OK, SAME: False}), shot='D4', key=frame('D4'))
-    assert failed['failed'] == [SAME] and failed['next'].startswith('1 rules failed on the still')
+    assert failed['failed'] == [SAME] and failed['next'] == VS.STILL_CARD.format(shot='D4')   # lighter checks, T3 (29 Dec 2026): a failed still is the operator's to decide. Until then: "1 rules failed on the still: give them to a … helper … to redo the still"
 
 
 def test_a12_a_comparison_whose_other_drawing_is_cut_from_the_plan_is_closed_and_said():

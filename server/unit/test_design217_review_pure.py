@@ -14,12 +14,15 @@ OLDER = {'lines': [{'check': 'the people', 'pass': False, 'weight': 'must', 'see
 # ---------- 1: the 30 minutes count from when Claude was first asked ----------
 
 def test_1_a_paused_film_is_not_offered_as_not_checked_and_asking_stamps_asked_at_once(held):
-    box = held(session(ref('k1', ready_at=(NOW - timedelta(days=1)).isoformat())), plan(shot('S1')))
+    # lighter checks T6 (SK, 29 Dec 2026): a still of a shot is shown when made, so the rule is pinned on a step of a graphic, which still waits (until then: a still, 'k1' of S1)
+    box = held(session(ref('k1', 'state', 'G1', ready_at=(NOW - timedelta(days=1)).isoformat())), plan(shot('G1', 'animation', states=1)))
     r = box['s']['references']['k1']
     assert not P.offered(box['s'], r, box['p'])                        # made a day ago, the laptop closed: still waits for Claude
     out = P.looks_due(None, RUN, [])
     first = box['s']['references']['k1']['asked_at']
     assert [x['ref'] for x in out['pictures']] == ['k1'] and first and not P.offered(box['s'], box['s']['references']['k1'], box['p'])
+    still = session(ref('k9', ready_at=(NOW - timedelta(days=1)).isoformat()))
+    assert P.offered(still, still['references']['k9'], plan(shot('S1')))   # T6.1: a still of a shot is offered when made, its look still due
     assert P.waits_words(box['s'], box['p']) == P.LOOKS_DUE.format(n=1) and box['s']['references']['k1']['asked_at'] == first   # asked once: the first time counts
     s2 = session(ref('k2', shot_id='S1'))
     assert P.waits_words(s2, plan(shot('S1'))) and s2['references']['k2']['asked_at']     # `next` and `status` ask too

@@ -779,6 +779,7 @@ WORDS = {
     'rewriting': 'The assistant is writing its request again from your words.',
     'waiting': 'Not ordered yet: it is offered when the first sets are judged.',
     'tag_looking': 'Claude is looking',
+    'tag_late': 'Not checked',   # lighter checks, T5: a set whose look did not come within 30 minutes
     'tag_rewriting': 'Being rewritten',
     'tag_waiting': 'Waiting',
     # design/213 (17 Nov 2026): the sets screen in the new layout; the chat says the same words and offers the same answers
@@ -819,6 +820,7 @@ WORDS = {
     'rest_held_fault': "Claude's check did not pass {names}: look at {it} first. A fault here would repeat in the others, so they wait for your word.",
     'rest_held_unmade': '{names} could not be made, so the others wait for your word.',
     'rest_held_unchecked': '{names} could not be checked, so the others wait for your word.',
+    'rest_held_late': "Claude's check of {names} did not come in time, so the others wait for your word.",   # lighter checks, T5 (D4)
     'rest_show': 'Show the {n}',
     'rest_list': 'The {sets} waiting to be made',
     'rest_list_note': 'None of these is made yet. They are made together, in one go, when you choose to make them.',   # design/216: no button is named here (A12)
@@ -1038,7 +1040,7 @@ def _told(line):
     parts += [line['asked']] if isinstance(line.get('asked'), str) else []
     parts += [WORDS['earlier'].format(labels=', '.join(p['label'] for p in line['earlier']))] if line.get('earlier') else []   # design/211 review, S14: the chat shows the set before too
     parts += [WORDS['corrections'].format(words='; '.join(line['corrections']))] if line.get('corrections') else []   # design/215
-    parts += [WORDS['proposes'].format(**line['rec'])] if line.get('rec') else []
+    parts += [WORDS['proposes'].format(**line['rec']).rstrip()] if line.get('rec') else []   # lighter checks, T7: a set that says use may give no reason
     return '\n'.join(p for p in [line.get('note') or ''] + parts + [line.get('cost') or ''] if p)   # design/212 review: first, that a new picture came for the thing
 
 
@@ -1107,7 +1109,7 @@ def _rest_held_why(rd, names):
     """design/220: why the other sets wait for the operator's word, from what the check found of the first sets (`ref_sets.rest_by_check`); '' when it kept nothing."""
     from . import ref_sets
     held, out = rd.get('rest_held') or {}, []
-    for k in ('fault', 'unmade', 'unchecked'):
+    for k in ('fault', 'unmade', 'unchecked', 'late'):
         if held.get(k):
             out.append(WORDS['rest_held_' + k].format(names=_and(names.get(e, e) for e in held[k]), it='it' if len(held[k]) == 1 else 'them'))
     return ' '.join(out) or (ref_sets.LIMIT_PLAIN if held.get('limit') else '')
@@ -1365,8 +1367,9 @@ def _round_v2(ctx, every, step):
         if live:
             sf = ref_sets.set_facts(session, plan, eid, row)
             shown = [p for p in sf.get('pictures') or [] if p['ref'] in {r['id'] for r in live}][:len(LETTERS)]
-            if (row.get('set_look') or {}).get('set') != row.get('set') or not shown or not all(p.get('look') for p in shown) or not ref_sets.looked(session, eid, row):
-                continue   # no set reaches the operator before its look is recorded
+            if not shown or not ref_sets.offered(session, eid, row):
+                continue   # no set reaches the operator before its look is recorded, or 30 minutes after it was asked for (lighter checks, T5; older way: only with its look)
+            late = '' if ref_sets.looked(session, eid, row) else P.W['late'].format(m=P.PICTURE_LOOK_MINUTES)   # shown as not checked: the sentence a picture has
             if not every and V._answered(session, kinds, eid, row):
                 continue
             f, letter, one = facts(eid), {p['ref']: LETTERS[n] for n, p in enumerate(shown)}, len(shown) == 1   # `one`: a set of one picture (a place, design/213): no A, B, C to choose from
@@ -1377,7 +1380,7 @@ def _round_v2(ctx, every, step):
             plain = lambda p, x: WORDS['check_' + x['check']].format(pic=named(p)) if x.get('check') in ('size', 'parent') else str(x.get('seen') or x.get('check'))
             fault = lambda p, x: plain(p, x) if x.get('check') in ('size', 'parent') else WORDS['check_line'].format(pic=named(p), seen=plain(p, x))
             faults = [fault(p, x) for p in shown for x in (p.get('check') or {}).get('failed') or []]
-            off = [WORDS['check_off'].format(pic=named(p)) + (': ' + str(p['check']['error']) if (p.get('check') or {}).get('error') else '.') for p, st in zip(shown, states) if st == 'none']
+            off = [late] if late else [WORDS['check_off'].format(pic=named(p)) + (': ' + str(p['check']['error']) if (p.get('check') or {}).get('error') else '.') for p, st in zip(shown, states) if st == 'none']
             na = [f"{named(p)}: {x['check']}: {x['seen']}" for p in shown for x in (p.get('check') or {}).get('na') or []]   # release 1, A5: the lines that did not apply, apart from the faults
             check = {'state': state, 'by': WORDS['by_' + state], 'chip': WORDS['chip_fail'].format(faults=_n(len(faults), 'fault')) if state == 'fail' else WORDS['chip_' + state], 'lines': faults + off,
                      **P.na_view(na)}
@@ -1436,7 +1439,7 @@ def _round_v2(ctx, every, step):
                              # design/216 (A4): what belongs to this picture, under it: its own faults, or that it has none, or that Claude could not check it (never "no fault" then)
                              'name': named(p), 'set_cap': WORDS['set_cap'].format(pic=low(named(p))), 'faults': [plain(p, x) for x in (p.get('check') or {}).get('failed') or []],
                              **({'faults_n': _n(len((p.get('check') or {}).get('failed')), 'fault')} if (p.get('check') or {}).get('failed') else {}),   # design/216, the fit: "1 fault" under the small picture
-                             'check_head': WORDS['check_of'].format(pic=low(named(p))) if st != 'none' else '', 'check_none': WORDS['no_fault'] if st != 'none' else WORDS['not_checked_pic'],
+                             'check_head': WORDS['check_of'].format(pic=low(named(p))) if st != 'none' else '', 'check_none': WORDS['no_fault'] if st != 'none' else late or WORDS['not_checked_pic'],
                              **({} if person or one else {'choice': 'use:' + p['ref'], 'choice_label': WORDS['approve_pic'].format(letter=letter[p['ref']]),
                                                           'say': WORDS['say_all'].format(n=n_pics, letter=letter[p['ref']]), 'main_label': WORDS['main_link'].format(letter=letter[p['ref']])})})
             old = (sf.get('history') or [{}])[-1].get('set')
@@ -1446,7 +1449,7 @@ def _round_v2(ctx, every, step):
             most = '' if again else WORDS['set_made_max' if person else 'set_made_max_one' if one else 'set_made_max_thing'].format(n=sf.get('makes'))
             added = str(row.get('prompt') or '') if any(i.get('role') == 'footage' for i in beside) else ''
             remade = V.SET_REMADE.format(name=names[eid]) if V._answer_of(row)[1] else ''   # VW-25 issue 13: an answer stored on the pictures before: said on the set's own line, page and chat, until it is answered
-            line = {**head(eid, f, STEP2_GROUPS[0], 'judge', WORDS['tag_rec_' + do] if do else ''),
+            line = {**head(eid, f, STEP2_GROUPS[0], 'judge', WORDS['tag_rec_' + do] if do else WORDS['tag_late'] if late else ''),
                     'text': '\n'.join(x for x in (remade, sf.get('edit_note'), about(eid, f), most, WORDS['set_changed'] if sf.get('changed') else '') if x), **({'refused': remade} if remade else {}),
                     **({'edit_note': sf['edit_note']} if sf.get('edit_note') else {}),   # a correction that was not made, or Claude's one question about it: said on the set's line until it is answered
                     **({'rec': rec_of(WORDS['rec_use_one' if one and do == 'use' else 'rec_' + do], do, str(proposed.get('reason') or ''))} if do else {}),
@@ -2174,7 +2177,7 @@ def _waiting_cards(ctx):
                                f"{title(group)}: held after round {rec.get('round')}: {len(musts)} must rule{' still fails' if len(musts) == 1 else 's still fail'}. What do you decide?",
                                run_, buttons, text='\n'.join('- ' + m for m in musts),
                                show=[{'key': k, 'name': f'{group}-{n}'} for k, n in ((res.get('key'), 'drawing.mp4'), (res.get('sheet_key'), 'frames.jpg')) if k], name=title(group), head=P.heading_text(session, plan, [group])))
-        elif kind == 'held still to answer':   # fix set, section 18 (SK, 8 Dec 2026): a still end-frame that failed its check three times: the still, the failed rules in full, two answers
+        elif kind == 'held still to answer':   # fix set, section 18 (SK, 8 Dec 2026): a still end-frame that failed its check (T3, 29 Dec 2026: once; until then three times): the still, the failed rules in full, two answers
             rec = V.still_held(session, group)
             if not rec:
                 continue
@@ -2183,14 +2186,16 @@ def _waiting_cards(ctx):
             def run_(choice, quote, words, group=group):
                 out = V.still_held_answer(conn, store, user, run, outputs, group, choice, quote, words)
                 if not out.get('already'):
-                    _decided(conn, run, user, f'shot {group}', 'fix set, section 18 (a still that failed three checks, decided in the chat)',
-                             'the still used as it is, against its check' if choice == 'use' else f'the still to be redone: "{words}"', words or quote)
+                    _decided(conn, run, user, f'shot {group}', 'lighter checks, T3 (a still that failed its check, decided in the chat)',
+                             'the still used as it is, against its check' if choice == 'use' else 'the still to be redone' + (f': "{words.strip()}"' if str(words or '').strip() else ''), words or quote)
                 return out
             items.append(_item(f"held-still:{group}:{str(rec.get('sha256'))[:10]}:{n}", 'held still', where,
-                               f"{title(group)}: this still has failed its check {n} times. Use it as it is, or redo it?", run_,
-                               [_button('Use it as it is', 'use'), _button('Redo it', 'redo', words=True, tell='Ask the operator what to change in the still, in their words.')],
-                               text='\n'.join('- ' + m for m in V.held_rules(rec)) + ('' if rec.get('frame_key') else '\n(The picture of the still could not be shown here.)'),
+                               f"{title(group)}: this still failed its check" + (", and an icon is not in the film's icon style. Redo it?" if V.icon_failed(rec) else ". Use it as it is, or redo it?"), run_,   # T3.5: no count in the words
+                               ([] if V.icon_failed(rec) else [_button('Use it as it is', 'use')]) + [_button('Redo it', 'redo')],   # SK, 29 Dec 2026: no "Use it as it is" when the icon style failed   # D13: one click; the failed rules go to the builder, the operator's words with them when given
+                               text='\n'.join('- ' + m for m in V.held_rules(rec)) + '\n\n' + V.STILL_REDO_HOW + ('' if rec.get('frame_key') else '\n(The picture of the still could not be shown here.)'),
                                show=[{'key': rec['frame_key'], 'name': f'{group}-still-end.png'}] if rec.get('frame_key') else [], name=title(group), head=P.heading_text(session, plan, [group])))
+            items[-1]['_typed'] = ('A typed answer that says what to change in the still is recorded as `--choice redo` with their words as `--notes`, at once, without a further question. '
+                                   'A typed answer that plainly accepts is recorded as the accepting button. ')
         elif kind in ('drawing spec to approve', 'material spec to approve'):
             key = V.material_key(group) if kind.startswith('material') else group
             specs = specs or {v['key']: v for v in _spec_views(ctx)}   # design/209: the plain words the page shows, a size the operator approved earlier in the film said once
@@ -2531,7 +2536,8 @@ def _hints(ctx, items):
     the change goes ahead as before."""
     from . import change_hint as H
     wordy = lambda i: [b for b in i['buttons'] + list(i.get('other_choices') or []) + list((i.get('_line') or {}).get('buttons') or [])   # `_line`: the page's line of a picture or a take
-                       if (b.get('needs_words') and b['choice'] != 'select') or b['choice'] == 'different']   # "Ask for a different one" changes the Direction too
+                       if (b.get('needs_words') and b['choice'] != 'select') or b['choice'] == 'different'   # "Ask for a different one" changes the Direction too
+                       or (i.get('kind') == 'held still' and b['choice'] == 'redo')]   # lighter checks, T3: "Redo it" needs no words any more and is still a change
     if not any(wordy(i) for i in items):
         return items
     try:
@@ -3006,11 +3012,15 @@ def next_item(conn, store, user, run, outputs, one=False, many=False):
     except (ValueError, V.Problem):
         plan = None
     if plan:
-        if P.stamp(session, plan) | P.asked(session, plan):   # a picture that waited for the model's check at the deploy is given to Claude's check; C3: Claude is asked from now
+        from . import ref_sets
+        if P.stamp(session, plan) | P.asked(session, plan) | ref_sets.asked(session):   # lighter checks, T5: and the made sets that wait for their look   # a picture that waited for the model's check at the deploy is given to Claude's check; C3: Claude is asked from now
             V.save_session(store, run, session)
         looks = P.waits_words(session, plan)
         if looks:
             out['then'] = looks + (' ' + out['then'] if out.get('then') else '')
+        owed = ref_sets.owed(session)   # lighter checks, T5: the look of a set shown as not checked stays owed, said beside the operator's card too
+        if owed and owed not in (out.get('then') or ''):
+            out['then'] = owed + (' ' + out['then'] if out.get('then') else '')
         rows = V.take_jobs(conn, run)
         more = ' '.join(x for x in (T.starts(session, plan, rows), T.C.due(session, plan, rows), T.held_due(session, plan), T.render_due(session, plan), P.stuck_due(T.expected(session, plan, rows))) if x)   # design/223: the corrections that wait for their route   # the takes that wait for Claude's check; release 1, D1: what can start now, together; a take ordered on the page; a shot left with no take
         if more:

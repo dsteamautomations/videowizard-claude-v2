@@ -57,7 +57,7 @@ def test_the_list_names_every_still_drawn_graphic_and_component_with_its_state()
 @pytest.mark.parametrize('refs, state', [
     ([key(1, status='generating')], 'being made'),
     ([key(1, status='rejected'), key(2, status='generating')], 'being redone'),
-    ([key(1, look=False, asked_at='2999-01-01T00:00:00+00:00')], 'being checked by Claude'),
+    ([key(1, look=False, asked_at='2999-01-01T00:00:00+00:00')], 'made and checked'),   # lighter checks T6 (SK, 29 Dec 2026): a still is shown when made (the line of counts says "made, not checked yet"); until then 'being checked by Claude'
     ([key(1)], 'made and checked'),
     ([key(1, status='failed')], 'could not be made'),
     ([key(1, status='rejected')], 'being redone'),
@@ -251,24 +251,29 @@ def fresh_k3(server):
     what they say: nothing young is shown while something is still being made."""
     k3 = server['s']['references']['k3']
     k3['look'] = {'who': 'assistant', 'at': datetime.now(timezone.utc).isoformat(), 'sha256': k3['sha256'], 'lines': []}
+    for r in server['s']['references'].values():   # lighter checks T6.2 (SK, 29 Dec 2026): a still's 15 minutes count from when it was made (`ready_at`, which the worker stamps on every picture Claude checks; the fixture's stills carry none), so each is made this minute
+        if r.get('kind') == 'keyframe' and r.get('status') == 'candidate':
+            r['ready_at'] = k3['look']['at']
 
 
 def unlooked_k4(server):
+    """Lighter checks T6 (SK, 29 Dec 2026): a still made and not yet checked no longer keeps the page closed, so the thing that is not ready in
+    the tests below is a still being made. Until then: k4 was made and waited for Claude's check."""
     fresh_k3(server)
-    server['s']['references']['k4'].update(status='candidate', sha256='d' * 64)
+    server['s']['references']['k4'].update(status='generating', sha256=None)
     server['s']['references']['k4'].pop('look', None)
 
 
 def test_the_page_stays_closed_until_everything_is_made_and_says_the_line_of_counts(server):
     unlooked_k4(server)
     pg = emit(server)
-    line = ('Drawn graphics: 2 made and checked. Stills: 3 made and checked, 1 being checked by Claude, 1 could not be made. '
+    line = ('Drawn graphics: 2 made and checked. Stills: 3 made and checked, 1 being made, 1 could not be made. '
             'Graphics in steps: 1 made and checked.')
     assert pg['closed'] and not pg['open'] and pg['lines'] == [] and pg['say'] == line
     assert pg['then'] == line + ' ' + P.W['page_later'] and P.W['page_later'] == 'The page opens when everything of step 6 is made; before that, on each quarter hour, with what was made 15 minutes or more earlier.'   # fix set 19.2 (8 Dec 2026)
     assert pg['how'] == PF.PICTURES_CLOSED and 'give no link' in pg['how']
-    server['s']['references']['k4']['look'] = {'sha256': 'd' * 64, 'lines': []}
-    assert emit(server)['open'] and not emit(server).get('closed')   # made while the operator was away: the page opens
+    server['s']['references']['k4'].update(status='candidate', sha256='d' * 64)
+    assert emit(server)['open'] and not emit(server).get('closed')   # made while the operator was away: the page opens (T6: with no look yet; until then it opened with k4's look)
 
 
 def test_a_thing_that_could_not_be_made_is_shown_as_such_and_the_page_opens(server):
@@ -299,7 +304,7 @@ def test_the_chat_does_not_hand_out_a_ready_still_while_others_are_made(server):
     unlooked_k4(server)
     ids = [i['id'].split(':')[0] + ':' + i['id'].split(':')[1] for i in C._waiting_items(C._ctx(None, server['store'], USER217, RUN217, []))]
     assert ids == ['question:k3', 'picture:sty']   # the question and the style sheet are early decisions; the stills, the steps and the drawings wait for the page
-    server['s']['references']['k4']['look'] = {'sha256': 'd' * 64, 'lines': []}
+    server['s']['references']['k4'].update(status='candidate', sha256='d' * 64)   # T6: made is enough; until then k4's look
     out = C.next_item(None, server['store'], USER217, RUN217, [])
     assert out['item']['how'].startswith(P.W['page_now'])   # everything is made: the next call offers the page
 
@@ -351,10 +356,11 @@ def test_the_texts_say_the_page_at_the_end_the_counts_the_held_card_and_the_stil
     sys.path.insert(0, str(ROOT / 'scripts'))
     import approvals_page_wording as AP   # 8 Dec 2026: replaced "and nothing is published." with "and no link." when the page moved to the server
     import d221f_wording_v3 as W
+    import lighter_t6_wording as LT6   # lighter checks T6, 29 Dec 2026: "every still ... is made and checked" became "every still is made, ... checked" inside this script's sentence
     import fixset3_wording as FIX3   # fix set phase 3: the stills sentence of this script names the batch command now
     import rel1c_wording as REL1C   # release 1, the critic's point 10: the held card's "with their reason" is replaced inside this script's sentence
     import rel27nov_wording as REL27   # release 1 of 27 Nov 2026, phase 2 part C: "counts the still shots..." became "names the still shots due..."
-    raw_stage = AP.before(visuals())
+    raw_stage = AP.before(LT6.before(visuals()))
     for where, old, new in REL27.PARTS:
         if where == 'later' and 'still shots' in old:
             part = next(p for p in raw_stage['parts'] if p['name'] == 'later')

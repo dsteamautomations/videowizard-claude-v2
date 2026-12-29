@@ -124,6 +124,28 @@ def finding(g, n=2):
     return '; '.join(said) + (f' (and {len(bad) - n} more)' if len(bad) > n else '')
 
 
+# Lighter checks, T2 (SK, 29 Dec 2026): "not seen" (`VS.NOT_SEEN`, the motion fact check's value) is a third answer to a look: the three check
+# frames do not show it. It is not a fail and causes no rebuild; it carries its reason in `where`. D12, D9: a verdict with more than half of its
+# looks not seen is refused once, and the second for the same scene is a failed round (the frames are fixed: without a stop it would repeat
+# without end). Older way: such a look was answered as a fail ("not visible in the check frames"), and the server took only true or false.
+NOT_ENOUGH = 'the check frames do not show enough to judge'
+LOOK_SHAPE = ('A verdict lists every look with "look" and "pass": [{"look": "…", "pass": true, "where": "…"}]. '
+              '"pass" is true, false or exactly "not seen" (the check frames do not show it; say why in "where").')
+UNSEEN_WHERE = 'The look "{look}" is answered "not seen" with no reason: say in its "where", in a few words, why the check frames do not show it.'
+UNSEEN_MOST = ('{n} of the {of} looks are answered "not seen": that is too many to judge the layout. Nothing was recorded. '
+               'Look again at the three check frames and answer each look yes or no (true or false).')
+PASS_RULE = 'The verdict passes when no look fails ("not seen" is not a fail); a failed look names what to change.'
+
+
+def unseen(v):
+    """T2.5: the looks of a verdict answered "not seen", each with its reason: what the page line and the chat answer show."""
+    return [str(x.get('look')) + (f" ({x['where']})" if x.get('where') else '') for x in (v or {}).get('looks') or [] if x.get('pass') == VS.NOT_SEEN]
+
+
+def unseen_line(v):
+    return ' Not seen in the check frames: ' + '; '.join(unseen(v)) + '.' if unseen(v) else ''
+
+
 HELD = ('The layout of {shot} failed its check {n} times in a row: the shot is held and the operator is asked in the chat (`vw visuals next`). '
         'Send no new scene of it until they answer.')
 HELD_NOT = 'This layout does not wait for this answer any more (`vw visuals next`).'
@@ -432,27 +454,45 @@ def set_scene(conn, store, user, run, outputs, shot_id, spec, overrides=None):
                     'After the check passes the still is ordered: the operator is not asked about the layout.'}
 
 
-def verdict(conn, store, user, run, outputs, shot_id, sha256, passed, looks, notes=''):
-    """The double check of every guide (SK's requirement B4): a fresh checker's verdict on the check frames. The server counts the rounds; a pass queues the render."""
+def verdict(conn, store, user, run, outputs, shot_id, sha256, passed, looks, notes='', request_id=None):
+    """The double check of every guide (SK's requirement B4): a fresh checker's verdict on the check frames. The server counts the rounds; a pass queues the render.
+    `request_id`: the request's own id, when the route gives it: a refused request leaves no receipt, so the same request sent again is told apart here (T2.3a)."""
     VS.need_free(conn, store, run, [shot_id])   # the critic's point 1 on release 3: an open defect on this shot, or on the drawing it continues from, holds it on every path
     session = VS.session_of(store, run, outputs)
     g = entry_of(session, shot_id)
     need(g['sha256'] == sha256, 'The scene changed since these frames were made; look at the frames of the current scene (`vw guide frames`).')
     need((g.get('frames') or {}).get('status') == 'ready', 'The check frames are not ready yet (`vw guide status`).')
-    need(isinstance(looks, list) and looks and all(isinstance(x, dict) and isinstance(x.get('look'), str) and isinstance(x.get('pass'), bool) for x in looks),
-         'A verdict lists every look with "look" and "pass": [{"look": "…", "pass": true, "where": "…"}].')
-    failed = [x['look'] for x in looks if not x['pass']]
-    need(bool(passed) == (not failed), 'The verdict passes only when every look passes; a failed look names what to change.')
+    need(isinstance(looks, list) and looks and all(isinstance(x, dict) and isinstance(x.get('look'), str)
+                                                   and (isinstance(x.get('pass'), bool) or x.get('pass') == VS.NOT_SEEN) for x in looks), LOOK_SHAPE)
+    blind = [x['look'] for x in looks if x['pass'] == VS.NOT_SEEN]   # T2: neither passed nor failed
+    # second read of 29 Dec 2026: the reason is text with a letter or a digit in it (until then anything not empty: a zero-width space, a dict)
+    bare = [x['look'] for x in looks if x['pass'] == VS.NOT_SEEN and not (isinstance(x.get('where'), str) and any(map(str.isalnum, x['where'])))]
+    need(not bare, UNSEEN_WHERE.format(look=bare[0] if bare else ''))
+    failed = [x['look'] for x in looks if x['pass'] is False]
     # release 2, the critic's point 8: one verdict per scene (two checkers on one scene: the later one, failing after a pass, flipped a shot whose render, card or still had moved on)
     last = (g['verdicts'] or [{}])[-1]
     need(not g['verdicts'], JUDGED.format(shot=shot_id, round=last.get('round'), how='passed' if last.get('pass') else 'failed',
                                          then=f'Its first frame is made, then its still is ordered (`vw guide status --shot {shot_id}`).' if last.get('pass')
                                          else f'The operator took the layout as it is (`vw guide status --shot {shot_id}`).' if accepted(g)
                                          else HELD.format(shot=shot_id, n=MAX_ROUNDS) if held(g) else f'Change the scene and send it again (`vw guide scene --shot {shot_id} --file …`).'))
+    # D12: more than half (so every look too). Review of 29 Dec 2026: whatever `pass` it sent (until then a `pass` false got the pass rule and never this
+    # refusal), and only when no look fails: a verdict with a real failed look is an ordinary failed round at once (until then: refused first)
+    if len(blind) * 2 > len(looks) and not failed:
+        if g.get('unseen_refused') in (None, request_id):   # T2.3: refused; no verdict, no round. Only this mark is kept, on the scene (a new scene starts with none)
+            # the request's id, or 1: the same request sent again (the tool's re-send after a broken connection) gets the same refusal, never the failed round
+            g['unseen_refused'] = request_id or 1
+            VS.save_session(store, run, session)
+            need(False, UNSEEN_MOST.format(n=len(blind), of=len(looks)))
+        # T2.3a, D9: the second for this scene is a failed round, whatever `pass` it sent; its reason is a failed look, so every reader of a failed round says it
+        looks = [{'look': NOT_ENOUGH, 'pass': False, 'where': f'{len(blind)} of {len(looks)} looks not seen',
+                  'fix': 'change the scene so that its first, middle and last frame show what these looks ask'}] + looks
+        failed, passed = [NOT_ENOUGH], False
+    need(bool(passed) == (not failed), PASS_RULE)   # T2.9. Older way: "passes only when every look passes"
     rnd = len(g['verdicts']) + int(g.get('rounds_before') or 0) + 1
-    g['verdicts'].append({'round': rnd, 'sha256': sha256, 'pass': bool(passed), 'looks': [{k: x.get(k) for k in ('look', 'pass', 'where', 'fix')} for x in looks[:60]], 'notes': str(notes or '')[:2000],
+    g['verdicts'].append({'round': rnd, 'sha256': sha256, 'pass': bool(passed),
+                          'looks': [{**{k: x.get(k) for k in ('look', 'pass', 'where', 'fix')}, 'where': x.get('where') and str(x['where'])[:300]} for x in looks[:60]], 'notes': str(notes or '')[:2000],   # T2.2: `where` cut
                           'by': user['id'], 'by_name': user.get('name') or '', 'at': now()})
-    out = {'shot_id': shot_id, 'round': rnd, 'pass': bool(passed), 'failed': failed}
+    out = {'shot_id': shot_id, 'round': rnd, 'pass': bool(passed), 'failed': failed, 'not_seen': blind}
     if passed:   # S5: whenever the scene has no video ready or waiting (`_render` queues only what is missing); until then: only a scene that never had a job
         _render(conn, store, run, shot_id, g)   # release 4: the first frame, then the video (until then: one `guide-render` job for both)
         r = g['render']
@@ -466,8 +506,9 @@ def verdict(conn, store, user, run, outputs, shot_id, sha256, passed, looks, not
                            f'{HELD_NEXT.format(shot=shot_id)} Still open on the layout: ' + '; '.join(failed))
         else:
             out['next'] = CHANGE_NEXT
+    out['next'] += unseen_line(g['verdicts'][-1])   # T2.5: the chat tool prints `next`
     VS.save_session(store, run, session)
-    generations.add(conn, run['id'], shot_id, HOW, {'kind': 'guide check', 'round': rnd, 'pass': bool(passed), 'failed': failed, 'notes': str(notes or '')[:2000], 'by': user['id'], 'by_name': user.get('name') or ''})
+    generations.add(conn, run['id'], shot_id, HOW, {'kind': 'guide check', 'round': rnd, 'pass': bool(passed), 'failed': failed, 'not_seen': blind, 'notes': str(notes or '')[:2000], 'by': user['id'], 'by_name': user.get('name') or ''})
     return out
 
 
@@ -963,7 +1004,7 @@ def view(session, shot_id, url):
             'warnings': [r['message'] for r in g.get('checks') or [] if r['level'] == 'warn'], 'overrides': g.get('overrides') or [], 'cannot_see': G.BLIND,
             'frames': {'status': frames.get('status'), 'error': frames.get('error'), 'strip_url': url(frames.get('strip_key')) if frames.get('strip_key') else None,
                        'urls': [url(f['key']) for f in frames.get('frames') or []]},
-            'verdicts': [{k: v.get(k) for k in ('round', 'pass', 'looks', 'notes', 'by_name')} for v in g.get('verdicts') or []],
+            'verdicts': [{**{k: v.get(k) for k in ('round', 'pass', 'looks', 'notes', 'by_name')}, 'not_seen': unseen(v)} for v in g.get('verdicts') or []],   # T2.5
             'render': {'status': render.get('status'), 'error': render.get('error'), 'guide_url': url(render.get('guide_key')) if render.get('guide_key') else None,
                        'frame1_url': url(render.get('frame1_key')) if render.get('frame1_key') else None},
             'stills': [{'id': s['id'], 'status': s['status'], 'sha256': s.get('sha256'), 'error': s.get('error'), 'repair_of': s.get('repair_of'), 'prompt': s.get('prompt'),
@@ -1006,6 +1047,7 @@ def status(conn, store, run, outputs, shot_id):
         nxt = ' '.join(x for x in ((f'First frame ready: the still can be ordered (`vw guide still --shot {shot_id} --file …`).' if not ordered
                                     else 'Still missing before the take: ' + ', '.join(rest) + '.' if rest
                                     else 'Everything else for the take is ready: the server orders the take when the layout video is ready (`vw visuals next`).'), render_line(shot_id, g)) if x)
+    nxt += unseen_line((g.get('verdicts') or [None])[-1])   # T2.5: the same looks the page line shows
     d = g.get('drawing') or {}
     if d.get('status') == 'rejected' and d.get('sha256') == g.get('sha256'):   # a correction of the older way (until 25 Nov 2026): the scene changes first, whatever else is ready
         nxt = CORRECTED.format(shot=shot_id, words=(d.get('verdict') or {}).get('notes'))

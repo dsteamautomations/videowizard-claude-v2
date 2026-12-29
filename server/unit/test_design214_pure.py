@@ -414,7 +414,7 @@ def test_an_answer_to_a_set_made_again_or_not_due_is_refused_and_a_changed_list_
     assert out['refused'] == {'T_LAY': RS.LOOK_SET_UNKNOWN.format(eid='T_LAY', set=old_set)} and out['recorded'] == []
     street = now['round']['elements']['STREET']['set']                                               # a set already approved is not due
     out = RS.round_looks(store, USER, RUN, [], [{**stale, 'element_id': 'STREET', 'set': street}], 'helper')
-    assert out['refused'] == {'STREET': RS.LOOK_SET_UNKNOWN.format(eid='STREET', set=street)}
+    assert out['refused'] == {'STREET': RS.LOOK_ANSWERED.format(eid='STREET')}   # lighter checks, T5 (29 Dec 2026): a plain answer, nothing to do; before: LOOK_SET_UNKNOWN ("made again, or never made")
     sent = looks(store)                                                                              # the list changes between the listing and the look
     for r in now['references'].values():
         if r.get('set') == new_set:

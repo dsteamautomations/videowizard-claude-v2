@@ -51,7 +51,7 @@ def test_a_line_that_does_not_apply_needs_its_reason_and_is_recorded_once_neithe
     assert out['recorded'] == ['r1'] and out['refused'] == {} and out['left'] == []                 # recorded once: nothing is asked again
     assert out['log'] == f'1 line did not apply: The housing site: wear ({WHY})'                    # kept in the run's log (runlog writes what a step returns as `log`)
     look = s['references']['r1']['look']
-    assert [l for l in look['lines'] if l['check'] == 'wear'] == [{'id': next(l['id'] for l in row['lines'] if l['check'] == 'wear'), 'check': 'wear', 'pass': 'na', 'seen': WHY}]
+    assert [l for l in look['lines'] if l['check'] == 'wear'] == [{'id': next(l['id'] for l in row['lines'] if l['check'] == 'wear'), 'check': 'wear', 'pass': 'na', 'seen': WHY, 'weight': 'should'}]   # lighter checks T9.1 (SK, 29 Dec 2026): a "should" line is stored with its weight; until then no weight was kept
     assert P.due(s, p) == [] and P.offered(s, s['references']['r1'], p, NOW)
     v = P.check_view(s, s['references']['r1'], p, NOW)
     assert v['state'] == 'pass' and v['head'] == P.W['pass'] and v['faults'] == []

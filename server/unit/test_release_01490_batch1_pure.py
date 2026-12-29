@@ -144,15 +144,17 @@ def test_item1_cases6_7_8_page_approval_records_push_off_and_last_operator_wins(
 
 # ==============================================================================
 # ITEM 2 (Fix 19): Five standing questions on Step 6 shot stills & Step 7 start stills ONLY
+# Lighter checks T8 (SK, 29 Dec 2026): two standing lines on both ('subject not hidden', 'main thing complete'); 'bright and sharp enough' only on the
+# Step 7 start still (D1); 'no garbled writing' and 'no film equipment in view' are merged into 'readable text' and 'nothing extra' on these pictures
+# (test_lighter_t8_pure). Until then: all five on both.
 # ==============================================================================
 
 STANDING_CHECKS = {
-    'no film equipment in view',
     'subject not hidden',
-    'bright and sharp enough',
-    'no garbled writing',
     'main thing complete',
 }
+STANDING_START = STANDING_CHECKS | {'bright and sharp enough'}
+STANDING_GONE = {'no film equipment in view', 'no garbled writing'}
 
 
 def test_item2_fix19_five_standing_lines_on_step6_stills_and_step7_starts_only():
@@ -173,28 +175,28 @@ def test_item2_fix19_five_standing_lines_on_step6_stills_and_step7_starts_only()
     # 1. Step 6 still pictures of shots (keyframe and isolated): have all 5 standing lines
     k_checks = {l['check'] for l in PW.lines(s, p, k_still)}
     iso_checks = {l['check'] for l in PW.lines(s, p, iso_still)}
-    assert STANDING_CHECKS <= k_checks
-    assert STANDING_CHECKS <= iso_checks
+    assert STANDING_CHECKS <= k_checks and not (STANDING_GONE | {'bright and sharp enough'}) & k_checks
+    assert STANDING_CHECKS <= iso_checks and not (STANDING_GONE | {'bright and sharp enough'}) & iso_checks
 
     # 2. Step 7 AI video start stills: have all 5 standing lines
     start_checks = {l['check'] for l in PW.start_lines(s, p, v_shot, s['guides']['V1']['stills'][0])}
-    assert STANDING_CHECKS <= start_checks
+    assert STANDING_START <= start_checks and not STANDING_GONE & start_checks
 
     # 3. Excluded kinds: reference sets, style sheet, components, and graphic-in-steps states do NOT get them
-    assert not (STANDING_CHECKS & {l['check'] for l in RS.check_lines(set_pic)})
-    assert not (STANDING_CHECKS & {l['check'] for l in PW.lines(s, p, sty)})
-    assert not (STANDING_CHECKS & {l['check'] for l in PW.lines(s, p, comp)})
-    assert not (STANDING_CHECKS & {l['check'] for l in PW.lines(s, p, st1)})
+    assert not (STANDING_START & {l['check'] for l in RS.check_lines(set_pic)})
+    assert not (STANDING_START & {l['check'] for l in PW.lines(s, p, sty)})
+    assert not (STANDING_START & {l['check'] for l in PW.lines(s, p, comp)})
+    assert not (STANDING_START & {l['check'] for l in PW.lines(s, p, st1)})
 
     # 4. With AUTO_REMAKE = False, a failed standing line does NOT auto-remake; it goes to the operator with its failed lines
-    failed_lines = [{'id': l['id'], 'check': l['check'], 'pass': False if l['check'] == 'no film equipment in view' else True,
-                     'seen': 'A black tripod leg is visible at the right edge.' if l['check'] == 'no film equipment in view' else ''}
+    failed_lines = [{'id': l['id'], 'check': l['check'], 'pass': False if l['check'] == 'nothing extra' else True,   # T8.2: the film equipment is asked by the merged "nothing extra" line
+                     'seen': 'A black tripod leg is visible at the right edge.' if l['check'] == 'nothing extra' else ''}
                     for l in PW.lines(s, p, k_still)]
     k_still['look'] = {'sha256': k_still['sha256'], 'by': 'helper', 'at': '2026-12-18T05:00:00+00:00', 'lines': failed_lines}
     assert PW.AUTO_REMAKE is False
     assert not PW.retry_due(s, k_still, p)
     cv = PW.check_view(s, k_still, p)
-    assert cv['state'] == 'fail' and any('no film equipment in view' in f for f in cv['faults'])
+    assert cv['state'] == 'fail' and any('nothing extra: A black tripod leg' in f for f in cv['faults'])   # T8.3: a must: a failed check, not a note
 
 
 # ==============================================================================

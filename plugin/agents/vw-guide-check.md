@@ -38,10 +38,11 @@ Write `work/guide/<shot>/verdict.json`:
 
 ```json
 {"pass": false,
- "looks": [{"look": "nobody stands in front of anybody", "pass": false, "where": "last frame, left third", "fix": "move the walker's line 0.5 m toward the camera"}],
+ "looks": [{"look": "nobody stands in front of anybody", "pass": false, "where": "last frame, left third", "fix": "move the walker's line 0.5 m toward the camera"},
+           {"look": "no arm, hand or prop passes through a thing", "pass": "not seen", "where": "a box hides the hand in all three frames"}],
  "notes": "one sentence on the guide as a whole"}
 ```
 
-List every look, passed or failed. `pass` at the top is true only when every look passes. A failed look says where and what to change, in the scene's own terms. Never soften a fault and never pass a look you could not see: if a frame does not show it, the look fails with "not visible in the check frames". The one exception is a look about people in a shot that BUILD.md says has nobody in it: there is nothing to see, and it passes. Look 2 for a person whose head BUILD.md says is outside the frame by the plan is not such a case: it is judged on what shows of them, as above.
+List every look. Each look is answered true, false or exactly "not seen". `pass` at the top is true when no look fails. A failed look says where and what to change, in the scene's own terms. Never soften a fault and never pass a look you could not see: if the three check frames do not show it, answer `"not seen"` and say in `where`, in a few words, why the frames do not show it. The one exception is a look about people in a shot that BUILD.md says has nobody in it: there is nothing to see, and it passes. Look 2 for a person whose head BUILD.md says is outside the frame by the plan is not such a case: it is judged on what shows of them, as above. When BUILD.md does not say the head is outside the frame, that look fails, as above: it is not "not seen". "Not seen" is not a fail: it means only that the frames do not show it. A missing BUILD.md is never a reason for it: a look that needs BUILD.md then fails with "the builder's notes are missing". The server refuses a verdict in which more than half of the looks are "not seen": then look again and answer each look yes or no.
 
-You change no file but `verdict.json`. Your last message is one line: pass or fail, and the failed looks.
+You change no file but `verdict.json`. Your last message is one line: pass or fail, the failed looks and the looks not seen.

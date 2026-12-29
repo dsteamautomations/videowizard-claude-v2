@@ -68,7 +68,7 @@ def test_its_list_is_the_stills_own_list_and_it_is_due_listed_and_recorded_like_
     assert checks(start) == checks(plain) and 'word' in [c for c, _ in checks(start)]
     out = P.looks_due(None, RUN, [])
     assert [x['ref'] for x in out['pictures']] == ['k1'] and out['pictures'][0]['kind'] == 'keyframe'
-    assert not P.offered(box['s'], box['s']['references']['k1'], box['p'], NOW)             # not shown before its look
+    assert P.offered(box['s'], box['s']['references']['k1'], box['p'], NOW)                 # lighter checks T6.1 (SK, 29 Dec 2026): a still of a still shot is shown when made, its look still due; until then: not shown before its look
     done = P.record_looks(None, USER, RUN, [], [{'ref': 'k1', 'sha10': 'a' * 10, 'lines': all_pass(out['pictures'][0]['lines'])}], 'helper')
     assert done['recorded'] == ['k1'] and P.offered(box['s'], box['s']['references']['k1'], box['p'], NOW)
     v = P.check_view(box['s'], box['s']['references']['k1'], box['p'], NOW)

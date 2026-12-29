@@ -501,8 +501,8 @@ def test_the_looks_are_recorded_on_each_picture_and_on_the_row():
     ({'pictures': 'drop'}, lambda s: RS.LOOK_PICTURES.format(eid='STREET', missing='its fixed things')),
     ({'recommend': 'maybe'}, lambda s: RS.LOOK_VERDICT.format(eid='STREET')),
     ({'pictures': 'verdict'}, lambda s: RS.LOOK_VERDICT.format(eid='STREET')),
-    ({'reason': ' '}, lambda s: RS.LOOK_SEEN.format(eid='STREET', max=300)),
-    ({'pictures': 'seen'}, lambda s: RS.LOOK_SEEN.format(eid='STREET', max=300)),
+    ({'reason': ' ', 'recommend': 'doubt', 'golden': None}, lambda s: RS.LOOK_SEEN.format(eid='STREET', max=300)),   # lighter checks, T7 (29 Dec 2026): the reason only with remake or doubt; before: with use too (test_lighter_t7_pure)
+    ({'pictures': 'seen'}, lambda s: RS.LOOK_SEEN.format(eid='STREET', max=300)),   # and `seen` only on a weak or failed picture; before: on a pass too
     ({'pictures': 'long'}, lambda s: RS.LOOK_SEEN.format(eid='STREET', max=300)),
     ({'golden': 'f-trowel-side'}, lambda s: RS.LOOK_GOLDEN.format(eid='STREET')),
 ])
@@ -518,7 +518,7 @@ def test_a_faulty_look_is_refused_by_its_constant_and_the_other_sets_are_recorde
     if how == 'drop':
         mine['pictures'].pop()
     elif how:
-        mine['pictures'][1].update({'verdict': {'verdict': 'good'}, 'seen': {'seen': ''}, 'long': {'seen': 'x' * 301}}[how])
+        mine['pictures'][1].update({'verdict': {'verdict': 'good'}, 'seen': {'verdict': 'weak', 'seen': ''}, 'long': {'seen': 'x' * 301}}[how])
     out = RS.round_looks(store, USER, RUN, [], sent, 'helper')
     assert out['refused'] == {'STREET': message(saved(store))} and out['recorded'] == ['MASON', 'T_LAY'] and out['left'] == ['STREET'] and out['then'] == RS.SETS_LOOK
     assert 'set_look' not in saved(store)['round']['elements']['STREET'] and state(store) == 'looking'

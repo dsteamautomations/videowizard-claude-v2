@@ -242,6 +242,18 @@
     "A still whose check failed is made again once, without asking.",
     "Background music is the operator's choice and is never needed for the film",
     "Never ask them for seconds, a cause or a way to correct",
-    "no camera copies by default"
+    "no camera copies by default",
+    "Claude checks every still, step of a graphic, style sheet and component before the operator sees it",
+    "a picture whose check does not come within 30 minutes is shown as not checked",
+    "You check pictures the picture AI has made for the film, before the operator sees them.",
+    "with one line on what you really see in the frame (at most 300 characters)",
+    "`seen` and `reason` are one line each, at most 300 characters, in plain words the operator can read.",
+    "The server shows the operator no set before its look.",
+    "if a frame does not show it, the look fails with \"not visible in the check frames\"",
+    "`pass` at the top is true only when every look passes",
+    "Your last message is one line: pass or fail, and the failed looks.",
+    "The still's rounds do not count against the animation's three",
+    "an upload without --still is refused before",
+    "the page opens when every still, graphic in steps, component and drawn graphic is made and checked"
   ]
 }

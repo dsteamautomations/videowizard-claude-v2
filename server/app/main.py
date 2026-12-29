@@ -1895,7 +1895,7 @@ def visuals_guide_scene_check(run_id: UUID, body: GuideSceneCheck, user=User, co
 
 @app.post('/api/runs/{run_id}/visuals/guide/verdict')
 def visuals_guide_verdict(run_id: UUID, body: GuideVerdict, user=User, conn=DB):
-    return _visuals_call(conn, user, run_id, body, lambda run, outputs: guide.verdict(conn, storage(), user, run, outputs, body.shot_id, body.sha256, body.passed, body.looks, body.notes))
+    return _visuals_call(conn, user, run_id, body, lambda run, outputs: guide.verdict(conn, storage(), user, run, outputs, body.shot_id, body.sha256, body.passed, body.looks, body.notes, request_id=str(body.request_id)))   # lighter checks T2: the same request sent again is the same refusal, never the second; as text: it is saved in the session (a UUID cannot be: every such verdict was a 500)
 
 
 @app.post('/api/runs/{run_id}/visuals/guide/still', status_code=201)

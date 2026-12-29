@@ -167,7 +167,9 @@ def test_d4_a_component_is_approved_by_a_clean_look_and_never_asked(held):
 # ---------- C3, F6: offered only with the look, else after the time-out as not checked ----------
 
 def test_c3_a_picture_waits_for_its_look_then_is_offered_after_the_time_out_as_not_checked():
-    s, p = session(ref('k1', ready_at=(NOW - timedelta(hours=12)).isoformat())), plan(shot('S1'))
+    # lighter checks T6 (SK, 29 Dec 2026): a still of a still shot no longer waits (test_lighter_t6_pure); the rule stands for every other picture Claude checks:
+    # here a picture made for an AI video shot (until then: a still of S1)
+    s, p = session(ref('k1', shot_id='V1', ready_at=(NOW - timedelta(hours=12)).isoformat())), plan(shot('V1', 'video'))
     r = s['references']['k1']
     assert not P.offered(s, r, p, NOW) and not P.late(r, NOW)                               # the critic's review (1): a film paused overnight: made long ago, never asked
     r['asked_at'] = NOW.isoformat()                                                         # the time-out counts from when Claude was first asked
@@ -182,14 +184,15 @@ def test_c3_a_picture_waits_for_its_look_then_is_offered_after_the_time_out_as_n
     assert P.offered(session(ref('k1', check_pending=True), v=1), ref('k9'), p)             # an older film: as before
 
 
-def test_c3_waiting_lists_a_still_only_with_its_look(held, monkeypatch):
-    s = session(ref('k1', ready_at=datetime.now(timezone.utc).isoformat(), asked_at=datetime.now(timezone.utc).isoformat()))
-    p = plan(shot('S1'))
+def test_c3_waiting_lists_a_still_when_it_is_made_and_a_graphic_in_steps_only_with_its_look(held, monkeypatch):
+    # lighter checks T6.1, D6 (SK, 29 Dec 2026). Until then: `test_c3_waiting_lists_a_still_only_with_its_look` (a still was not listed before its look)
+    s = session(ref('k1', ready_at=datetime.now(timezone.utc).isoformat(), asked_at=datetime.now(timezone.utc).isoformat()),
+                ref('g1', 'state', 'G1', ready_at=datetime.now(timezone.utc).isoformat(), asked_at=datetime.now(timezone.utc).isoformat()))
+    p = plan(shot('S1'), shot('G1', 'animation', states=1))
     held(s, p)
-    monkeypatch.setattr(V, 'route_of', lambda sh: 'still')
-    assert V.waiting(s, p, 'VW-99', []) == []
-    s['references']['k1']['look'] = {'sha256': 'a' * 64, 'lines': []}
-    assert [w['item'] for w in V.waiting(s, p, 'VW-99', [])] == ['k1']
+    assert [w['item'] for w in V.waiting(s, p, 'VW-99', [], gate=False)] == ['k1']              # the still at once; the step of the graphic waits for its look
+    s['references']['g1']['look'] = {'sha256': 'a' * 64, 'lines': []}
+    assert [w['item'] for w in V.waiting(s, p, 'VW-99', [], gate=False)] == ['k1', 'g1']
 
 
 def test_hotfix_a_footage_picture_not_kept_at_step_1_is_never_asked_once_the_round_is_past_it():

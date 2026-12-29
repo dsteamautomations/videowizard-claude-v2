@@ -199,9 +199,10 @@ def test_7_an_isolated_picture_made_for_a_still_shot_is_checked_by_claudes_look_
     s, p = box['s'], box['p']
     assert P.claude_checks(s, iso, p) and VW._claude_checks(None, s, iso)                         # the worker's own question: no model is called for it
     assert [(l['check'], l['pass_when']) for l in P.lines(s, p, iso)] == [(l['check'], l['pass_when']) for l in P.lines(session6(key), p, key)]   # a still's list
-    assert [x['ref'] for x in P.looks_due(None, RUN, [])['pictures']] == ['i1'] and not P.offered(s, iso, p, NOW)
+    assert [x['ref'] for x in P.looks_due(None, RUN, [])['pictures']] == ['i1'] and P.offered(s, iso, p, NOW)   # lighter checks T6.1 (SK, 29 Dec 2026): shown when made, like any still of a shot; until then: not offered before its look
     monkeypatch.setattr(V, 'take_jobs', lambda conn, run, sid=None: [])
-    assert [(i['id'], i['state']) for i in P.expected(s, p, []) if i['kind'] == 'still'] == [('S1', 'being checked by Claude')]   # counted as the still of its shot
+    assert [(i['id'], i['state']) for i in P.expected(s, p, []) if i['kind'] == 'still'] == [('S1', 'made and checked')]   # counted as the still of its shot (T6: until then 'being checked by Claude')
+    assert P.status_line(P.expected(s, p, [])) == 'Stills: 1 made, not checked yet.'           # T6.7: the line of counts does not call it checked
     assert not P.claude_checks(s, ref('f1', 'frame'), p) and not P.claude_checks(s, ref('sh', 'sheet', set='x'), p)   # footage pictures and sets stay out
 
 

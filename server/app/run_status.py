@@ -190,7 +190,7 @@ def round_open(session):
         elif r.get('verdict') == 'yes' and has('approved'):
             continue
         elif has('candidate'):
-            who.append('with the operator' if RF.looked(session, eid, r) else 'with the assistant')
+            who.append('with the operator' if RF.offered(session, eid, r) else 'with the assistant')   # lighter checks, T5: a set shown as not checked waits for the operator
         elif r.get('error') or has('failed'):   # a set that could not be made, or that the cost limit refused: the operator's "Make again" or "leave out"
             who.append('with the operator')
         else:

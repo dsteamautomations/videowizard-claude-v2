@@ -91,9 +91,18 @@ def save(conn, user, run, body):
     return {**answer, 'key': key, 'item': item}
 
 
+def _bare(key):
+    """T6.5: a picture's key without the mark of its check as shown (`data` moves a draft to the line's new mark); any other key as it is."""
+    return key.rsplit(':', 1)[0] if key.startswith('pic:picture:') else key
+
+
 def undo(conn, user, run, key):
-    _drop(conn, run['id'], [str(key or '')])
-    return {'key': str(key or '')}
+    """The answer of a line taken back. Second read of 29 Dec 2026: for a picture, every draft of that picture, under whichever mark of its check:
+    the screen may still hold the line as first shown after `data` moved the draft, and an older replaced draft must not come back and be sent.
+    (Until then: the exact key only.)"""
+    key = str(key or '')
+    _drop(conn, run['id'], [key] + [r['key'] for r in _rows(conn, run['id']) if _bare(r['key']) == _bare(key)] if key.startswith('pic:picture:') else [key])
+    return {'key': key}
 
 
 # ---------- the operator's own picture, held until Send ----------
@@ -189,8 +198,22 @@ def data(conn, store, user, run, outputs, locked, at_visuals=True):
     for k in ('how', 'capabilities', 'say', 'preparing', 'loading', 'then'):   # the assistant's instructions, and the notes of the retired upload
         page.pop(k, None)
     by_key, answers, stale = {l['key']: l for l in page['lines']}, {}, []
-    for r in _rows(conn, run['id']):
+    rows = _rows(conn, run['id'])
+    for r in rows:
         line = by_key.get(r['key'])
+        if not line and r['key'].startswith('pic:picture:'):
+            # lighter checks T6.5 (D14; SK, 29 Dec 2026): a still or the style sheet is shown before Claude's look. When the look comes (or the 30 minutes pass) the
+            # line's key changes with its check. An answer saved before that is kept for the same picture while nothing goes against the check: its draft moves to
+            # the line as it is now. When the look fails a must line the draft is left alone: the line shows no answer and is asked again with the warning in view.
+            # Older way: the saved answer was lost from view whenever the check as shown changed.
+            now = next((l for l in page['lines'] if l['key'].rsplit(':', 1)[0] == r['key'].rsplit(':', 1)[0] and not any(b.get('against') for b in l.get('buttons') or [])), None)
+            if now:
+                _drop(conn, run['id'], [r['key']])
+                if any(x['key'] == now['key'] and x['at'] >= r['at'] for x in rows):
+                    continue   # the operator answered the line again since: that answer stands
+                # an answer saved later under the line as first shown (a screen that had not read the round again) is the newer one: it replaces the one under the line as it is now
+                _put(conn, run['id'], now['key'], now.get('item') or '', r['answer'], {'id': r['user_id'], 'name': r['user_name']})
+                line, r = now, {**r, 'key': now['key'], 'item': now.get('item') or ''}
         if not line:
             continue   # a line the round no longer has: the next Send names it stale
         if r['item'] and line.get('item') and r['item'] != line['item']:
@@ -243,6 +266,12 @@ def send(conn, store, user, run, outputs):
     A Send is not one indivisible change (the session is a file in storage): cut off after the record and pressed again, the answers of the lines
     already recorded come back as stale and change nothing, and the film ends as after one clean Send (test S7)."""
     rows = _rows(conn, run['id'])
+    # T6.5: a picture answered under two marks of its check (`data` moves a draft only at a reading): the newest answer is the one sent (the rows come in
+    # order of time); the older one is removed, or it would be recorded first and leave the newer one stale
+    bare = lambda r: _bare(r['key'])
+    last = {bare(r): r['key'] for r in rows}
+    _drop(conn, run['id'], [r['key'] for r in rows if last[bare(r)] != r['key']])
+    rows = [r for r in rows if last[bare(r)] == r['key']]
     if not rows:
         return {'id': '', 'answers': 0, 'nothing': True, 'recorded': [], 'kept': [], 'stale': [], 'refused': [], 'dropped': []}
     answers = [_guides(store, run, _own(conn, store, user, run, outputs, {**r['answer'], 'key': r['key'], 'item': r['item']})) for r in rows]

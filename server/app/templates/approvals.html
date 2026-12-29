@@ -1213,7 +1213,7 @@ function tMain(list){
     (l.warnings||[]).length?[mk('dt',{},'Take care'),l.warnings.map(w=>mk('dd',{},w))]:null,
     (l.corrections||[]).length?[mk('dt',{},W().corrections_head||''),l.corrections.map(c=>mk('dd',{},c))]:null,
     l.cost&&[mk('dt',{},W().loss_head||''),mk('dd',{},l.cost)],
-    pics.length?[mk('dt',{},'What Claude saw in each picture'),pics.map(p=>mk('dd',{},mk('b',{},p.label+': '),p.note))]:null]));
+    pics.some(p=>p.note)?[mk('dt',{},'What Claude saw in each picture'),pics.filter(p=>p.note).map(p=>mk('dd',{},mk('b',{},p.label+': '),p.note))]:null]));
   const detBtn=mk('button',{class:'tfold',id:'tdetb',type:'button','aria-expanded':'false','aria-controls':'tdetails'},'Details'); fold(detBtn,det);
   kids.push(detBtn,det);
   main.replaceChildren(...kids.flat(3).filter(Boolean)); main.scrollTop=0; check();
@@ -1395,7 +1395,7 @@ function sThing(l){
         foot.length?mk('div',{class:'sgrp'},mk('h4',{},w.footage_head),mk('div',{class:'sths',id:'sfootage'},foot.map(thumb))):null));
     Array.prototype.forEach.call(viewer.querySelectorAll('.sth'),btn=>{ const p=all.find(x=>x.code===btn.getAttribute('data-code')); if(p&&!p.missing) loadThumb(p,btn,check,0); });
     if(l.rec) side.push(mk('div',{class:'sverdict'+(l.rec.do==='remake'?' bad':l.rec.do==='use'?'':' doubt'),id:'srec'},mk('div',{},mk('b',{},l.rec.head||l.rec.label),
-      mk('p',{},l.rec.first||l.rec.reason,' ',l.rec.more&&!S.open.why&&mk('button',{class:'slink',id:'smore',type:'button',on:{click:()=>{ S.open.why=true; sMainDraw(); }}},w.more),S.open.why&&l.rec.more))));   // A5
+      (l.rec.first||l.rec.reason)&&mk('p',{},l.rec.first||l.rec.reason,' ',l.rec.more&&!S.open.why&&mk('button',{class:'slink',id:'smore',type:'button',on:{click:()=>{ S.open.why=true; sMainDraw(); }}},w.more),S.open.why&&l.rec.more))));   // A5
     side.push(mk('h3',{class:'sansh',id:'sansh'},l.answer_head||''),mk('p',{class:'soneset'},l.answer_note||''));
     kids.push(mk('div',{class:'sstage'},viewer,sideBox));
   } else if(l.state==='open'){   // could not be made, or back with the operator: the server's sentence, its reason

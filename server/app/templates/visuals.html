@@ -1078,9 +1078,10 @@ function guideBox(s){
   const g=s.guide;if(!g)return '';
   const pic=(u,cap)=>u?'<a class="pic on" href="'+esc(u)+'" target="_blank" rel="noopener"><img src="'+esc(u)+'" loading="lazy" decoding="async" alt=""><div class="cap">'+esc(cap)+'</div></a>':'';
   const v=g.verdicts.length?g.verdicts[g.verdicts.length-1]:null, f=g.frames, r=g.render, c=g.card;
+  const unseen=v&&(v.not_seen||[]).length?'; not seen: '+esc(v.not_seen.join('; ')):'';   // lighter checks, T2: looks the check frames do not show
   let h='<div class="guide" data-guide="'+esc(s.shot_id)+'"><div class="ds" style="margin-top:6px"><b>The guide</b> · '+esc(String(g.seconds))+' s · '+esc((g.recipe||'').replace(/_/g,' '))+'</div>';
   h+='<div class="ds">'+(f.status==='failed'?'The check frames failed: '+esc(f.error||''):f.status!=='ready'?'The check frames are being rendered.'
-    :!v?'Check frames ready; a fresh checker looks at them.':v.pass?'Checked (round '+esc(String(v.round))+'): passed.':'Checked (round '+esc(String(v.round))+'): failed. '+esc((v.looks||[]).filter(x=>!x.pass).map(x=>x.look).join('; ')))
+    :!v?'Check frames ready; a fresh checker looks at them.':v.pass?'Checked (round '+esc(String(v.round))+'): passed'+unseen+'.':'Checked (round '+esc(String(v.round))+'): failed. '+esc((v.looks||[]).filter(x=>!x.pass).map(x=>x.look).join('; '))+unseen)
     +(v&&v.pass?(r.status==='failed'?' The render failed: '+esc(r.error||''):r.status!=='ready'?' The guide is being rendered.':' Guide rendered.'):'')+'</div>';
   if(g.warnings.length)h+='<details class="chkd"><summary class="ds">'+g.warnings.length+' warning'+(g.warnings.length>1?'s':'')+' on the scene</summary><div class="ds">'+g.warnings.map(esc).join('<br>')+'</div></details>';
   if(f.strip_url||r.guide_url)h+='<div class="strip">'+pic(f.strip_url,'check frames')+(r.guide_url?'<div class="btns"><button class="ic" data-play="'+esc(r.guide_url)+'" data-name="'+esc(s.shot_id)+' · the guide">▶</button><span class="ds">the guide</span></div>':'')+'</div>';

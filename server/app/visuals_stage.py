@@ -3405,7 +3405,7 @@ def round_due(session, plan):
     before any picture; the chat tool prints it in its one line (the specs can be approved meanwhile)."""
     if round_v2(session):   # design/211: while the round waits for Claude (the looks at the made sets, a request to rewrite), every status repeats what to do
         from . import ref_sets
-        return ref_sets.then_of(session) if _round_pass(session, session['round']) in ('looking', 'rewrite') else None
+        return ref_sets.then_of(session) if _round_pass(session, session['round']) in ('looking', 'rewrite') or ref_sets.owed(session) else None   # lighter checks, T5: and while the look of a set shown as not checked is owed
     if not plan or not kept(session) or session.get('round') or not session.get('accepted'):
         return None
     if not any(e.get('kind') != 'graphic' and e['id'] != STYLE for e in plan.get('elements') or []):
@@ -4012,6 +4012,9 @@ def likeness(store, user, run, outputs, element_id, quote, conn=None, stand_in=F
         row = (rd.get('elements') or {}).get(element_id) or {}
         if rd.get('kept') and (row.get('made') or {}).get('photo'):   # the set made from the photo is no longer in use: rejected, its golden picture gone, the round open again for this person
             stamp = {'by': user['id'], 'at': datetime.now(timezone.utc).isoformat(), 'notes': 'the permission was removed after this set was made from the photo; the set is made again from the description'}
+            if round_v2(session):   # second read of 29 Dec 2026 (D4): a set shown as "not checked" stays known to the round (`late_shown`) before its pictures are rejected
+                from . import ref_sets
+                ref_sets.keep_late(session)
             for r in _set_rows(session, element_id, row.get('set'), ('candidate', 'approved')):
                 r.update(status='rejected', rejection=stamp)
                 if golden_of(session, element_id) == r['id']:
@@ -4265,6 +4268,8 @@ def waiting(session, plan, code, take_rows, budget=None, gate=True):
             # left over is never asked again: not while the sets are looked at or rewritten, and not after the round is complete (it came up as a step-6 question in the chat)
             if eid not in kinds or (row and (rd_pass in (2, 'making') or (round_v2(session) and rd_pass in ('looking', 'rewrite', 'complete')))):   # no card answers it: a thing the plan lacks, or a kept round past step 1 (its cards judge the sets)
                 continue
+            if pictures.claude_checks(session, r, plan) and not pictures.older(r) and not (pictures.looked(r) or pictures.late(r, now)):
+                continue   # T6.6 (review of 29 Dec 2026): a references-step card keeps the older wait, the look or its 30 minutes, also for a picture `pictures.shown_when_made` offers (an isolated picture with a still shot's id)
             add(-1, f"Reference sheet · {eid}" if r['kind'] == 'sheet' else f"Picture to answer · {eid} · {r['kind']}", 'references', eid, r['id'], 'sheet to approve' if r['kind'] == 'sheet' else 'picture to answer')
         elif sh and route_of(sh) == 'still' and not handed_in(session, sh['id']):   # row 641
             add(sh['start_frame'], f"Still · {sh['id']}{title(sh)}", 'pictures', sh['id'], r['id'], 'picture to answer')
@@ -4305,7 +4310,7 @@ def waiting(session, plan, code, take_rows, budget=None, gate=True):
         carded |= set(ids)
         add(shots[ids[0]]['start_frame'], 'Still end-frames · ' + ', '.join(ids) if len(ids) > 1 else f'Still end-frame · {sid}{title(shots[sid])}', 'takes', ids[0], ','.join(ids),
             'still end-frame to approve')
-    for sid, sh in shots.items():   # fix set, section 18: a still that failed three checks: the operator's card (never held back: it is an early decision)
+    for sid, sh in shots.items():   # fix set, section 18: a still that failed its check: the operator's card (never held back: it is an early decision)
         if sid in gap_of and still_held(session, sid) and drawn_turn(session, plan, gap_of[sid], sh, shots) == ('', ''):
             add(sh['start_frame'], f'Held still · {sid}{title(sh)}', 'takes', sid, sid, 'held still to answer')
     for e in plan.get('elements') or []:   # design/111 F10: approved once, on the References step, on the material's own card
@@ -4978,6 +4983,9 @@ def _queue_sets(conn, store, user, run, outputs, eids):
                 break
             continue
         session = session_of(store, run, outputs)
+        if round_v2(session):   # review of 29 Dec 2026 (D4): a set shown as "not checked" and made again with no answer between (its plan changed) stays known to the round
+            from . import ref_sets
+            ref_sets.keep_late(session)
         session['round']['elements'][eid].update(set=out['reference_id'], round=n, error=None,
                                                  made={'at': datetime.now(timezone.utc).isoformat(), 'specs': {m['id']: spec_digest(m['material_spec']) for m in materials_of(plan, eid)},
                                                        'photo': likeness_photo(session, eid) if element.get('kind') == 'person' else None})   # E14: the specs it was made with; design/207: a person's photo it was made from
@@ -5015,7 +5023,7 @@ def _set_wait(session, eid, row):
     from . import ref_sets
     if row.get('rewrite_due'):
         return 'edit' if row['rewrite_due'].get('edit') else 'rewrite'
-    return 'looking' if _set_rows(session, eid, row.get('set')) and not ref_sets.looked(session, eid, row) else None
+    return 'looking' if _set_rows(session, eid, row.get('set')) and not ref_sets.offered(session, eid, row) else None   # lighter checks, T5: or 30 minutes after the look was asked for (shown as not checked)
 
 
 def set_gone(session, plan, item_id):
@@ -5117,6 +5125,8 @@ def round_sets(store, user, run, outputs, verdicts, quote, conn=None, partial=Fa
             active.remove(eid)
     stamp = {'by': user['id'], 'at': datetime.now(timezone.utc).isoformat(), 'quote': quote}
     again, held, against = [], {}, []
+    if v2:   # review of 29 Dec 2026 (D4): a set answered as "not checked" stays known to the round after its pictures are rejected or made again
+        ref_sets.keep_late(session)
     for eid in active:
         r, v = rd['elements'][eid], verdicts[eid]
         rows = _set_rows(session, eid, r.get('set'))
@@ -5237,7 +5247,7 @@ def set_answer(store, user, run, outputs, element_id, verdict=None, golden=None,
     need(rows, f'{element_id}: its set is approved already; it needs no answer.' if _set_rows(session, element_id, row.get('set'), ('approved',)) else f'{element_id}: its set was not made: there is nothing to answer yet.')
     if v2:   # design/211: no answer before the look; after three makes "No" and "Correct it" are held
         from . import ref_sets
-        need(ref_sets.looked(session, element_id, row), ref_sets.SET_NO_LOOK.format(eid=element_id))
+        need(ref_sets.offered(session, element_id, row), ref_sets.SET_NO_LOOK.format(eid=element_id))
         need(verdict not in ('no', 'correct') or ref_sets.makes(session, element_id, row) < ref_sets.MAKES_MAX, ref_sets.MAKES_LIMIT.format(eid=element_id, max=ref_sets.MAKES_MAX))
     plan = guarded(lambda: current_plan(store, session))
     kind = next((e.get('kind') for e in plan['elements'] if e['id'] == element_id), None)
@@ -5436,6 +5446,8 @@ def set_aside(store, user, run, outputs, element_id, words='', back=False):
         limit = ref_sets.makes(session, element_id, row) >= ref_sets.MAKES_MAX and not _set_rows(session, element_id, row.get('set'), ('generating', 'approved'))   # "use one of these, add your own picture, or leave it out"
     need(limit or not _set_rows(session, element_id, row.get('set'), ('generating', 'candidate', 'approved')),
          f'{element_id} has its set: answer it with No or Correct it; only a set that was never made can be set aside.')
+    if v2:   # second read of 29 Dec 2026 (D4): a set shown as "not checked" stays known to the round (`late_shown`) before its pictures are rejected or the row is left out
+        ref_sets.keep_late(session)
     for x in _set_rows(session, element_id, row.get('set')) if limit else []:   # its pictures are not used: rejected with the operator's words
         x.update(status='rejected', rejection={'by': user['id'], 'at': datetime.now(timezone.utc).isoformat(), 'notes': ' '.join(str(words or '').split()) or 'left out after three makes'})
     row['ignored'] = True
@@ -6814,6 +6826,9 @@ def reject_reference(store, user, run, outputs, ref_id, notes, quote, conn=None,
         for r in ((session.get('round') or {}).get('elements') or {}).values():
             if (r.get('answer') or {}).get('golden') == ref_id:
                 r['answer']['golden'] = None
+    if round_v2(session):   # second read of 29 Dec 2026 (D4): a set shown as "not checked" stays known to the round (`late_shown`) before its pictures are rejected one by one
+        from . import ref_sets
+        ref_sets.keep_late(session)
     row.update(status='rejected', rejection={'notes': reason, 'quote': quote, 'by': user['id'], 'at': datetime.now(timezone.utc).isoformat(), **({'wish': True} if wish and reason else {})})
     eid = row.get('element_id')
     was_gold = bool(eid) and golden_of(session, eid) == ref_id
@@ -9257,7 +9272,7 @@ def held_answer(conn, store, user, run, outputs, shot_id, job_id, choice, quote,
             + ' Give a new `vw-motion-shot` helper the open musts' + (' and these words' if words else '') + ' to rebuild it, and check it again from round 1.'}
 
 
-STILL_ASK = 3   # fix set of 7 Dec 2026, row 4: after this many failed checks of a shot's still in a row, the operator is asked
+STILL_ASK = 1   # lighter checks, T3 (SK, 29 Dec 2026): the operator is asked after the first failed check of a shot's still. Older way (fix set of 7 Dec 2026, row 4): 3, and the assistant redid the still by itself until then
 APPROVE_HOW = ' If the operator says to use it as it is, do not redo it: send their words (`vw visuals approve-against --shot {shot} --quote "<their words>"`).'   # said with every failed check of a drawn shot, so the operator's word reaches the server at once
 APPROVE_NOT_SEEN = '{shot}: a rule of its latest check is "not seen": take the frames it asks for and send the answer of the checker first; then approve against what fails.'
 APPROVE_NONE = '{shot}: nothing fails on its latest check; there is nothing to approve against. Run `vw visuals next`.'
@@ -9277,28 +9292,37 @@ def failed_still_checks(session, shot_id):
     return n
 
 
-STILL_WAITS = '{shot}: its still has failed its check three times or more: the operator decides first on its card (`vw visuals next`). No new still until they answer.'
-STILL_CARD = ('{n} checks of this still have failed: the operator decides on its card (`vw visuals next`): use it as it is, or redo it with their words. '
+STILL_WAITS = '{shot}: its still failed its check: the operator decides first on its card (`vw visuals next`). No new still until they answer.'   # T3.5: no "three times"
+STILL_CARD = ('This still failed its check: the operator decides on its card (`vw visuals next`): use it as it is, or redo it. '
               'Do not redraw {shot} and do not ask them yourself.')
-STILL_ANSWERS = 'Answer with one of the buttons: Use it as it is, or Redo it (with what to change).'
+STILL_ANSWERS = 'Answer with one of the buttons: Use it as it is, or Redo it.'
+# SK, 29 Dec 2026 ("Yes, hide it"): a still that failed the icon-style must with another must is never used as it is. Older way: the card offered
+# "Use it as it is" and refused it with APPROVE_ICON, which names a card a still does not have
+STILL_CARD_ICON = ('This still failed its check, and an icon is not in the film\'s icon style: the operator decides on its card (`vw visuals next`): redo it. '
+                   'Do not redraw {shot} and do not ask them yourself.')
+STILL_ICON_NO_USE = '{shot}: this still cannot be used as it is: an icon is not in the film\'s icon style. The answer is "Redo it".'
+STILL_REDO_HOW = '"Redo it" gives these rules to the builder. To add what to change, choose **Other** and type it.'   # D13: on the card, so the operator knows their words are possible, not needed
 
 
 def still_held(session, shot_id):
-    """Fix set, section 18 (SK, 8 Dec 2026): the latest check of the shot when its still has failed `STILL_ASK` checks in a row and the operator
-    has not answered that check's card with "Redo it"; else None. The server's own stop: `drawn_turn` gives it no builder's turn, `set_motion`
-    takes no new still, the chat hands out its card. A failed icon-style must keeps its own way; a rule still "not seen" is answered first.
+    """Fix set, section 18 (SK, 8 Dec 2026): the latest check of the shot when its still has failed `STILL_ASK` checks in a row (one, since the
+    lighter checks, T3, 29 Dec 2026: the first failed check) and the operator has not answered that check's card with "Redo it"; else None. The server's own stop: `drawn_turn` gives it no builder's turn, `set_motion`
+    takes no new still, the chat hands out its card. A failed icon-style must that is the only failed must keeps its own way (no card; review of
+    29 Dec 2026: until then also when another must failed with it, and the reply then told the assistant to redo the still); a rule still "not seen" is answered first.
     Older way (7 Dec): a sentence told the assistant to stop and ask, and nothing held it."""
     rec = ((session.get('motion_checks') or {}).get(shot_id) or [None])[-1]
-    if not rec or failed_still_checks(session, shot_id) < STILL_ASK or icon_failed(rec) or any(r.get('pass') == NOT_SEEN for r in rec.get('rules') or []):
+    if not rec or failed_still_checks(session, shot_id) < STILL_ASK or (icon_failed(rec) and len(held_rules(rec)) < 2) or any(r.get('pass') == NOT_SEEN for r in rec.get('rules') or []):
         return None
     return None if ((session.get('still_held') or {}).get(shot_id) or {}).get('at') == rec.get('at') else rec
 
 
 def still_held_answer(conn, store, user, run, outputs, shot_id, choice, quote, words=''):
-    """Section 18: the operator's answer on the card of a still that failed three checks: `use` approves it against its check (`approve_against`,
-    the card's answer as their words); `redo` with their words allows one more still, and a further failed check brings the card back at once."""
+    """Section 18: the operator's answer on the card of a still that failed its check: `use` approves it against its check (`approve_against`,
+    the card's answer as their words); `redo` allows one more still, and a further failed check brings the card back at once. The assistant is
+    given the checker's failed rules, each with where and what the checker said, and the operator's words when they gave any (T3.4, D13)."""
     need(choice in ('use', 'redo'), STILL_ANSWERS)
     if choice == 'use':
+        need(not icon_failed(still_held(session_of(store, run, outputs), shot_id) or {}), STILL_ICON_NO_USE.format(shot=shot_id))
         return approve_against(conn, store, user, run, outputs, shot_id, str(quote or '').strip() or 'Use it as it is')
     need_free(conn, store, run, [shot_id])
     session = session_of(store, run, outputs)
@@ -9307,12 +9331,15 @@ def still_held_answer(conn, store, user, run, outputs, shot_id, choice, quote, w
         last = ((session.get('motion_checks') or {}).get(shot_id) or [{}])[-1]
         need(((session.get('still_held') or {}).get(shot_id) or {}).get('at') == last.get('at') and last.get('at'), f'{shot_id} has no still waiting for this answer.')
         return {'recorded': True, 'already': True, 'for_the_assistant': f'{shot_id}: "Redo it" is recorded already: nothing changed.'}
-    need(str(words or '').strip(), "Say what to change in the still, in the operator's words.")
-    said = str(words).strip()
-    session.setdefault('still_held', {})[shot_id] = {'at': rec['at'], 'answer': 'redo', 'words': said, 'quote': quote, 'by': user['id'], 'when': datetime.now(timezone.utc).isoformat()}
+    said = str(words or '').strip()   # T3.4, D13: one click; the operator's words are optional. Older way: they were required, and the failed rules did not reach the builder
+    failed = [r for r in rec.get('rules') or [] if r.get('pass') is False and r.get('class') != 'should']
+    rules = '; '.join([f'"{r["rule"]}"' + (f" ({'; '.join(w)})" if (w := [str(r[k]) for k in ('where', 'fix') if r.get(k)]) else '') for r in failed]
+                      + [f'"{m}"' for m in rec.get('label_musts') or []])   # with a label of this shot that is too short: everything the card lists (`held_rules`)
+    session.setdefault('still_held', {})[shot_id] = {'at': rec['at'], 'answer': 'redo', 'words': said, 'rules': held_rules(rec), 'quote': quote, 'by': user['id'],
+                                                     'when': datetime.now(timezone.utc).isoformat()}
     save_session(store, run, session)
-    return {'recorded': True, 'for_the_assistant': f'{shot_id}: the operator wants the still redone: "{said}". Give these words to a `vw-motion-shot` helper for one more still, '
-                                                   'then upload it again with --still.'}
+    return {'recorded': True, 'for_the_assistant': f'{shot_id}: the operator wants the still redone. Give a new `vw-motion-shot` helper the rules that failed, for one more still: {rules}.'
+                                                   + (f' The operator\'s words: "{said}".' if said else '') + ' Then upload it again with --still.'}
 
 
 def approve_against(conn, store, user, run, outputs, shot_id, quote):
@@ -9403,7 +9430,7 @@ def drawn_turn(session, plan, gap, shot, shots):
         return ('check-still' if row.get('still') else 'check'), ''
     if held_rules(rec):   # a failed must: its redo, unless the drawing is held after its last round
         if row.get('still') and still_held(session, sid):
-            return '', ''   # section 18: three failed checks of the still: the operator's card, no builder
+            return '', ''   # section 18: a failed check of the still (T3: the first; until 29 Dec 2026 the third in a row): the operator's card, no builder
         if row.get('still') or int(rec.get('round') or 1) < HELD_ROUNDS + bool((session.get('motion_more') or {}).get(sid)):
             return kind, ''
         ans = (session.get('motion_held') or {}).get(sid) or {}   # release 2, F4: held, and the operator answered its card with Reject: rebuilt
@@ -9603,15 +9630,15 @@ def motion_verdict(store, user, run, outputs, body, conn=None):
         nxt = (f"Held after round {rnd}: {len(names)} must rule{' still fails' if len(names) == 1 else 's still fail'}. Render it (`vw motion render --shot {shot['id']}`): "
                "the operator decides on its card in the chat (`vw visuals next`): select it anyway with a reason, reject it, or one more round"
                + ('.' if top > HELD_ROUNDS else ' (once).'))
-    elif still and names and failed_still_checks(session, shot['id']) >= STILL_ASK:   # fix set of 7 Dec 2026, row 4. Older way: redo, with no end (VW-29: seven failed checks of one still)
-        nxt = STILL_CARD.format(n=failed_still_checks(session, shot['id']), shot=shot['id'])   # section 18: the server's card. Older way (7 Dec): STILL_STOP, a sentence for the assistant
-    elif still and names:
+    elif still and names and still_held(session, shot['id']):   # T3.8: the card is named only when it exists. Older way: by the count alone, so also where no card is (the icon style; a rule not seen)
+        nxt = (STILL_CARD_ICON if icon_failed(rec) else STILL_CARD).format(shot=shot['id'])   # section 18: the server's card. Older way (7 Dec): STILL_STOP, a sentence for the assistant
+    elif still and names and not blind:   # only a still whose one failed must is the icon style is left here: it has no card (as before T3; `still_held`)
         nxt = (f"{len(names)} rules failed on the still: give them to a vw-motion-shot helper for {shot['id']} to redo the still (the still's rounds do not count "
                "against the animation's three)." + APPROVE_HOW.format(shot=shot['id']))
     elif still and not blind:
         nxt = (f"The still end-frame passed ({n_notes}): the operator approves it in the chat (`vw visuals next`); build the motion only after the approval, "
                "without changing what the still shows." + (' Its approval stays: the picture is the same as the one approved.' if still_approved(session['motion_stills'][shot['id']]) else ''))
-    elif names:
+    elif names and not still:
         nxt = (f"{len(names)} rules failed: give them to a vw-motion-shot helper for {shot['id']} to redo (round {rnd + 1}; after round 3 the drawing is held)"
                + (f", with the {n_notes} to fix in the same redo." if notes else '.') + (f" {len(blind)} rules not seen are answered in the next round." if blind else '') + APPROVE_HOW.format(shot=shot['id']))
     elif blind:
@@ -10314,7 +10341,8 @@ def status(conn, store, run, outputs, repair=True):
     marked = not kept(session) and mark_kept(session, run)   # design/151 hotfix: a new film is kept before its round
     plan = current_plan(store, session) if session.get('current') else None
     from . import pictures
-    stamped = bool(plan) and round_v2(session) and (pictures.stamp(session, plan) | pictures.asked(session, plan))   # design/217: a picture that waited for the model's check is given to Claude's check
+    from . import ref_sets
+    stamped = bool(plan) and round_v2(session) and (pictures.stamp(session, plan) | pictures.asked(session, plan) | ref_sets.asked(session))   # lighter checks, T5: and the made sets that wait for their look   # design/217: a picture that waited for the model's check is given to Claude's check
     if (fixed or marked or stamped) and repair:
         save_session(store, run, session)
     looks = pictures.waits_words(session, plan) if plan and round_v2(session) else ''

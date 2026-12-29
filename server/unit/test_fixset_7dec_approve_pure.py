@@ -102,14 +102,16 @@ def test_a_rule_not_seen_is_answered_before_anything_is_let_pass():
 
 # ---------- row 4: the third failed check of a still ----------
 
-def test_after_the_third_failed_check_of_a_still_the_next_step_says_stop_and_ask_the_operator():
+def test_after_the_first_failed_check_of_a_still_the_next_step_says_stop_and_ask_the_operator():
+    """Lighter checks, T3 (SK, 29 Dec 2026): the first failed check names the card. Until then the first and the second named a redo and the
+    `approve-against` command, and the third named the card."""
     store = no_still(motion_store())
     sha = upload(store, still=True)
-    first = still_verdict(store, sha, {SOLID: False})
-    second = still_verdict(store, upload(store, project(**MOVED), still=True), {SOLID: False}, rnd=2)
-    assert all(x['next'].startswith('1 rules failed on the still') and x['next'].endswith(VS.APPROVE_HOW.format(shot='MO1')) for x in (first, second))   # the way to send the operator's approval is named from the first failure
-    third = still_verdict(store, upload(store, project(**{'style.css': 'body { margin: 1px; }'}), still=True), {SOLID: False}, rnd=7)   # the number sent is not the count
-    assert third['next'] == VS.STILL_CARD.format(n=3, shot='MO1')   # section 18 (8 Dec): the server's card. Older way (7 Dec): a sentence that named the command and asked the assistant to stop
+    first = still_verdict(store, sha, {SOLID: False}, rnd=7)   # the number sent is not the count
+    assert first['next'] == VS.STILL_CARD.format(shot='MO1') and 'approve-against' not in first['next']   # section 18 (8 Dec): the server's card. Older way (7 Dec): a sentence that named the command and asked the assistant to stop
+    with pytest.raises(Problem) as e:   # and no second still is taken until the operator answered
+        upload(store, project(**MOVED), still=True)
+    assert str(e.value) == VS.STILL_WAITS.format(shot='MO1')
 
 
 # ---------- row 5: the limits a long film reached ----------
