@@ -6,7 +6,7 @@ import pytest
 from app import chat_flow as C, visual_contract as VC, visuals_stage as VS
 
 OLD_END = 'when the operator asked for the move, the plan takes it with their words (`camera_move_quote`)'
-WAYS = ('keep it AI video with the camera still (the editor can add a zoom or push-in on the clip in the edit, but not a sideways move)',
+WAYS = ('keep it AI video with the camera still (a slow zoom-in can be added free when the film is put together, `vw assembly zoom`, but not a sideways move)',
         'or make it a still picture that moves in the edit', 'or take the people out of the shot, and the camera move can then be made', 'Ask the operator which.')
 
 

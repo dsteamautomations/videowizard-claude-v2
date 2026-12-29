@@ -1730,8 +1730,8 @@ def treatment_move_warnings(entry):
                 # B1.8 (SK, 3 Dec 2026; VW-28): a move on a shot with people is refused by the plan whoever asked, so it is said here with the ways out.
                 # (From 1 Dec to 3 Dec 2026 the warning did not look for people and ended "the plan takes it with their words", which is false for such a shot.)
                 message = (f'Shot {sid} is AI video with people in it and a camera move ("{move}"). The tool cannot make a camera move on a shot with people: such a shot is made '
-                           'from a layout whose camera stands still, so the plan will refuse this move. Choose one now: keep it AI video with the camera still (the editor can add '
-                           'a zoom or push-in on the clip in the edit, but not a sideways move); or make it a still picture that moves in the edit; or take the people out of the '
+                           'from a layout whose camera stands still, so the plan will refuse this move. Choose one now: keep it AI video with the camera still (a slow zoom-in can be '
+                           'added free when the film is put together, `vw assembly zoom`, but not a sideways move); or make it a still picture that moves in the edit; or take the people out of the '
                            'shot, and the camera move can then be made. Ask the operator which.')
             elif move:
                 message = (f"shot {sid} is AI video and its picture moves the camera (\"{move}\"): an AI-video shot's camera stands still; "

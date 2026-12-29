@@ -268,6 +268,8 @@ if __name__ == '__main__':
         music_sample(list(later.values()))
         from rel0150_wording import apply_steps as rel0150s   # SK, 18 Dec 2026 (0.150.0, row 621): shaky-shot block at assembly
         rel0150s(list(later.values()))
+        from zoom_wording import apply_steps as zoom_words   # SK, 29 Dec 2026 (row 662): a slow zoom-in on a finished AI video shot, set at the assembly
+        zoom_words(list(later.values()))
         assert all(later[s['name']] == s for s in d['stages'] if s['name'] in later), 'v3.json assembly and delivery are not design/132\'s'
         assert (st['prompt'], st['parts'], st['steps']) == (prompt, parts, steps), 'v3.json does not hold the split (with the part references)'
         print('ok: v3.json holds the split (common + parts == the Phase B text, asserted in build) with the part references')

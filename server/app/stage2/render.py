@@ -155,6 +155,20 @@ def motion_vf(motion, n, W, H, fps, per_frame, push=None, push_to=None):
     return f"zoompan=z='{zoom}':x='{x}':y='ih/2-(ih/zoom/2)':d={1 if per_frame else int(n)}:s={W}x{H}:fps={fps}"
 
 
+def zoom_vf(zoom, n):
+    """A slow zoom-in on a finished AI video take (SK, 29 Dec 2026): the full view on the first of the shot's n frames, `to` per cent closer on the
+    last, at one even speed, towards the point [x, y] (per cent; the same sums as a still's push, `still_push.frame`). ffmpeg `perspective`, worked
+    out on every frame: it moves by parts of a pixel (a crop or zoompan moves by whole pixels and steps backwards on a slow zoom). Frames past n
+    (the tail a dissolve fades over) keep the end value. Before: a finished take could only be trimmed or held; a zoom was a new paid take."""
+    from .. import still_push
+    share = float(zoom['to']) / 100
+    kx, ky = (v / 100 for v in still_push.frame(share, [zoom.get('x', 50), zoom.get('y', 50)])['hold'])
+    z = f"(1+{share:.6f}*min(1\\,(on-1)/{max(int(n) - 1, 1)}))"
+    x0, y0 = f"W*{kx:.5f}*(1-1/{z})", f"H*{ky:.5f}*(1-1/{z})"
+    x1, y1 = f"{x0}+W/{z}", f"{y0}+H/{z}"
+    return f"perspective=x0={x0}:y0={y0}:x1={x1}:y1={y0}:x2={x0}:y2={y1}:x3={x1}:y3={y1}:sense=source:interpolation=cubic:eval=frame"
+
+
 FILL_MAX_ZOOM = 1.35   # design/91 N15: past this enlargement a picture keeps bars (the same cap as stabilisation, MAX_ZOOM_1080)
 
 
@@ -321,8 +335,10 @@ class Renderer:
         scale, padded = fit_filters(size[0], size[1], self.W, self.H) if size else ([f'scale={self.W}:{self.H}:force_original_aspect_ratio=decrease', f'pad={self.W}:{self.H}:(ow-iw)/2:(oh-ih)/2'], True)
         if padded and name and name not in self.padded:
             self.padded.append(name)
+        zoom = None if padded else ev.get('zoom')   # 29 Dec 2026: a take that keeps bars is never zoomed (the server refuses it when asked; this is the second lock)
+        zoom_n = int(ev.get('timeline_frames') or n_tl)   # the shot's own frames, not this piece's: the piece with a dissolve tail is longer and must move alike
         key = digest({'src': src_sha, 'in': ev['source_in_frame'], 'out': ev['source_out_frame'], 'n': n_tl, 'crop': crop_rect, 'rot': rotation_deg, 'hold': bool(ev.get('hold_last_frame')), 'tl': self.tl, 'hdr': hdr,
-                      **({'label': label} if label else {}), **({} if padded else {'fit': 'fill'})})
+                      **({'label': label} if label else {}), **({} if padded else {'fit': 'fill'}), **({'zoom': [zoom, zoom_n]} if zoom else {})})   # a piece with a zoom is another piece; one without keeps its name
         out = self.cache / f'seg-{key[:16]}.mp4'
         if out.exists():
             return out
@@ -340,6 +356,8 @@ class Renderer:
         filters += scale + [f'fps={self.fps}']
         if ev.get('hold_last_frame'):
             filters.append(f'tpad=stop_mode=clone:stop_duration={float(n_tl / self.fps) + 1}')
+        if zoom:   # after the frame rate and the hold: even at the film's rate, and on through a held last frame
+            filters.append(zoom_vf(zoom, zoom_n))
         if label:
             png = strip_png(label, self.W, self.H, self.cache / f'strip-{key[:16]}.png')
             run([ffmpeg(), '-y', '-v', 'error', '-ss', f'{float(start):.6f}', '-i', str(src_path), '-i', str(png), '-t', f'{float(Fraction(n_src) / src_fps) + 0.5:.6f}',

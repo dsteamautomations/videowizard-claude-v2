@@ -148,6 +148,14 @@ SOCIAL = ('instagram', 'reels', 'tiktok', 'shorts', 'facebook', 'linkedin')
 KINDS = ('look', 'sound', 'text', 'finishing')
 
 
+def zoom_line(z):
+    """29 Dec 2026: a zoom-in set at the assembly, for the editor: how much closer the clip ends and the point that ends in the middle of the frame."""
+    from .. import still_push
+    box = still_push.frame(float(z['to']) / 100, [z.get('x', 50), z.get('y', 50)])['box']
+    return (f"a slow zoom-in is already in this clip: from the full view to {float(z['to']):g} per cent closer at the end, at one even speed, "
+            f"ending on the point {box[0] + box[2] / 2:.0f} per cent across and {box[1] + box[3] / 2:.0f} per cent down")
+
+
 def editors_table(events, fps, vis, fmt=None):
     """design/105 E-b: one line per suggestion, from data the server has; the editor decides, nothing is applied."""
     rows, takes, ai = [], 0, False
@@ -160,6 +168,9 @@ def editors_table(events, fps, vis, fmt=None):
         add = lambda k, rule, line: rows.append({'kind': k, 'rule': rule, 'where': where, 'shot': sid, 'line': line})
         add('sound', 'E5', 'layer sound under it: near, middle, far, from what the scene shows' + (f" ({v['ambient']})" if v.get('ambient') else ''))
         if kind == 'AI video':
+            if ev.get('zoom'):   # 29 Dec 2026 (E18): the zoom set at the assembly is in the delivered clip; the raw take has none
+                add('finishing', 'E18', zoom_line(ev['zoom']) + '. Leave the timeline zoom of `Media/AI/' + sid + '.mp4` at 1.0. The raw take in `Media/AI/Raw/` has no zoom: '
+                    'if you work from the raw take (Super Scale on a 720p one), add this zoom by hand with these figures')
             takes += ev.get('source') == 'take'   # rule E6 ("a number is spoken over a video shot: overlay it in the edit") is retired, 28 Nov 2026: text over a shot is made in the overlays step, or left out by the operator's choice
         failed = {l.get('check'): l.get('seen') or '' for l in v.get('check_lines') or [] if l.get('pass') is False}
         if 'light and colour' in failed:
@@ -650,7 +661,7 @@ def resolve_events(assembly, pk, master, clips=None):
             name = ev['shot_id'] + '.mp4'   # review 27 Oct: the file assembly rendered and the bundle carries (a still is rendered to an .mp4 too)
             out.append({'file': layout('normalised', name, {name}), 'kind': 'still' if (ev.get('media') or {}).get('kind') == 'still' else 'movie', 'source_in_frame': 0, 'source_out_frame': ev['timeline_frames'], 'record_in_frame': ev['timeline_in_frame'],
                         'record_out_frame': ev['timeline_out_frame'], 'source_fps': str(pk['timeline']['fps']), 'zoom': 1.0, 'pan': 0.0, 'tilt': 0.0, 'rotation': 0.0, 'color_group': None,
-                        'marker': {'name': ev['shot_id'], 'note': 'visuals fill', 'colour': 'Green'}, 'a2': [], 'stabilized': False, 'source_frames': ev['timeline_frames']})
+                        'marker': {'name': ev['shot_id'], 'note': 'visuals fill' + (f"; {zoom_line(ev['zoom'])}" if ev.get('zoom') else ''), 'colour': 'Green'}, 'a2': [], 'stabilized': False, 'source_frames': ev['timeline_frames']})
     return out
 
 

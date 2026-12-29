@@ -3629,6 +3629,13 @@ def cmd_assembly(a):
             shaky_block = f"\n{head}\n{rows_txt}\nThey go to the editor's list as they are. To have one steadied here instead, say which."
         else:
             shaky_block = ''
+        asked = out.get('zoom_asked') or []   # 29 Dec 2026: earlier approval words that ask for a zoom-in on an AI video shot; said back, never applied by themselves
+        if asked:
+            shaky_block += ('\n' + ('1 AI video shot has' if len(asked) == 1 else f'{len(asked)} AI video shots have') + ' earlier words that ask for a zoom-in:\n'
+                            + '\n'.join(f"- {z['shot_id']}: \"{z['words']}\"" for z in asked)
+                            + '\nRead them to the operator and confirm for each how much closer and towards where; set it with `vw assembly zoom`, or record their no with `--off`. Nothing is zoomed until then.')
+        for z in out.get('zoom_removed') or []:
+            shaky_block += f"\nThe zoom-in of {z['shot_id']} was removed ({z['why']}): tell the operator; it can be asked again."
         emit(out, 0, 'Fills:\n' + '\n'.join(lines) + shaky_block
              + ('\n' + str(out.get('next')) if out.get('settled') else '\nShow this table and ask once; the defaults need no command.'))   # handover H4: settled fills are shown, never put again
     if a.what == 'choose':
@@ -3650,6 +3657,18 @@ def cmd_assembly(a):
         emit(write(base + '/choose', {'shot_id': a.shot, 'offset_frames': int(a.offset or 0), 'end_policy': a.end or 'trim', 'accept_as_is': bool(a.accept_as_is)}))
     if a.what == 'stabilize':
         emit(write(base + '/stabilize', {'sub_clip_id': a.sub, 'choice': a.choice or 'leave'}))
+    if a.what == 'zoom':   # 29 Dec 2026: a slow zoom-in on a finished AI video shot, free, made in the render; `--off` takes it away
+        def num(v):
+            try:
+                return None if v is None else float(v)
+            except (TypeError, ValueError):
+                return float('nan')
+        to, x, y, off = num(getattr(a, 'to', None)), num(getattr(a, 'x', None)), num(getattr(a, 'y', None)), bool(getattr(a, 'off', False))
+        if not a.shot or not str(a.quote or '').strip() or any(v != v or abs(v) == float('inf') for v in (to, x, y) if v is not None) or (not off and to is None):
+            emit({'action': 'refused', 'message': "Give the shot, how much closer it ends and the operator's own words: `vw assembly zoom --shot <shot> --to <per cent, at most 20> [--x <0-100> --y <0-100>] --quote \"<their words>\"` "
+                                                  '(x: per cent across from the left; y: per cent down from the top; both left out: the middle), or `--off --quote "<their words>"` to take the zoom away.'}, 2)
+        out = write(base + '/zoom', {'shot_id': a.shot, 'quote': a.quote.strip(), **({'off': True} if off else {}), **{k: v for k, v in (('to', to), ('x', x), ('y', y)) if v is not None}})
+        emit(out, 0, ' '.join(s for s in (out.get('say'), out.get('next') and 'Next: ' + out['next'] + '.') if s) or 'Kept.')
     if a.what == 'build':
         out = write(base + '/build', {})   # handover H4: nothing changed, nothing made again
         emit(out, 0, f"Nothing changed since version {out.get('version')}: the built film and its render are kept. {out.get('next') or ''}" if out.get('unchanged') else None)
@@ -4986,10 +5005,12 @@ def build_parser():
     s.add_argument('--wait', type=int, default=0, help='seconds to wait inside the tool for the master film (status)')
     s.set_defaults(fn=cmd_master)
     s = sub.add_parser('first-cut'); s.add_argument('what', choices=['record']); s.add_argument('--quote'); s.set_defaults(fn=cmd_first_cut)
-    s = sub.add_parser('assembly'); s.add_argument('what', choices=['prepare', 'choose', 'stabilize', 'build', 'render', 'status', 'fetch', 'review', 'record'])
+    s = sub.add_parser('assembly'); s.add_argument('what', choices=['prepare', 'choose', 'stabilize', 'zoom', 'build', 'render', 'status', 'fetch', 'review', 'record'])
     for flag in ('--shot', '--offset', '--end', '--sub', '--choice', '--decision', '--notes', '--quote', '--file'):
         s.add_argument(flag)
     s.add_argument('--wait', type=int, default=0)
+    s.add_argument('--to', help='zoom: how much closer the AI video shot ends, in per cent (at most 20)'); s.add_argument('--off', action='store_true', help='zoom: take the zoom-in away')
+    s.add_argument('--x', help='zoom: the point to end on, per cent across from the left, 0 to 100'); s.add_argument('--y', help='zoom: per cent down from the top, 0 to 100')
     s.add_argument('--accept-as-is', action='store_true'); s.add_argument('--frame-note', action='append'); s.set_defaults(fn=cmd_assembly)
     s = sub.add_parser('delivery'); s.add_argument('what', choices=['bundle', 'status', 'check', 'download', 'open', 'confirm', 'zip', 'relink-check', 'resolve', 'final'])   # design/107
     s.add_argument('--check', action='store_true'); s.add_argument('--run', dest='run_it', action='store_true'); s.add_argument('--inspect', action='store_true'); s.add_argument('--close', action='store_true')

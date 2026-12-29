@@ -88,7 +88,7 @@ W = {
              'Nobody has checked these videos: they are shown as they were made. You are the judge.',
              # SK, 27 Nov 2026 (VW-25: two of twelve videos ended at "no route" on a camera complaint): what a correction can change, said before the operator writes
              'A correction can change a thing in the picture (an object, a surface, a colour, a size, something to add or remove) and what happens (the action, the movement, '
-             'how it ends). It cannot change the camera: every AI video shot has one camera, held still on a tripod, with no shake, no zoom and no pan. '
+             'how it ends). It cannot change the camera: every AI video shot has one camera, held still on a tripod, with no shake, no zoom and no pan. A slow zoom-in can be added later, free, when the film is put together. '
              'Say what you see, where, and what should be there instead.',
              'You are never asked for seconds or a way to correct. Pick the kind of fault, then say what you see and what should be there instead; Claude writes the correction of that kind.',
              'A first video is small and quick: it is there to check the action. When you accept it, its final version is made: ' + SHARPER + '. Nothing else changes. '

@@ -265,6 +265,7 @@
     "how a place looks lived in",
     "and its air (dust, smoke, haze, steam or clean)",
     "living extras and everyday things come from the foundation's `world`",
-    "every scene its `activity_level`"
+    "every scene its `activity_level`",
+    "the editor can add a zoom or push-in on the clip in the edit"
   ]
 }

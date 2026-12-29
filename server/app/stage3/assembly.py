@@ -314,7 +314,10 @@ def prepare(conn, store, user, run, outputs):
     session['stabilize'] = {ev['sub_clip_id']: session['stabilize'].get(ev['sub_clip_id'], {'flagged': bool(rows[ev['sub_clip_id']].get('stabilization_needed')), 'choice': 'leave'})
                             for ev in plan['events'] if ev['kind'] == 'event'}
     session['master'] = {'output': str(master_o['id']), 'version': master_o['summary']['version'], 'digest': master_o['summary']['plan_digest']}
+    lost = _zoom_lost(session, outputs, pk['timeline'])   # 29 Dec 2026, R13a
+    settled = settled and not lost
     save_session(store, run, session)
+    asked = zoom_requests(conn, store, run, outputs, session, pk['timeline'])   # R5: earlier words that ask for a zoom-in are listed, never lost
     from .delivery import _tc
     shaky_shots, flagged = [], []
     for ev in plan['events']:   # design/35 row 621: film order, one row per cut place, timecode and clip file name beside the id
@@ -331,19 +334,20 @@ def prepare(conn, store, user, run, outputs):
             if sub not in flagged:
                 flagged.append(sub)
     issues = {k: f['meta']['issues'] for k, f in fills.items() if f['meta']['issues']}
-    nxt = (('ask the operator on one card about each fill with an issue (--accept-as-is or swap in visuals)' if issues
-            else 'no question before the film: every fill uses its default')
+    nxt = _zoom_ask(asked) + (('ask the operator on one card about each fill with an issue (--accept-as-is or swap in visuals)' if issues
+            else 'every fill uses its default' if asked else 'no question before the film: every fill uses its default')
            + ('; show the shaky-shot block as plain facts (asking nothing)' if shaky_shots else '')
-           + ', then `vw assembly build`')
+           + ', then `vw assembly build`') + _zoom_set(session) + _zoom_lost_words(lost)
     out = {'gaps': len(plan['gaps']), 'fills': {k: {'slot_frames': f['slot_frames'], 'available_frames': f['available_frames'], 'default': f['default'], 'issues': f['meta']['issues'],
                                                  'dissolve_into_next': joins[k]} for k, f in fills.items()},
-           'stabilization_flagged': flagged, 'shaky_shots': shaky_shots, 'issues': issues, 'next': nxt}
+           'stabilization_flagged': flagged, 'shaky_shots': shaky_shots, 'issues': issues, 'next': nxt,
+           **({'zoom_asked': asked} if asked else {}), **({'zoom': _zoom_shown(session, pk['timeline'])} if session.get('zoom') else {}), **({'zoom_removed': lost} if lost else {})}
     if settled:
         from .. import music as MU
         _refresh(conn, session)
         out.update(settled=True, choices=session['choices'], stabilize=session['stabilize'],
-                   next='the fills are settled and the film is built from them: nothing to put to the operator again. '
-                        + progress(session, outputs, overlay_marks(store, run), music_wait=MU.gate(conn, store, run))['do_next'])
+                   next=_zoom_ask(asked) + 'the fills are settled and the film is built from them' + ('. ' if asked else ': nothing to put to the operator again. ')
+                        + progress(session, outputs, overlay_marks(store, run), music_wait=MU.gate(conn, store, run))['do_next'] + _zoom_set(session))
     return out
 
 
@@ -369,6 +373,210 @@ def choose(store, user, run, shot_id, offset, end_policy, accept_as_is):
     session['current'] = None
     save_session(store, run, session)
     return session['choices'][shot_id]
+
+
+# ---------- a slow zoom-in on a finished AI video take (SK, 29 Dec 2026) ----------
+# Before: a camera move on an AI video shot was a plan change and a new paid take (camera leeway, 2 Dec); a finished take could only be trimmed or
+# held on its last frame, and a zoom in the edit existed for stills only. Now the operator may ask for one at the assembly: free, in the render.
+# Kept in session['zoom'], apart from the trim and hold choices, and only for a shot that has one: no other film gets a new version.
+
+ZOOM_MAX = 20.0   # per cent closer at the end (SK, 29 Dec 2026: "yes, keep 20%, also for a 720p take")
+ZOOM_ASKS = re.compile(r"\b(?:zoom(?:s|ing)?|push(?:es|ing)?)[-\s]*in(?:to)?\b", re.I)   # "closer" alone is not it: operators say that of a picture correction too
+ZOOM_SAID = re.compile(ZOOM_ASKS.pattern + r"|\b(?:no|without|remove|avoid|stop)\s+(?:the\s+|any\s+)?(?:zoom|push)|\bfixed camera\b", re.I)   # the words ask for a zoom-in or refuse one
+ZOOM_NOT = re.compile(r"\b(?:no|not|without|remove|never|don['\u2019]?t|do not|cancel|skip|drop|avoid|stop|instead of|switch(?:ed)? off|turn(?:ed)? off)\b(?:\W+\w+){0,1}\W*$", re.I)   # just before it, at most one word between
+ZOOM_NOT_AFTER = re.compile(r"^\W*(?:\w+\W+){0,2}(?:not (?:wanted|needed|required|good)|isn['\u2019]?t|removed?|cancelled|canceled|avoided|nahi|mat|hata|band|venda\w*|nako)\b|\boff\W*$", re.I)   # just after it
+ZOOM_QUOTE = "Give the operator's own words: `vw assembly zoom --shot <shot> --to <per cent closer at the end> [--x <0-100> --y <0-100>] --quote \"<their words>\"` (or `--off --quote \"<their words>\"` to take the zoom off)."
+
+
+def zoom_asked(texts):
+    """R5a: of a shot's approval words [(time, words)], the newest that speak of a zoom decide: they ask for one when a sentence says zoom in or push in
+    with no word of refusal before it ('no zoom-in', 'without a push in'). Returns those words in full, or ''. A later 'no zoom' withdraws an earlier request."""
+    said = [(str(at or ''), str(w)) for at, w in texts if w and ZOOM_SAID.search(str(w))]
+    if not said:
+        return ''
+    words = max(enumerate(said), key=lambda t: (t[1][0], t[0]))[1][1]
+    for clause in re.split(r'[.!?;,\n]', words):   # ponytail: a word list, clause by clause; a miss only lists or leaves out a shot, and the operator confirms either way
+        m = ZOOM_ASKS.search(clause)
+        if m and not ZOOM_NOT.search(clause[:m.start()]) and not ZOOM_NOT_AFTER.search(clause[m.end():]):
+            return words
+    return ''
+
+
+def _visuals_session(store, run):
+    from .. import visuals_stage as VS
+    try:
+        return VS.session_of(store, run, [])   # the visuals step's own reader; a run with no visuals session (a language run) has no words to list
+    except Problem:
+        return {}
+
+
+def zoom_words(vs, shot_id):
+    """R5: the words the server already keeps for an AI video shot: the approval of its start picture, the order of its take (a copy of that approval
+    after 'Approve and shoot'; a correction's words on a remake) and the acceptance of the take in the film (it has no time: it comes last)."""
+    g = (vs.get('guides') or {}).get(shot_id) or {}
+    texts = [((s.get('approval') or {}).get('at'), (s.get('approval') or {}).get('quote')) for s in g.get('stills') or []]
+    texts += [(t.get('at'), t.get('quote')) for t in g.get('takes') or []] + [(c.get('at'), c.get('words')) for c in g.get('corrections') or [] if not c.get('dropped')]
+    texts = sorted(((str(at or ''), w) for at, w in texts if w), key=lambda t: t[0])
+    accepted = ((vs.get('selections') or {}).get(shot_id) or {}).get('quote')
+    return zoom_asked(texts + ([((texts[-1][0] if texts else '') + '~', accepted)] if accepted else []))
+
+
+def _recorded_take(outputs, shot_id):
+    """The shot as its gap's visuals output recorded it, with its file: ({'source': 'take', 'job_id', ...}, {'name', 'key', 'sha256', 'bytes'}) or (None, None)."""
+    for o in outputs:
+        if o['stage'] == 'visuals' and o.get('unit'):
+            shot = next((s for s in (o.get('summary') or {}).get('shots') or [] if s.get('shot_id') == shot_id), None)
+            if shot:
+                return shot, next((f for f in o.get('files') or [] if f['name'] == f'{shot_id}.mp4'), None) if shot.get('source') == 'take' else None
+    return None, None
+
+
+def zoom_refusal(conn, store, run, outputs, shot_id, f, timeline, vs=None):
+    """'' for a shot that may carry a zoom, else why not, in plain words (R4, R5b, R12, E5). Only an AI video take: told from the take's own job, because
+    a drawn graphic and an AI video take are recorded alike."""
+    kind = f['meta']['kind']
+    if kind == 'still':
+        return f"{shot_id} is a still picture: a still's push-in is set in the visuals step, before its section is recorded (`vw visuals push`); to change it now, `vw revise --stage visuals`."
+    if kind == 'sequence':
+        return f'{shot_id} is a graphic in steps: its move is set in the plan.'
+    if kind == 'clip':
+        return f'{shot_id} is a stretch of footage or of a library clip, not an AI video: the zoom at the assembly is for AI video shots only.'
+    shot, file = _recorded_take(outputs, shot_id)
+    if not shot or shot.get('source') != 'take' or not file:
+        return f"{shot_id} is the operator's own movie, not an AI video: the zoom at the assembly is for AI video shots only."
+    row = conn.execute("select provider from vw2_jobs where id=%s and run_id=%s and request->>'mascot' is null", (shot.get('job_id'), run['id'])).fetchone() if shot.get('job_id') else None
+    if not row or row['provider'] != 'video':
+        return (f'{shot_id} is a drawn graphic (a drawing or motion graphics), not an AI video: its camera is set in its own plan.' if row and row['provider'] == 'drawn'
+                else f'{shot_id} cannot be told to be an AI video (its take has no record): the zoom at the assembly is for AI video shots only.')
+    if str(((((vs if vs is not None else _visuals_session(store, run)).get('guides') or {}).get(shot_id) or {}).get('camera_move') or '')).strip():
+        return f"{shot_id} was made with a camera move from the plan: one or the other, so no zoom is added at the assembly."
+    from .. import still_push
+    from ..stage2 import render as R
+    if zoom_share(ZOOM_MAX, f['slot_frames'], timeline['fps']) < 100 * still_push.MIN_SHARE:   # E7: under about 0.6 s nothing visible can be added
+        return f"{shot_id} lasts {float(Fraction(f['slot_frames']) / Fraction(str(timeline['fps']))):.1f} s in the film: too short for a zoom anyone would see (at most 8 per cent closer a second)."
+    w, h = f['meta'].get('width'), f['meta'].get('height')
+    if not w or not h:
+        return f"The size of {shot_id}'s take is not known: run `vw assembly prepare` again, then ask for the zoom."
+    if not R.fit(w, h, timeline['width'], timeline['height'])[0]:
+        return f"{shot_id}'s take does not fill the film's frame (it keeps bars at the sides or above and below): a zoom would enlarge the bars, so none is added."
+    return ''
+
+
+def zoom_share(to, frames, fps):
+    """R7: how much closer the shot really ends, in per cent: what was asked, at most 20, and at most 8 % a second (a still's limit, row 602)."""
+    from .. import still_push
+    return round(min(float(to), ZOOM_MAX, 100 * still_push.RATE * float(Fraction(int(frames)) / Fraction(str(fps)))), 1)
+
+
+def _zoom_lost(session, outputs, timeline):
+    """R13a: a zoom whose shot now has another file (another take was recorded, or the shot became a still), or whose place became too short, is removed.
+    Read from the recorded outputs, not from the stored fills: a build may run with no prepare after a gap was recorded again. Returns what was removed."""
+    from .. import still_push
+    lost = []
+    for sid, z in list((session.get('zoom') or {}).items()):
+        file = _recorded_take(outputs, sid)[1]
+        f = session['fills'].get(sid)
+        if not file or file['sha256'] != z.get('sha256') or not f:
+            why = 'another take or picture was recorded for the shot'
+        elif zoom_share(ZOOM_MAX, f['slot_frames'], timeline['fps']) < 100 * still_push.MIN_SHARE:
+            why = 'the shot is now too short for a visible zoom'
+        else:
+            continue
+        del session['zoom'][sid]
+        lost.append({'shot_id': sid, 'why': why, 'was': {k: z.get(k) for k in ('to', 'x', 'y', 'quote')}})
+    if lost:
+        session['current'] = None
+    return lost
+
+
+def _zoom_lost_words(lost):
+    return ('; the zoom-in of ' + ', '.join(f"{l['shot_id']} was removed ({l['why']})" for l in lost) + ': tell the operator; it can be asked again with `vw assembly zoom`') if lost else ''
+
+
+def zoom(conn, store, user, run, outputs, shot_id, to=None, x=None, y=None, quote='', off=False):
+    """`vw assembly zoom`: one slow, even zoom-in on a finished AI video take, from the full view to `to` per cent closer (at most 20, at most 8 % a second),
+    towards [x, y] in per cent (the middle when left out), or `off` to take it away. Free: no plan change, no new take. The build is due again after it."""
+    import math
+    from .. import still_push
+    session = session_of(store, run)
+    f = session['fills'].get(shot_id)
+    if not f:
+        fail(f'No gap fill {shot_id}.')
+    if not str(quote or '').strip():
+        fail(ZOOM_QUOTE)
+    zooms = session.setdefault('zoom', {})
+    declined = session.setdefault('zoom_declined', {})   # the operator's "no" to earlier zoom words: kept so prepare does not list the shot again; never part of the film's version
+    if off:
+        if to is not None or x is not None or y is not None:
+            fail('`--off` takes the zoom away: give it with the shot and the words only, no figure and no place.')
+        declined[shot_id] = {'quote': str(quote).strip(), 'sha256': (f.get('file') or {}).get('sha256')}   # a no is for this take: a remade take's words are listed again
+        if shot_id not in zooms:   # E9: nothing was set, nothing changes, the build stays
+            save_session(store, run, session)
+            return {'shot_id': shot_id, 'zoom': None, 'changed': False, 'say': f'{shot_id} has no zoom-in; nothing changed. Its earlier zoom words are not listed again.'}
+        del zooms[shot_id]
+        session['current'] = None
+        save_session(store, run, session)
+        return {'shot_id': shot_id, 'zoom': None, 'changed': True, 'say': f'The zoom-in of {shot_id} is taken off.', 'next': '`vw assembly build`, render again, and the operator watches again'}
+    tl = S2._package(store, S2.session_of(store, run))['timeline']
+    why = zoom_refusal(conn, store, run, outputs, shot_id, f, tl)
+    if why:
+        fail(why)
+    if _recorded_take(outputs, shot_id)[1]['sha256'] != f['file']['sha256']:   # the fills are older than the take: a zoom kept on the old file would be removed at the build
+        fail(f'Another take was recorded for {shot_id} since the fills were prepared: run `vw assembly prepare`, then ask for the zoom.')
+    if to is None or not math.isfinite(float(to)) or round(float(to), 1) <= 0:
+        fail('`--to` is how much closer the shot ends, in per cent: a number above 0, at most 20 (for example `--to 12`).')
+    if (x is None) != (y is None) or any(v is not None and not (math.isfinite(float(v)) and 0 <= float(v) <= 100) for v in (x, y)):
+        fail('The place is `--x` (per cent across from the left) and `--y` (per cent down from the top), both from 0 to 100; leave both out for the middle.')
+    asked = round(min(float(to), ZOOM_MAX), 1)
+    place = [50.0, 50.0] if x is None else [round(float(x), 1), round(float(y), 1)]
+    seconds = float(Fraction(f['slot_frames']) / Fraction(str(tl['fps'])))
+    share = zoom_share(asked, f['slot_frames'], tl['fps'])
+    entry = {'to': asked, 'x': place[0], 'y': place[1], 'sha256': f['file']['sha256']}
+    ends = still_push.frame(share / 100, place)
+    mid = [round(ends['box'][0] + ends['box'][2] / 2, 1), round(ends['box'][1] + ends['box'][3] / 2, 1)]
+    say = (f"{shot_id} zooms in slowly over its {seconds:.1f} s, from the full view to {share:g} per cent closer at the end"
+           + (f" (asked: {float(to):g}; the most is {ZOOM_MAX:g})" if float(to) > ZOOM_MAX else '')
+           + (f" (not {asked:g}: a zoom grows at most 8 per cent a second, so a shot this short gets {share:g})" if share < asked else '')
+           + (f", ending with the point {mid[0]:g} per cent across and {mid[1]:g} per cent down in the middle of the frame"
+              + (f" (asked: {place[0]:g}, {place[1]:g}; the last frame cannot reach further without leaving the picture)" if mid != place else '') if x is not None else ', towards the middle')
+           + '.')
+    was = zooms.get(shot_id) or {}
+    if {k: was.get(k) for k in entry} == entry:   # E10: the same zoom said again; the build and its film stay
+        return {'shot_id': shot_id, 'zoom': {**was, 'ends': share}, 'changed': False, 'say': say + ' It was set already; nothing changed.'}
+    zooms[shot_id] = {**entry, 'quote': str(quote).strip(), 'by': user['id'], 'at': datetime.now(timezone.utc).isoformat()}
+    declined.pop(shot_id, None)
+    session['current'] = None
+    save_session(store, run, session)
+    return {'shot_id': shot_id, 'zoom': {**zooms[shot_id], 'ends': share}, 'changed': True, 'say': say, 'next': '`vw assembly build`, render again (free; only the changed shots are made again), and the operator watches again'}
+
+
+def zoom_requests(conn, store, run, outputs, session, timeline):
+    """R5: every AI video shot whose kept approval words ask for a zoom-in and that has none set yet, with the words in full. Nothing is applied from them."""
+    vs = _visuals_session(store, run)
+    out = []
+    for sid, f in session['fills'].items():
+        if f['meta']['kind'] != 'movie' or sid in (session.get('zoom') or {}) or ((session.get('zoom_declined') or {}).get(sid) or {}).get('sha256') == (f.get('file') or {}).get('sha256'):
+            continue
+        words = zoom_words(vs, sid)
+        if words and not zoom_refusal(conn, store, run, outputs, sid, f, timeline, vs):
+            out.append({'shot_id': sid, 'words': words})
+    return out
+
+
+def _zoom_ask(asked):
+    return (f"first ask the operator about a zoom-in: {len(asked)} AI video shot{'s' if len(asked) != 1 else ''} ({', '.join(a['shot_id'] for a in asked)}) {'have' if len(asked) != 1 else 'has'} earlier words that ask for one (`zoom_asked`): "
+            'read them to the operator, confirm for each how much closer and towards where, and set it with `vw assembly zoom` (or record their no with `--off`); nothing is zoomed until then. Then: ' if asked else '')
+
+
+def _zoom_shown(session, timeline):
+    """The zooms as kept, each with `ends`: how much closer the shot really ends once the 8 per cent a second limit is applied (R7)."""
+    return {sid: {**z, **({'ends': zoom_share(z['to'], session['fills'][sid]['slot_frames'], timeline['fps'])} if timeline and sid in session.get('fills', {}) else {})}
+            for sid, z in (session.get('zoom') or {}).items()}
+
+
+def _zoom_set(session):
+    have = session.get('zoom') or {}
+    return f"; a zoom-in is set on {', '.join(sorted(have))}" if have else ''
 
 
 def stabilize(store, user, run, sub_clip_id, choice):
@@ -399,6 +607,8 @@ def build(conn, store, user, run, outputs):
     events, checklist = [], []
     fills_by_gap = {}
     joins = dissolves(session['fills'], session['choices'])   # design/71 P4
+    lost = _zoom_lost(session, outputs, tl)   # 29 Dec 2026, R13a: checked against the recorded outputs
+    zooms = {sid: {'to': zoom_share(z['to'], session['fills'][sid]['slot_frames'], tl['fps']), 'x': z['x'], 'y': z['y']} for sid, z in (session.get('zoom') or {}).items()}   # R7: the speed limit over the shot's place as it is now
     for sid, f in session['fills'].items():
         fills_by_gap.setdefault(f['gap_id'], []).append((sid, f))
     for ev in plan['events']:
@@ -433,7 +643,8 @@ def build(conn, store, user, run, outputs):
                 events.append({'kind': 'fill', 'beat_id': ev['beat_id'], 'gap_id': gid, 'shot_id': sid, 'source': 'clip' if f['meta']['kind'] == 'clip' else 'take' if f['file']['name'].endswith('.mp4') and 'asset' not in f['file']['name'] else 'asset',
                                'file': f['file'], 'media': f['meta'], 'offset_frames': c['offset_frames'], 'end_policy': c['end_policy'], 'timeline_in_frame': cursor, 'timeline_out_frame': cursor + n, 'timeline_frames': n,
                                'fit': 'contain', 'stabilize': False, 'cumulative_zoom': 1.0, 'a2_intervals': [], 'dissolve_into_next': joins.get(sid, 0),
-                               **({'transition': f['transition']} if f.get('transition') else {})})   # design/91 N16
+                               **({'transition': f['transition']} if f.get('transition') else {}),   # design/91 N16
+                               **({'zoom': zooms[sid]} if sid in zooms else {})})   # 29 Dec 2026: only on a shot that has one, so no other film's digest moves
                 cursor += n
             if cursor != ev['timeline_out_frame']:
                 fail(f"Gap {gid} fills cover {cursor - ev['timeline_in_frame']} frames; the gap is {ev['timeline_frames']}")
@@ -465,7 +676,7 @@ def build(conn, store, user, run, outputs):
     _refresh(conn, session)
     nxt = progress(session, outputs, overlay_marks(store, run), music_wait=MU.gate(conn, store, run, plan['duration_frames'] / tl['fps']))['do_next']
     return {'version': entry['version'], 'digest': d, 'events': len(events), 'stabilized': [e['sub_clip_id'] for e in events if e.get('stabilize')], 'finishing_items': len(assembly['finishing']),
-            'unchanged': unchanged, 'next': nxt}
+            'unchanged': unchanged, 'next': nxt + _zoom_lost_words(lost), **({'zoom': zooms} if zooms else {}), **({'zoom_removed': lost} if lost else {})}
 
 
 def _upgrade_finishing(fin, rows):
@@ -564,7 +775,7 @@ def render(conn, store, user, run):
                                                                                        'rotation_deg': 0.0, 'hdr': str(m.get('color_transfer') or '').lower() in ('arib-std-b67', 'smpte2084')},
                               'source_in_frame': src_in, 'source_out_frame': avail, 'timeline_frames': ev['timeline_frames'], 'crop_rect': None,
                               'hold_last_frame': ev['end_policy'] == 'hold_last', 'a2': [], 'normalised_key': key(run, f"normalised/{ev['shot_id']}.mp4"),
-                              'dissolve_into_next': ev.get('dissolve_into_next') or 0})   # design/71 P4
+                              'dissolve_into_next': ev.get('dissolve_into_next') or 0, **({'zoom': ev['zoom']} if ev.get('zoom') else {})})   # design/71 P4; 29 Dec 2026: the zoom set at the assembly
     open_job = session['renders'].get('assembly')
     if open_job and open_job.get('status') in ('queued', 'running') and open_job.get('digest') == entry['digest'] and (open_job.get('overlays') or '') == laid_digest and (open_job.get('music') or '') == tune:
         raise Problem(409, 'JOB_OPEN', 'The assembly film is already rendering.', job_id=open_job['job_id'])
@@ -598,7 +809,14 @@ def status(conn, store, run):
     save_session(store, run, session)
     last = conn.execute("select result->'record'->>'frames_per_s' as rate from vw2_jobs where provider='render' and status='ready' and result->'record'->>'frames_per_s' is not null "
                         "order by updated_at desc limit 1").fetchone()   # design/46 11.4
-    return {**{k: session.get(k) for k in ('fills', 'choices', 'stabilize', 'versions', 'current', 'renders', 'reviews', 'recorded', 'bundle', 'resolve', 'final')},
+    tl = None
+    if session.get('zoom'):   # only a film with a zoom reads the timeline here: every other film's status is what it was
+        try:
+            tl = S2._package(store, S2.session_of(store, run))['timeline']
+        except Exception:
+            pass
+    return {'zoom': _zoom_shown(session, tl) or None,   # 29 Dec 2026: each with the figure the film really gets
+            **{k: session.get(k) for k in ('fills', 'choices', 'stabilize', 'versions', 'current', 'renders', 'reviews', 'recorded', 'bundle', 'resolve', 'final')},
             'render_rate_fps': float(last['rate']) if last and last['rate'] else None}
 
 

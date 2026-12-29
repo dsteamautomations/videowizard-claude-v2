@@ -2631,6 +2631,20 @@ def assembly_choose(run_id: UUID, body: ChooseBody, user=User, conn=DB):
     return _s2(conn, user, run_id, 'assembly', body, lambda run, outputs: stage3.choose(storage(), user, run, body.shot_id, body.offset_frames, body.end_policy, body.accept_as_is))
 
 
+class ZoomBody(Write):   # 29 Dec 2026: a slow zoom-in on a finished AI video take; a missing quote or a wrong figure is refused by the server in plain words
+    shot_id: str = Field(min_length=1, max_length=120)
+    to: float | None = None
+    x: float | None = None
+    y: float | None = None
+    off: bool = False
+    quote: str = Field(default='', max_length=2000)
+
+
+@app.post('/api/runs/{run_id}/assembly/zoom')
+def assembly_zoom(run_id: UUID, body: ZoomBody, user=User, conn=DB):
+    return _s2(conn, user, run_id, 'assembly', body, lambda run, outputs: stage3.zoom(conn, storage(), user, run, outputs, body.shot_id, body.to, body.x, body.y, body.quote, body.off))
+
+
 @app.post('/api/runs/{run_id}/assembly/stabilize')
 def assembly_stabilize(run_id: UUID, body: StabBody, user=User, conn=DB):
     return _s2(conn, user, run_id, 'assembly', body, lambda run, outputs: stage3.stabilize(storage(), user, run, body.sub_clip_id, body.choice))
