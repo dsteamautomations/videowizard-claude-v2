@@ -309,7 +309,11 @@ def tick():
     if STOP:
         return busy
     want = None
-    if not _full_round_due():
+    full = _full_round_due()
+    if full:
+        from . import cleanup
+        cleanup.nightly(connect)   # row 650: once a day, working files older than 7 days go
+    if not full:
         with connect() as conn:
             want = claimable_providers(conn)
         if not want:

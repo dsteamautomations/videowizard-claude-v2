@@ -48,6 +48,8 @@ def main():
         root = Path(os.environ.get('CLAUDE_PLUGIN_ROOT') or Path(__file__).resolve().parents[1]).resolve()
         from guard import builder_checkout, operator_folder
         if not builder_checkout(cwd, root) and operator_folder(cwd):
+            import timing
+            timing.record(data, cwd)   # 29 Dec 2026: the answer's time, in every step (the run's log below keeps the words in the text steps and visuals only)
             log(data, cwd, root)
     except Exception:   # noqa: BLE001  the log is a record; it never stands in the way of a question
         pass

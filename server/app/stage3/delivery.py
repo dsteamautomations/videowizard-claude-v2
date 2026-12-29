@@ -771,7 +771,8 @@ def retention(conn, store, run, outputs):
             if o['stage'] in KEEP_STAGES or str(f.get('name', '')).endswith('.json'):
                 keep.add(f['key'])
     everything = store.list(str(run['id']))
-    doomed = [k for k in everything if k not in keep and not k.startswith(f"{run['id']}/languages/")]   # the language versions of a film stay with it (1 Dec 2026)
+    doomed = [k for k in everything if k not in keep and not k.startswith(f"{run['id']}/languages/")   # the language versions of a film stay with it (1 Dec 2026)
+              and not k.startswith(f"{run['id']}/logs/")]   # 29 Dec 2026: the timing files of the film's computers are kept; they came with this very close
     store.delete(doomed)
     conn.execute("delete from vw2_files where run_id=%s and key = any(%s)", (run['id'], doomed))
     return {'kept': len(keep), 'deleted': len(doomed)}

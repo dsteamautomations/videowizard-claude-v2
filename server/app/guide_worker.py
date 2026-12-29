@@ -143,7 +143,10 @@ def process(job, renew=None):
         if req['kind'] == 'guide-frame1' or not store.exists(frame1_key):
             run_blender(spec_path, folder / 'first', [1], s.GUIDE_FRAME1_SAMPLES)   # the still is made from this frame: full quality, true shadows
             store.put(frame1_key, (folder / 'first' / 'g0001.png').read_bytes(), 'image/png')
-        first = {'frame1_key': frame1_key, 'frame1_sha256': hashlib.sha256(store.get(frame1_key)).hexdigest()}   # of the file as it is stored
+        data1 = store.get(frame1_key)
+        first = {'frame1_key': frame1_key, 'frame1_sha256': hashlib.sha256(data1).hexdigest()}   # of the file as it is stored
+        if guide.pixels(data1):   # ticket 133: of its pixels: what an approved picture of an earlier scene is compared with
+            first['frame1_pixels'] = guide.pixels(data1)
         if req['kind'] == 'guide-frame1':
             return 'ready', {**first, 'render_seconds': round(time.time() - t0, 1)}, None, {'provider': 'guide', 'inr': 0}, None
         for a in range(1, n + 1, s.GUIDE_CHUNK):   # layout B (SK, 20 Nov 2026): every frame of the video in one look, its frame 1 too; the still keeps the EEVEE frame 1 above
@@ -180,6 +183,8 @@ def finish(job, status, result, error, cost, retry_in):
         entry = guide.apply_result(session, job, status, result or {}, error)
         if entry is None:
             return
+        if job['request'].get('kind') == 'guide-frame1':   # ticket 133: a kept picture's layout gets its video without a still's order
+            guide.keep_video(conn, store, {'id': job['run_id']}, job['request']['shot_id'], session['guides'][job['request']['shot_id']])
         store.put(k, json.dumps(session, ensure_ascii=False, sort_keys=True).encode('utf-8'), 'application/json')
         generations.add(conn, job['run_id'], job['request']['shot_id'], guide.HOW, entry)
         if status in ('ready', 'retained') and (result or {}).get('key'):

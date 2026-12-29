@@ -234,6 +234,12 @@ def main():
     if reason:
         log_block(cwd, tool, reason, detail_of(tool, inp, reason))
         block(reason)
+    if tool in ('AskUserQuestion', 'Agent', 'Task'):   # 29 Dec 2026: the timing log's line for a card put to the operator and for a helper asked for; no second process, never a reason to stop the call
+        try:
+            import timing
+            timing.record(data, cwd)
+        except Exception:   # noqa: BLE001
+            pass
     if tool == 'AskUserQuestion':   # design/192 (intake 8, brief 7): the question goes to the run's log; never a reason to stop it
         try:
             import asked

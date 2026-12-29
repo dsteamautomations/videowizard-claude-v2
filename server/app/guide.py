@@ -110,6 +110,56 @@ def rebuild(g):
     return bool(v and not v[-1].get('pass') and not accepted(g)) or (d.get('status') == 'rejected' and d.get('sha256') == g.get('sha256'))
 
 
+# Ticket 133 (VW-47, SK 28 Dec 2026): an approved start picture is kept when the first frame of a new scene is the same picture, pixel for
+# pixel, as the frame the picture was made from. (Until then: a picture counted only for the exact scene it was made from, so a change of
+# the times alone needed a new paid picture and a new approval.) The file's hash cannot be used: two renders of one frame differ in bytes.
+KEPT_ORDER = ('The approved picture of {shot} is kept: the first frame of the new layout is the same picture. Nothing to order. '
+              'To change the picture, order a repair of it.')
+KEPT_LINE = ('The layout of {shot} changed, but its first frame is the same picture. Your approved picture is kept. '
+             'No new picture is made and you are not asked again.')
+KEPT_MAYBE = (' This shot has an approved picture from an earlier layout: the server keeps it when the new first frame is the same picture '
+              '(`vw guide status --shot {shot}` says so once the first frame is made); order no still before that.')
+
+
+def pixels(data):
+    """The fingerprint of a picture's pixels and size, whatever the file's other bytes; None when it cannot be read (then nothing matches it)."""
+    try:
+        from io import BytesIO
+        from PIL import Image
+        im = Image.open(BytesIO(data)).convert('RGB')
+        return hashlib.sha256(repr(im.size).encode() + im.tobytes()).hexdigest()
+    except Exception:
+        return None
+
+
+def current(g, s):
+    """This still counts for the scene as it is: it was made from it, or (ticket 133) the scene passed its check and its first frame is, pixel
+    for pixel, the frame the still was made from. No fingerprint on either side is never a match."""
+    if s.get('guide_sha256') == g.get('sha256'):
+        return True
+    px = s.get('frame1_pixels')
+    return bool(px) and px == (g.get('render') or {}).get('frame1_pixels') and checked(g) and not rebuild(g)
+
+
+def approved_still(g):
+    """The approved start picture that counts for this scene, or None: the one answer for the card, the take, the page, the count line and a
+    correction's face picture."""
+    return next((s for s in g.get('stills') or [] if s.get('status') == 'approved' and current(g, s)), None)
+
+
+def carried_still(g):
+    """The approved picture of an earlier scene that counts for this one (ticket 133), or None."""
+    s = approved_still(g)
+    return s if s and s.get('guide_sha256') != g.get('sha256') else None
+
+
+def keep_video(conn, store, run, shot_id, g):
+    """Ticket 133: the video of a layout the server uses after three failed checks is queued when its picture is ordered (S6). With a kept
+    picture nobody orders one, so it is queued here, once. Returns what was queued."""
+    r = g.get('render') or {}
+    return _render(conn, store, run, shot_id, g) if carried_still(g) and not r.get('job_id') and r.get('status') != 'ready' else []
+
+
 def held(g):
     """Release 2, the critic's point 2: the third check in a row failed with no word of the operator between (`rounds_from`: the round at their
     last word): nothing more is built for the shot; one card asks the operator (`chat_flow._layout_items`, `held_answer`)."""
@@ -173,6 +223,7 @@ def go_on(conn, store, run, session, shot_id, g):
     g['accepted'] = {'sha256': g['sha256'], 'round': rnd, 'finding': found, **who}
     d.update(status='approved', verdict={'approved': True, 'against_check': True, 'notes': '', **who})
     _render(conn, store, run, shot_id, g, video=False)   # S6: six of eight such layouts of VW-46 were replaced within ten minutes; the video waits for the picture's order
+    keep_video(conn, store, run, shot_id, g)   # ticket 133: unless its approved picture is kept (a first frame used again from storage is known here)
     generations.add(conn, run['id'], shot_id, HOW, {'kind': 'held layout: use (the server)', 'round': rnd, 'sha256': g['sha256'], 'finding': found, 'by': 'server', 'by_name': 'server'})
     runlog.write(conn, {'run_id': run['id'], 'stage': 'visuals', 'kind': 'decision', 'about': f'shot {shot_id}', 'rule': 'release 1 of 27 Nov 2026, phase 4 part A',
                         'entry': f'the layout failed its check {MAX_ROUNDS} times in a row and goes on as it is, against its check: {found}'[:3800],
@@ -242,7 +293,8 @@ def _render(conn, store, run, shot_id, g, video=True):
         k = VS.key(run, f"guides/{g['sha256']}/{name}")
         if not r.get(key) and store.exists(k):
             data = store.get(k)
-            r.update({key: k, sha: hashlib.sha256(data).hexdigest(), 'reused': True}, **({'status': 'ready', 'bytes': len(data)} if key == 'guide_key' else {}))
+            r.update({key: k, sha: hashlib.sha256(data).hexdigest(), 'reused': True}, **({'status': 'ready', 'bytes': len(data)} if key == 'guide_key' else {}),
+                     **({'frame1_pixels': pixels(data)} if key == 'frame1_key' and pixels(data) else {}))   # ticket 133
     if not r.get('frame1_key') and (not r.get('frame1_job_id') or r.get('frame1_error')):
         r.pop('frame1_error', None)
         r['frame1_job_id'] = _queue(conn, run, shot_id, 'guide', {'kind': 'guide-frame1', **req})
@@ -434,6 +486,14 @@ def set_scene(conn, store, user, run, outputs, shot_id, spec, overrides=None):
         return {'shot_id': shot_id, 'sha256': sha, 'unchanged': True, 'job_id': (old.get('frames') or {}).get('job_id'), 'next': same}
     k = VS.key(run, f'guides/{sha}/scene.json')
     VS.save_json(store, k, spec)
+    for s in old.get('stills') or []:   # ticket 133: a picture approved before that release gets the fingerprint of its own scene's first frame, from storage
+        if s.get('status') == 'approved' and not s.get('frame1_pixels') and s.get('guide_sha256'):
+            try:
+                px = pixels(store.get(VS.key(run, f"guides/{s['guide_sha256']}/frame1.png")))
+            except Exception:   # the file is gone: the picture is not kept, as before
+                px = None
+            if px:
+                s['frame1_pixels'] = px
     n = int(round(spec['seconds'] * G.FPS))
     frames = sorted({1, max(1, n // 2), n})
     job_id = _queue(conn, run, shot_id, 'guide', {'kind': 'guide-frames', 'shot_id': shot_id, 'sha256': sha, 'spec_key': k, 'frames': frames})
@@ -498,12 +558,18 @@ def verdict(conn, store, user, run, outputs, shot_id, sha256, passed, looks, not
         r = g['render']
         out.update(job_id=r.get('job_id'), next=('The first frame and the video of this scene were rendered before and are used again: the still can be ordered '
                                                   f'(`vw guide still --shot {shot_id} --file …`).' if r.get('status') == 'ready' else RENDER_NEXT.format(shot=shot_id)))
+        if carried_still(g):   # ticket 133: the frame is known already (used again from storage)
+            out['next'] = KEPT_LINE.format(shot=shot_id) + ' ' + render_line(shot_id, g)
+        elif any(s.get('status') == 'approved' and s.get('frame1_pixels') for s in g.get('stills') or []) and not approved_still(g):
+            out['next'] += KEPT_MAYBE.format(shot=shot_id)
     elif not passed:
         # release 2, the critic's point 2: the third failure in a row holds the shot (until then: "show the operator what is still open" from round 2, with no card and no gate; design/35 row 293)
         if held(g):   # phase 4 part A: the server goes on by itself; nobody is asked about a layout
             go_on(conn, store, run, session, shot_id, g)
             out['next'] = (f'Round {rnd} failed, the third check in a row: the layout goes on as it is, by the server; the operator is not asked about a layout. '
                            f'{HELD_NEXT.format(shot=shot_id)} Still open on the layout: ' + '; '.join(failed))
+            if any(s.get('status') == 'approved' and s.get('frame1_pixels') for s in g.get('stills') or []):   # ticket 133
+                out['next'] += KEPT_MAYBE.format(shot=shot_id)
         else:
             out['next'] = CHANGE_NEXT
     out['next'] += unseen_line(g['verdicts'][-1])   # T2.5: the chat tool prints `next`
@@ -578,6 +644,7 @@ def request_still(conn, store, user, run, outputs, shot_id, prompt, parents, rep
     need(len(words.split()) >= (4 if repair_of else 25), 'Say in words what is wrong and what it becomes.' if repair_of else
          'The still needs its words: the view, the place, each box and who or what it is, the moment, the light.')
     need(not any(s.get('status') == 'generating' for s in g.get('stills') or []), 'A still of this shot is being made; wait for it (`vw guide status`).')
+    need(repair_of or not carried_still(g), KEPT_ORDER.format(shot=shot_id))   # ticket 133: no second paid picture by instruction
     spec = VS.load_json(store, g['key'])
     still = video_generators.still_for(film.frame(run, video=True))
     sheets = []
@@ -651,6 +718,7 @@ def request_still(conn, store, user, run, outputs, shot_id, prompt, parents, rep
     job_id = _queue(conn, run, shot_id, 'guide-still', request)
     g.pop('kept_still', None), g.pop('kept_refused', None)   # item 2: this order stands in for one kept earlier, and for the word that one was not made
     g.setdefault('stills', []).append({'id': still_id, 'job_id': job_id, 'status': 'generating', 'guide_sha256': g['sha256'], 'prompt': words, 'effective_prompt': effective,
+                                       **({'frame1_pixels': render['frame1_pixels']} if render.get('frame1_pixels') else {}),   # ticket 133: the frame it is made from (a repair: the frame it is approved on)
                                        'inputs': [{'id': i['id'], 'job': j} for i, j in zip(inputs[1 + len(sheets):], jobs_)], **({'look': look} if look and not repair_of else {}), **({'repair_of': repair_of, 'region': region} if repair_of else {}),
                                        'model': still['model'], 'by': user['id'], 'by_name': user.get('name') or '', 'at': now()})
     if retried:   # counted once for the shot; the first picture stays in the record as the earlier try
@@ -675,6 +743,9 @@ SHOOT_ON_APPROVAL = ("The picture is approved and its take is paid for on this a
 SHOOT_LATER = ("The picture is approved. No take is ordered: the operator said not yet. Write the take's words meanwhile (`vw guide prompt --shot {shot} --file …`); "
                'when the operator says so, order the take with their words: `vw guide shoot --shot {shot} --quote "…"`.')
 SHOOT_REFUSED = '{name} ({shot}): its take was not ordered: {words} When that is settled, order it with the operator\'s words: `vw guide shoot --shot {shot} --quote "…"`.'
+SHOOT_KEPT = ('{name} ({shot}): the layout changed after its picture was approved; the first frame is the same picture, so the approved picture is kept. '
+              'Its take ({seconds} s, about {inr:.0f} rupees) is not ordered: the word given for the take was for the earlier layout. Ask the operator; '
+              'on their word: `vw guide shoot --shot {shot} --quote "…"`.')   # ticket 133 (SK, 28 Dec 2026): the paid take asks again, with the new length and price
 SHOOT_WAITS = '{name} ({shot}): its picture is approved and everything for its take is ready, but its take is not ordered: the operator has not given the word for it. On their word: `vw guide shoot --shot {shot} --quote "…"`.'
 
 
@@ -743,8 +814,8 @@ def shoot_state(session, shot_id):
         return None
     if (session.get('questions') or {}).get(shot_id):   # an open question on the shot: nothing is ordered or said yet; the order is tried when it is answered
         return None
-    still = next(s for s in g['stills'] if s.get('status') == 'approved' and s.get('guide_sha256') == g['sha256'])
-    if not (still.get('approval') or {}).get('shoot'):
+    still = approved_still(g)
+    if not (still.get('approval') or {}).get('shoot') or carried_still(g):   # ticket 133 (SK, 28 Dec 2026): the word for a paid take is not carried to another scene
         return 'later', ''
     stamp, tried = _shoot_stamp(g, still), g.get('auto_shoot') or {}
     return ('refused', tried.get('refused') or '') if tried.get('stamp') == stamp else ('order', stamp)
@@ -761,7 +832,7 @@ def order_due(conn, store, user, run, outputs):
         state = shoot_state(session, shot_id)
         if not state or state[0] != 'order':
             continue
-        still = next(s for s in session['guides'][shot_id]['stills'] if s.get('status') == 'approved' and s.get('guide_sha256') == session['guides'][shot_id]['sha256'])
+        still = approved_still(session['guides'][shot_id])
         refused = None
         try:
             shoot(conn, store, user, run, outputs, shot_id, still['approval']['quote'])
@@ -880,7 +951,7 @@ def ready_card(session, shot_id, price_per_s):
     take (an untried kind, a run, people whose paths overlap, nothing moving) are repeated here, in the line both front ends already show."""
     g = entry_of(session, shot_id)
     warnings = [r['message'] for r in g.get('checks') or [] if r.get('before_take')]
-    still = next((s for s in g.get('stills') or [] if s.get('status') == 'approved' and s.get('guide_sha256') == g['sha256']), None)
+    still = approved_still(g)   # ticket 133: also a picture kept from an earlier scene with the same first frame
     missing = [what for ok, what in (((g.get('render') or {}).get('status') == 'ready', 'the rendered guide'), (still is not None, 'an approved still made from this guide'),
                                      (bool(still and still.get('overlay_key')), 'the overlay'), (bool(g.get('take_prompt')), "the take's words")) if not ok]
     return {'shot_id': shot_id, 'ready': not missing, 'missing': missing, 'seconds': g['seconds'], 'cost_inr': round(g['seconds'] * price_per_s, 2),
@@ -975,11 +1046,12 @@ def apply_result(session, job, status, result, error):
     if req['kind'] == 'guide-frame1':   # release 4: the first frame alone: the still can be ordered; the video's own record is untouched
         r = g.setdefault('render', {})
         r.pop('frame1_error', None)
-        r.update({k: result[k] for k in ('frame1_key', 'frame1_sha256')} if ok else {'frame1_error': error})
+        r.update({k: result[k] for k in ('frame1_key', 'frame1_sha256', 'frame1_pixels') if k in result} if ok else {'frame1_error': error})
         return {'kind': 'first frame made', 'ok': ok, **({'frame1_key': result['frame1_key']} if ok else {'error': error})}
     if req['kind'] == 'guide-render':
-        kept = {k: v for k, v in (g.get('render') or {}).items() if k in ('frame1_key', 'frame1_sha256', 'frame1_job_id')}   # a video that failed does not take the first frame with it
+        kept = {k: v for k, v in (g.get('render') or {}).items() if k in ('frame1_key', 'frame1_sha256', 'frame1_pixels', 'frame1_job_id')}   # a video that failed does not take the first frame with it
         g['render'] = {**kept, 'job_id': str(job['id']), 'status': 'ready' if ok else 'failed', **({k: result[k] for k in ('guide_key', 'sha256', 'bytes', 'frame1_key', 'frame1_sha256', 'render_seconds')} if ok else {'error': error}),
+                       **({'frame1_pixels': result['frame1_pixels']} if ok and result.get('frame1_pixels') else {}),
                        **({'look': result['look']} if ok and result.get('look') else {})}   # layout B: the take's words say how the video looks
         return {'kind': 'guide rendered', 'ok': ok, **({'guide_key': result['guide_key'], 'sha256': result['sha256'], 'render_seconds': result['render_seconds']} if ok else {'error': error})}
     if req['kind'] == 'guide-still':
@@ -1009,7 +1081,7 @@ def view(session, shot_id, url):
                        'frame1_url': url(render.get('frame1_key')) if render.get('frame1_key') else None},
             'stills': [{'id': s['id'], 'status': s['status'], 'sha256': s.get('sha256'), 'error': s.get('error'), 'repair_of': s.get('repair_of'), 'prompt': s.get('prompt'),
                         'url': url(s['key']) if s.get('key') else None, 'overlay_url': url(s['overlay_key']) if s.get('overlay_key') else None,
-                        'current': s.get('guide_sha256') == g['sha256']} for s in g.get('stills') or [] if s.get('status') != 'superseded'],
+                        'current': current(g, s)} for s in g.get('stills') or [] if s.get('status') != 'superseded'],
             'drawing': {k: (g.get('drawing') or {}).get(k) for k in ('status', 'sha256', 'changes', 'notes')},
             'take_prompt': (g.get('take_prompt') or {}).get('prompt'), 'card': {k: v for k, v in ready_card(session, shot_id, take_price()).items() if k in ('ready', 'missing', 'seconds', 'cost_inr', 'prompt', 'look_for')}}
 
@@ -1039,12 +1111,12 @@ def status(conn, store, run, outputs, shot_id):
     elif not r['frame1_url']:   # release 4: the first frame is what the still waits for (until then: the whole render)
         nxt = render_line(shot_id, g)
     elif card['ready']:
-        nxt = (f"Everything for the take is ready ({card['seconds']} s, about {card['cost_inr']:.0f} rupees). The server orders it on the operator's approval of the picture: "   # phase 4 part B
+        nxt = SHOOT_KEPT.format(name=shot_id, shot=shot_id, seconds=card['seconds'], inr=card['cost_inr']) if carried_still(g) else (f"Everything for the take is ready ({card['seconds']} s, about {card['cost_inr']:.0f} rupees). The server orders it on the operator's approval of the picture: "   # phase 4 part B
                f"run `vw visuals next`. When they approved the picture and said not yet, on their word: `vw guide shoot --shot {shot_id} --quote \"…\"`.")
     else:   # release 4: the first frame is ready: the still goes on while the video renders; the two are said apart
         rest = [m for m in card['missing'] if m != 'the rendered guide']
-        ordered = any(s.get('guide_sha256') == g['sha256'] and s.get('status') in ('generating', 'candidate', 'approved') for s in g.get('stills') or [])
-        nxt = ' '.join(x for x in ((f'First frame ready: the still can be ordered (`vw guide still --shot {shot_id} --file …`).' if not ordered
+        ordered = any(current(g, s) and s.get('status') in ('generating', 'candidate', 'approved') for s in g.get('stills') or [])
+        nxt = ' '.join(x for x in ((KEPT_LINE.format(shot=shot_id) if carried_still(g) else ''), (f'First frame ready: the still can be ordered (`vw guide still --shot {shot_id} --file …`).' if not ordered
                                     else 'Still missing before the take: ' + ', '.join(rest) + '.' if rest
                                     else 'Everything else for the take is ready: the server orders the take when the layout video is ready (`vw visuals next`).'), render_line(shot_id, g)) if x)
     nxt += unseen_line((g.get('verdicts') or [None])[-1])   # T2.5: the same looks the page line shows

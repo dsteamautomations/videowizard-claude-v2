@@ -43,6 +43,14 @@ def test_a_close_keeps_the_records_a_conversion_reads_and_removes_the_rest_as_be
     assert not any(store.exists(k) for k in GONE) and sorted(conn.deleted) == sorted(GONE) and out['deleted'] == len(GONE)
 
 
+def test_a_close_keeps_the_timing_files_of_the_films_computers():
+    """29 Dec 2026: `vw close` sends the timing file just before the close; the close must not remove it."""
+    from app.stage3 import delivery
+    store = closing_store(['run-1/logs/timing-LAPTOP-A.jsonl', 'run-1/logs/timing-Mac-B.jsonl', 'run-1/x.bin'])
+    out = delivery.retention(Deleting(), store, {'id': 'run-1'}, [])
+    assert store.exists('run-1/logs/timing-LAPTOP-A.jsonl') and store.exists('run-1/logs/timing-Mac-B.jsonl') and not store.exists('run-1/x.bin') and out['deleted'] == 1
+
+
 def test_a_close_of_a_film_with_no_first_cut_or_no_film_still_works():
     from app.stage3 import delivery
     store = closing_store(['run-1/visuals/session.json', 'run-1/x.bin'])

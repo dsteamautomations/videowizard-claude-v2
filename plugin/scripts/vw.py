@@ -65,6 +65,11 @@ def keep_last(payload, code):
 
 
 def emit(payload, code=0, summary=None):
+    global LAST_REFUSAL
+    LAST_REFUSAL = None   # the timing log's word for a refusal: the server's code in capitals (RUN_CLOSED), else the action; never the text, a sign-in code or a film's code
+    if code and isinstance(payload, dict):
+        c = str(payload.get('code') or '')
+        LAST_REFUSAL = (c if re.fullmatch(r'[A-Z][A-Z_]+', c) else str(payload.get('action') or ''))[:60] or None
     keep_last(payload, code)
     print(json.dumps(payload, indent=1, default=str))
     hint = ((why(payload) if code else (payload.get('message') or payload.get('action'))) if isinstance(payload, dict) else f'{len(payload)} item(s)')   # W1: "refused" only when refused
@@ -510,6 +515,9 @@ def request(method, path, wait=None, **kw):
         try:
             with api() as c:
                 r = c.request(method, path, **({'timeout': req_timeout} if req_timeout else {}), **kw)
+            global SERVER_DATE
+            if r.headers.get('date'):
+                SERVER_DATE = (r.headers['date'], datetime.now(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z'))
             break
         except httpx.ReadTimeout:
             if no_retry:
@@ -3774,6 +3782,7 @@ def cmd_delivery(a):
     base = f'/api/runs/{run}/delivery'
     ws = workspace(m['code'])
     if a.what == 'bundle':
+        timing_upload()   # 29 Dec 2026: the timing file goes with the package; silent, and never in the way of the bundle
         out = write(base + '/bundle', {})
         _download(m, out['manifest']['key'], 'work/manifest.json')
         if out.get('current'):   # handover H4: the server made nothing again; its own line says what is next
@@ -4406,6 +4415,7 @@ def cmd_close(a):
     missing = [f['name'] for f in m['files'] if f['action'] == 'upload' and not f.get('receipt')]
     if missing and drop is None:
         emit({'action': 'refused', 'files': missing, 'message': 'These files are not uploaded yet; nothing was deleted.'}, 2)
+    timing_upload()   # 29 Dec 2026: the timing file's last upload, before the close; silent, and never in the way of the close
     run = write(f"/api/runs/{m['run_id']}/close", {} if drop is None else {'drop': drop})
     ws = workspace(m['code'])
     guard = ws / 'work' / 'guard.log'
@@ -4762,7 +4772,91 @@ def main(argv=None):
     )
     if a.cmd not in ('connect',) and not local_shotlist and not session().get('token'):
         need_connect()
-    a.fn(a)
+    started, code, before = time.monotonic(), 0, None
+    try:
+        before = timing_file()   # the run before the command: `vw close` ends by taking the active run away
+    except Exception:   # noqa: BLE001
+        pass
+    try:
+        a.fn(a)
+    except SystemExit as stop:   # emit() ends every command this way; the code is kept and the exit goes on unchanged
+        code = stop.code if isinstance(stop.code, int) else (0 if stop.code is None else 1)
+        raise
+    except BaseException:
+        code = 1
+        raise
+    finally:
+        timing_line(a, started, code, before)
+
+
+LAST_REFUSAL = None
+SERVER_DATE = None   # (the server's own time on its latest answer, its Date header; this computer's time at that answer), for the timing log's one `clock` line
+
+
+def timing_file():
+    """The active run's timing file, or None: no active run, or its logs/ folder is not there. Never refuses and never raises."""
+    try:
+        code = (RUNS / '.active').read_text(encoding='utf-8').strip() if (RUNS / '.active').exists() else ''
+        logs = RUNS / code / 'logs'
+        return logs / 'timing.jsonl' if code and logs.is_dir() else None
+    except OSError:
+        return None
+
+
+def timing_line(a, started, code, before=None):
+    """29 Dec 2026: one line per `vw` call in the run's timing file: the command, how long it took, how it ended. A command that waits for the
+    operator or the server (`--wait`) says so, so its minutes are not counted as work. Never the arguments' text. A failure here is silent."""
+    try:
+        if a.cmd == 'shotlist' or (a.cmd == 'log' and getattr(a, 'kind', None) in ('question', 'answer')):   # a shot list is no film; the question hook's own call: the hooks write those lines
+            return
+        path = timing_file() or before
+        if not path:
+            return
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'hooks'))
+        import timing
+        wait = getattr(a, 'wait', None) or (getattr(a, 'timeout', None) if a.cmd == 'connect' else None)   # `--wait`: seconds on most commands, a plain switch on one; `connect` waits for the operator's sign-in
+        timing.write(path.parents[1], 'vw', cmd=a.cmd, sub=getattr(a, 'what', None) if isinstance(getattr(a, 'what', None), str) else None,
+                     duration_ms=int((time.monotonic() - started) * 1000), exit=code, refusal=LAST_REFUSAL if code else None,
+                     wait=True if wait else None, wait_s=int(wait) if wait and not isinstance(wait, bool) else None)
+        if SERVER_DATE and '"event": "clock"' not in path.read_text(encoding='utf-8', errors='replace'):   # once per run and computer: the server's clock beside this computer's (the line's own ts), so the report can set the two side by side
+            timing.write(path.parents[1], 'clock', server=SERVER_DATE[0], laptop=SERVER_DATE[1], computer=computer_name())   # both times are of the same answer
+    except Exception:   # noqa: BLE001
+        pass
+
+
+def computer_name():
+    return re.sub(r'[^A-Za-z0-9._-]', '-', machine_id())[:60].strip('-.') or 'computer'   # the host name and this computer's own short mark: two laptops of one name stay apart
+
+
+TIMING_MAX = 2_000_000   # bytes the server takes
+
+
+def timing_upload():
+    """Send this computer's timing file for the active run, whole (its newest 2 MB of whole lines when it is larger). Returns the server's answer, or
+    None when there is nothing to send or it could not be sent: an older server, no network, a refusal. Never refuses, never raises, never retried."""
+    try:
+        path = timing_file()
+        m = load_json(manifest_path(path.parents[1].name)) if path and path.exists() else None
+        if not m or not m.get('run_id'):
+            return None
+        data = path.read_bytes()
+        if len(data) > TIMING_MAX:
+            data = data[-TIMING_MAX:]
+            data = data[data.index(b'\n') + 1:]
+        if not data.strip():
+            return None
+        payload, code = request('POST', f"/api/runs/{m['run_id']}/logs/timing", no_retry=True, json={'computer': computer_name(), 'text': data.decode('utf-8', 'replace')})
+        return payload if not code and isinstance(payload, dict) else None
+    except Exception:   # noqa: BLE001
+        return None
+
+
+def cmd_timing(a):
+    """`vw timing upload`: send the run's timing file now (it also goes by itself with `vw delivery bundle` and `vw close`)."""
+    out = timing_upload()
+    if not out:
+        emit({'action': 'not sent', 'message': 'Nothing was sent: no active run or no timing file yet, or the server could not take it now. The file on this computer is kept.'}, 0)
+    emit(out, 0, f"Timing file sent: {out.get('lines')} lines.")
 
 
 def build_parser():
@@ -4770,6 +4864,7 @@ def build_parser():
     sub = p.add_subparsers(dest='cmd', required=True)
     s = sub.add_parser('connect'); s.add_argument('--timeout', type=float, default=600); s.add_argument('--poll', type=float, default=2); s.set_defaults(fn=cmd_connect)
     sub.add_parser('whoami').set_defaults(fn=cmd_whoami)
+    s = sub.add_parser('timing', help="the run's timing file (logs/timing.jsonl): `vw timing upload` sends it to the server now"); s.add_argument('what', choices=['upload']); s.set_defaults(fn=cmd_timing)
     sub.add_parser('last', help='the first command of a new video: checks the sign-in and answers the last run (design/192)').set_defaults(fn=cmd_last)
     s = sub.add_parser('convert', help='convert an existing film to another language (1 Dec 2026): a new run linked to the source film')
     s.add_argument('--source', required=True, help='the code of the film to convert (VW-n)'); s.add_argument('--language', required=True)

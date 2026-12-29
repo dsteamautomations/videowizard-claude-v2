@@ -235,7 +235,8 @@ def _stale(session, plan, job):
 
 
 def _ready_to_shoot(g):
-    still = next((s for s in g.get('stills') or [] if s.get('status') == 'approved' and s.get('guide_sha256') == g.get('sha256')), None)
+    from . import guide
+    still = guide.approved_still(g)   # ticket 133: also a picture kept from an earlier scene
     return bool((g.get('render') or {}).get('status') == 'ready' and still and still.get('overlay_key') and g.get('take_prompt'))
 
 
@@ -245,7 +246,7 @@ def _still_due(g):
     same; the video may still be rendering)."""
     from . import guide
     return bool((g.get('render') or {}).get('frame1_key') and guide.checked(g) and not guide.rebuild(g)
-                and not any(st.get('status') == 'generating' or (st.get('guide_sha256') == g.get('sha256') and st.get('status') in ('candidate', 'approved')) for st in g.get('stills') or []))
+                and not any(st.get('status') == 'generating' or (guide.current(g, st) and st.get('status') in ('candidate', 'approved')) for st in g.get('stills') or []))
 
 
 def _video_waits(g):
@@ -265,9 +266,12 @@ def render_due(session, plan):
             out.append(guide.KEPT_REFUSED.format(shot=sh['id'], words=e['kept_refused'].get('words') or ''))
         if not r or sh['id'] in (session.get('selections') or {}) or guide.rebuild(e):
             continue
+        if guide.carried_still(e) and not guide.shoot_state(session, sh['id']):   # ticket 133: said so, in plain words, until the take can be asked (then SHOOT_KEPT says it). ponytail: on every line meanwhile, not once; a mark on the shot if it tires
+            out.append(guide.KEPT_LINE.format(shot=sh['id']))
         state = guide.shoot_state(session, sh['id'])   # phase 4 part B: never silent
         if state and state[0] in ('refused', 'later'):
-            out.append((guide.SHOOT_REFUSED if state[0] == 'refused' else guide.SHOOT_WAITS).format(name=name_of(g, sh, n, of), shot=sh['id'], words=state[1]))
+            out.append((guide.SHOOT_REFUSED if state[0] == 'refused' else guide.SHOOT_KEPT if guide.carried_still(e) else guide.SHOOT_WAITS).format(
+                name=name_of(g, sh, n, of), shot=sh['id'], words=state[1], seconds=e.get('seconds'), inr=(e.get('seconds') or 0) * guide.take_price()))
         if r.get('status') == 'failed' or (r.get('frame1_error') and not r.get('frame1_key')) or _video_waits(e):
             out.append(f"{name_of(g, sh, n, of)} ({sh['id']}): " + guide.render_line(sh['id'], e) + (W['video_wait'] if r.get('status') != 'failed' and _video_waits(e) else ''))
     return ' '.join(out)

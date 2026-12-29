@@ -87,7 +87,8 @@ async def decision_log(request, call_next):
         if entry:
             await run_in_threadpool(runlog.write_apart, entry)
         return RawResponse(content=raw, status_code=response.status_code, headers=dict(response.headers), media_type=response.media_type)
-    if request.method not in ('POST', 'PUT', 'PATCH', 'DELETE') or not (runlog.PATH.match(request.url.path) or runlog.PAGE.match(request.url.path)):
+    if (request.method not in ('POST', 'PUT', 'PATCH', 'DELETE') or not (runlog.PATH.match(request.url.path) or runlog.PAGE.match(request.url.path))
+            or request.url.path.endswith('/logs/timing')):   # 29 Dec 2026: the timing file is no decision of the film: no row, and its 2 MB is not read a second time here
         return await call_next(request)
     body = {}
     if 'json' in (request.headers.get('content-type') or ''):
@@ -1264,6 +1265,30 @@ def post_log(run_id: UUID, body: LogEntry, user=User, conn=DB):
     entry = runlog.assistant_entry(str(run['id']), core.next_for(conn, run).get('stage') or '', body_dict(body))
     runlog.write(conn, entry)
     return Response({'logged': True, 'stage': entry['stage']}, status_code=201)
+
+
+class TimingUpload(Strict):   # 29 Dec 2026: one computer's timing file for a run (plugin: logs/timing.jsonl), sent whole at the bundle, at the close or by hand
+    computer: str = Field(min_length=1, max_length=60, pattern=r'^[A-Za-z0-9._-]+$')   # it becomes part of a storage key: letters, digits, dot, dash and underscore only
+    text: str = Field(min_length=1, max_length=2_100_000)
+
+
+TIMING_MAX = 2_000_000   # bytes
+
+
+@app.post('/api/runs/{run_id}/logs/timing', status_code=201)
+def post_timing(run_id: UUID, body: TimingUpload, user=User, conn=DB):
+    """Kept as one file per computer beside the run's other files: a second computer never replaces the first one's, and no database row is written.
+    Any stage, and a closed run too: the last upload comes with the close. Not a write of the film, so no receipt and no open-defect check."""
+    run = core.load_run(conn, user, run_id)
+    data = body.text.encode('utf-8')
+    if len(data) > TIMING_MAX:
+        raise Problem(413, 'TOO_LARGE', 'The timing file is over 2 MB: send its newest part.')
+    lines = [ln for ln in body.text.split('\n') if ln.strip()]   # only a real line end: a line-separator character inside a value is no new line
+    if not lines or not all(ln.lstrip().startswith('{') and ln.rstrip().endswith('}') for ln in lines):
+        raise Problem(422, 'NOT_TIMING', 'This is not a timing file: one JSON object on each line.')
+    key = f"{run['id']}/logs/timing-{body.computer}.jsonl"
+    storage().put(key, data, 'application/x-ndjson')
+    return Response({'stored': True, 'computer': body.computer, 'lines': len(lines), 'bytes': len(data)}, status_code=201)
 
 
 @app.get('/api/runs/{run_id}/log')
@@ -3159,7 +3184,8 @@ def delivery_final(run_id: UUID, body: Quote, user=User, conn=DB):
 
 @app.get('/health')
 def health():
-    return {'ok': True}
+    import shutil
+    return {'ok': True, 'disk_free_gb': round(shutil.disk_usage('/').free / 1e9, 1)}   # row 650: a low disk is seen before an operator hits it
 
 
 @app.get('/api/procedures/{version}/{stage}')

@@ -25,6 +25,11 @@ def main():
     from guard import operator_folder   # design/129 G1: silent outside the operator folder
     if not operator_folder(cwd):
         sys.exit(0)
+    try:   # 29 Dec 2026: the timing log's line for this message (a person's, or a notice); this hook runs anyway, so no second process
+        import timing
+        timing.record(data, cwd)
+    except Exception:   # noqa: BLE001
+        pass
     if asks_for_procedure(data.get('prompt')):
         print(REMINDER)
     sys.exit(0)

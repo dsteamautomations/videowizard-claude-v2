@@ -396,7 +396,8 @@ def send(conn, store, user, run, outputs, shot_id, body):
         pics = [picture(store, run, session, shot_id, p, people) for p in body.get('pictures') or []]
         if route == 'remake' and c.get('fault') == 'face':   # design/231: the face comes from the shot's start picture (not with `both`: it could bring back what the edit removed)
             g = guide.entry_of(session, shot_id)
-            still = next((s for s in g.get('stills') or [] if s.get('status') == 'approved' and s.get('guide_sha256') == g.get('sha256') and s.get('key')), None)   # the one a first take starts from (`guide.card`)
+            still = guide.approved_still(g)   # the one a first take starts from (`guide.card`); ticket 133: also one kept from an earlier scene
+            still = still if still and still.get('key') else None
             if still and store.exists(still['key']):   # as it is, as a final version carries it (`start_picture`)
                 pics.insert(0, {'id': 'start', 'key': still['key'], 'sha256': still.get('sha256'), 'mime_type': still.get('mime_type') or 'image/png', 'job': W['face_job']})
             else:
