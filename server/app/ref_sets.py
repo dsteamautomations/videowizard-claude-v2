@@ -750,6 +750,9 @@ def set_request(plan, run, session, element, row):
             pictures += [THING_IN_PLACE.format(k=k, name=t.get('name') or t['id']) for k, (t, ref) in enumerate(ins, len(inputs) + 1)]
             pictures += [THINGS_IN_WORDS.format(things='; '.join(f"{t.get('name') or t['id']} ({_plain_words(t, str(t.get('description') or '').strip().rstrip('.')) or 'as the plan names it'})" for t in said))] if said else []
             inputs = inputs + [{'ref': ref, 'role': 'thing', 'view': t.get('name') or t['id']} for t, ref in ins]
+            from . import dressing
+            dress = dressing.for_place(session, plan, element['id'])   # design/233: the place's fixed scene dressing, in words: never a thing of the plan, so never a set of its own
+            pictures += [dress['line']] if dress and dress['line'] else []
         setting = (f"Setting: the place itself, as described, in its own light and time{': ' + facts['scene']['place'] if (facts['scene'] or {}).get('place') else ''}." if kind == 'place' else
                    f"Setting: {place or NO_PLACE}{', as a soft hint at the edges' if kind in ('object', 'material') else ''}; the light of that place and time.")
         subject = [f'The subject: {name}, {KIND_WORDS.get(kind, "a thing")} in this film.',
@@ -1695,7 +1698,7 @@ def _edit_order(conn, store, run, outputs, session, plan, eid, where):
             'views': [p.get('ask') or '' for p in pics], 'view_names': [p.get('view') or WORDS['own_view'] for p in pics]}
     out = V._queue_image(conn, store, session, run, outputs, element, body, pics, None, 'edit', f'set-{eid}-r{n}',
                          str(uuid.uuid5(uuid.NAMESPACE_OID, f"{run['id']}-set-{eid}-{n}-edit-{due['at']}")), None)
-    session['references'][out['reference_id']].update(edit_of=due.get('set'), server_checklist=[
+    session['references'][out['reference_id']].update(edit_of=due.get('set'), **({'dressing': pics[0]['dressing']} if pics[0].get('dressing') else {}), server_checklist=[   # design/233: an edit of a set holds the scene dressing its set held
         *(l for l in pics[0].get('server_checklist') or [] if l.get('check') != EDIT_LINE[0]),
         {'check': EDIT_LINE[0], 'pass_when': EDIT_LINE[1].format(words=due['words']), 'weight': 'should', 'pictures': sorted(t['n'] for t in turns)}])
     row.pop('rewrite_due')

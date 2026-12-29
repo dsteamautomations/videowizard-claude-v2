@@ -68,8 +68,7 @@ def test_an_ambient_line_changes_neither_the_gaps_digest_nor_a_takes_preparation
 
 def test_the_packet_tells_the_writer_to_put_what_moves_in_the_start_image():
     ctx = VS.packet(take_store(LINE)[0], RUN, [], 'VS1')['preparation']['context']
-    assert ctx['ambient']['line'] == LINE and 'Put in the frame what the scene\'s ambient line says moves' in ctx['ambient']['instruction']
-    assert VS.packet(take_store()[0], RUN, [], 'VS1')['preparation']['context']['ambient']['line'] == ''
+    assert 'ambient' not in ctx   # design/233 (SK, 28 Dec 2026): the writer is no longer told to put what moves in the frame (was: the line and its instruction)
 
 
 # ---------- M3 ----------
@@ -81,8 +80,7 @@ def snapshot(**over):
 
 def test_the_take_text_carries_the_ambient_sentence_once_after_the_motion_and_is_unchanged_without_it():
     text = motion_text(snapshot(ambient=LINE))
-    sentence = 'Throughout the shot the surroundings stay alive: ' + LINE + '.'
-    assert text.count(sentence) == 1 and text.index('He lays two bricks') < text.index(sentence) < text.index('Subject reconciliation')
+    assert text == motion_text(snapshot())   # design/233: no sentence is written from the ambient line (was: "Throughout the shot the surroundings stay alive: …")
     assert motion_text(snapshot()) == motion_text(snapshot(ambient=''))
     assert 'surroundings' not in motion_text(snapshot())
 
@@ -94,7 +92,7 @@ def test_a_prepared_take_carries_the_scenes_ambient_line(monkeypatch):
             'continuity_notes': 'the wall and the light stay'}
     VS.prepare_take(store, USER, RUN, [], body)
     record = json.loads(store.files[saved(store)['preparations']['VS1']['key']])
-    assert record['ambient'] == LINE and 'the surroundings stay alive: ' + LINE in record['effective_prompt']
+    assert record['ambient'] == LINE and 'surroundings' not in record['effective_prompt']   # design/233: kept in the record, written into no take
     store, _ = take_store()
     VS.prepare_take(store, USER, RUN, [], body)
     assert 'ambient' not in json.loads(store.files[saved(store)['preparations']['VS1']['key']])
@@ -108,10 +106,9 @@ def test_the_take_check_asks_whether_the_surroundings_move_only_when_the_take_ha
     video_path.write_bytes(b'mp4')
     rec = IC.run_take_check({'motion_prompt': 'm', 'ambient': LINE}, video_path, 'a' * 64, Video)
     asked = json.dumps(Video.payload)
-    assert '7. surroundings move' in asked and LINE in asked and [l['check'] for l in rec['lines']][-1] == 'surroundings move'
-    assert IC.AMBIENT_LINE['weight'] == 'must'
+    assert 'surroundings move' not in asked and LINE not in asked and len(rec['lines']) == 5   # design/233: no take is judged for movement around the action
     rec = IC.run_take_check({'motion_prompt': 'm'}, video_path, 'a' * 64, Video)
-    assert '7. ' not in json.dumps(Video.payload) and len(rec['lines']) == 6   # design/104 C4: six fixed lines
+    assert '6. ' not in json.dumps(Video.payload) and len(rec['lines']) == 5   # five fixed lines ("frozen person" is retired with it)
 
 
 # ---------- M6 ----------

@@ -71,7 +71,7 @@ LEFTOVERS = ('amber ban', 'amber-ban', 'handbag', 'Apple style', 'proof-of-speed
 
 
 def test_new_runs_get_the_new_version_and_it_is_whole():
-    assert NEW.startswith('vwlib-2026-11-02-') and library.verify(NEW) == []
+    assert NEW >= 'vwlib-2026-11-02-' and library.verify(NEW) == []   # design/233: a later version (28 Dec 2026) stands on this one
 
 
 def test_every_step_reads_files_that_exist_and_the_animatic_file_is_gone():

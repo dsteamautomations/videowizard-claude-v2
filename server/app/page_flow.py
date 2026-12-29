@@ -243,6 +243,10 @@ def _plan_page(ctx, base):
             break
     if world:
         lines.append({'key': 'world', 'title': 'The world of this film', 'state': 'recorded', 'rows': world})
+    from . import dressing
+    dress = dressing.page_line(session, plan)   # design/233: read with the plan, never a question; the operator may tick items out
+    if dress:
+        lines.append(dress)
     shared = next((i for i in items if i['kind'] == 'plan shared'), None)
     if shared:
         try:
@@ -288,7 +292,7 @@ def _plan_page(ctx, base):
         held += 1
     refused = session.get('page_refused') or {}
     lines = [{'line': f'l{n:02d}', **line, **({'refused': refused[line['key']]} if line['key'] in refused else {})} for n, line in enumerate(lines, 1)]
-    count = lambda state: len([l for l in lines if l['state'] == state and l['key'] not in ('shared', 'world')])
+    count = lambda state: len([l for l in lines if l['state'] == state and l['key'] not in ('shared', 'world', 'dressing')])
     left = len([l for l in lines if l['state'] == 'open'])
     try:   # design/207: the plan's estimate against the film's limit, by the sum the check uses; left out when it cannot be worked out (a film with no picture AI named)
         sets = V.set_estimate(ctx['run'], session, plan)   # design/209: what the reference sets may cost, beside the shots
@@ -1374,6 +1378,13 @@ def page_record(conn, store, user, run, outputs, answers):
                     continue
                 said, out = got
                 tell = tell or str((out or {}).get('tell') or '')
+            elif _at_plan(ctx) and key == 'dressing':   # design/233: scene dressing items ticked out on the plan page
+                from . import dressing
+                got = dressing.page_answer(store, user, run, outputs, choice, words)
+                if not got:
+                    stale.append(key)
+                    continue
+                said, out = got
             elif _at_plan(ctx):   # design/206: a plan line; design/209: after the plan, a drawing's or a material's line
                 step = _plan_step(ctx)[0]
                 at_spec = step == 'spec'

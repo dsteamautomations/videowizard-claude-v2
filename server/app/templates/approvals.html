@@ -589,6 +589,7 @@ const comment=line=>String(drafts['c:'+line.line]||'').trim().slice(0,MAX);
 
 function tagOf(line,a){
   if(line.key==='world') return ['t-open','To read'];   // the world of the film is read, not answered
+  if(line.key==='dressing'){ const n=a?String(a.notes||'').split(',').length:0; return a?['t-chg','Remove '+n+(n===1?' item':' items')+' from every picture']:['t-open','To read']; }   // design/233: scene dressing is read with the plan
   if(line.state==='recorded') return a&&a.choice==='reopen'?['t-chg','You reopened it']:['t-rec','Answered earlier'];
   if(line.state==='with_assistant') return ['t-chg','With the assistant'];
   if(line.state==='making') return ['t-mak',line.tag||'Being made'];   // design/210 part 2: its set is on its way; design/211: or Claude is looking at it, or its request is written again
@@ -905,6 +906,13 @@ function block(line,n){
     save.addEventListener('click',()=>{const w=(ta.value||'').trim(); if(!w){ta.focus(); ta.placeholder='Your words are needed here'; return;} const c=editing[line.line]; delete editing[line.line]; delete drafts[line.line]; write(line,c,w);});
     cancel.addEventListener('click',()=>{delete editing[line.line]; draw(true);});
     row.appendChild(save); row.appendChild(cancel); row.appendChild(count); wrap.appendChild(ta); wrap.appendChild(row); acts.appendChild(wrap);
+  } else if(line.key==='dressing'){   // design/233: scene dressing, read with the plan. A tick is saved at the click, like every answer, and drawn from what the server holds: news and Send never lose it
+    if(!(line.strike||[]).length) acts.appendChild(el('span','said','For reading only: nothing to answer here.'));
+    else { const on=a&&a.choice==='strike'?String(a.notes||'').split(','):[], pick=el('div','edit');
+      line.strike.forEach(x=>{ const lab=el('label'), cb=el('input'); cb.type='checkbox'; cb.value=x.id; cb.checked=on.indexOf(x.id)>=0; lab.style.display='block'; lab.appendChild(cb); lab.appendChild(document.createTextNode(' Remove: '+x.label));
+        cb.addEventListener('change',()=>{ const ids=Array.prototype.map.call(pick.querySelectorAll('input:checked'),c=>c.value); if(ids.length) write(line,'strike',ids.join(',')); else undo(line); }); pick.appendChild(lab); });
+      pick.appendChild(el('span','said',!a?'Nothing here needs an answer: what you leave unticked is approved with the plan.':NET.want[line.line]?(NET.bad[line.line]?UNSAVED:'Saving…'):'Saved. What is ticked is removed from every picture when you press Send.'));
+      acts.appendChild(pick); }
   } else if(a){
     ownFigs(a).forEach(x=>acts.appendChild(x));   // design/210 part 2: shown at once, until "done"; VW-25 issue 10: every one of them
     if(a.notes) acts.appendChild(el('span','said','Your words: “'+a.notes+'”'));
@@ -930,7 +938,7 @@ function block(line,n){
   } else if(line.key==='world'){ acts.appendChild(el('span','said','For reading only: nothing to answer here. The assistant follows these in every picture.')); }
   else if(line.state==='recorded'){ acts.appendChild(el('span','said','This line is recorded in VideoWizard.')); }
   if(acts.childNodes.length) box.appendChild(acts);
-  if(line.state!=='open'&&line.key!=='world'){   // C4: a line that needs no answer now is one closed row; a click opens it
+  if(line.state!=='open'&&line.key!=='world'&&line.key!=='dressing'){   // C4: a line that needs no answer now is one closed row; a click opens it
     if(!(line.line in SHUT)) SHUT[line.line]=true; box.classList.toggle('shut',SHUT[line.line]); head.setAttribute('role','button'); head.tabIndex=0; head.setAttribute('aria-expanded',String(!SHUT[line.line]));
     const flip=()=>{ SHUT[line.line]=!SHUT[line.line]; box.classList.toggle('shut',SHUT[line.line]); head.setAttribute('aria-expanded',String(!SHUT[line.line])); };
     head.addEventListener('click',flip); head.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); flip(); } }); }
@@ -1770,7 +1778,7 @@ function need(){   // how many lines still need an answer, and each saved answer
   if(kind==='things'){ const t=tThings(); return {left:t.filter(tWaits).length,n:t.filter(tOwn).length,rows:t.filter(tOwn).map(l=>[l.name,tSays(l)[1]+by(tOwn(l))])}; }
   if(kind){ const it=sItems(), done=it.filter(l=>sAns(l)); return {left:it.filter(l=>!sDone(l)).length,n:done.length,rows:done.map(l=>{ const a=sAns(l), b=sBtn(l,a); return [l.name||l.title,TK()&&b.end?String(b.end).replace('{words}',a.notes||'')+by(a):sSays(l)[1]]; })}; }
   let left=0; const rows=[];
-  (round.lines||[]).forEach(l=>{ const x=answers[l.line], a=x&&x.choice!=='pics'?x:null; if(l.state==='open'&&!a&&!l.kept) left++; if(a) rows.push([l.title,tagOf(l,a)[1].replace('You chose: ','')+(a.notes?': “'+a.notes+'”':'')+by(a)]); });
+  (round.lines||[]).forEach(l=>{ const x=answers[l.line], a=x&&x.choice!=='pics'?x:null; if(l.state==='open'&&!a&&!l.kept) left++; if(a) rows.push([l.title,tagOf(l,a)[1].replace('You chose: ','')+(a.notes&&l.key!=='dressing'?': “'+a.notes+'”':'')+by(a)]); });
   return {left:left,n:rows.length,rows:rows};
 }
 const copy=text=>mk('button',{type:'button',class:'cp',on:{click:e=>{ const b=e.currentTarget; (navigator.clipboard?navigator.clipboard.writeText(text):Promise.reject()).then(()=>{ b.textContent='Copied'; },()=>{ b.textContent='Select the word and copy it'; }); }}},'Copy');

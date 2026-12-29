@@ -20,3 +20,7 @@ Then, inside the run folder:
 6. Write `work/guide/<shot>/BUILD.md`: the process note, the recipe, what each box is (say plainly "nobody is in the shot" when no person is; say plainly "<name>: the head is outside the frame by the plan, facing <what>" for a person framed on the hands only; for a thing on a path, where it starts and where it ends), the camera and why, every warning left and why (the checker passes only an overlap of people that is listed here), and the looks a checker should make that no check can (steps, seats, bending, an arm through a thing, one thing hiding another, a mark that could be read as a real thing).
 
 You never run Blender or any model. You never give a verdict on your own scene: a fresh `vw-guide-check` helper does that. Your last message is three lines: the shot, the recipe, and whether the server accepted the scene; then any warning about the take.
+
+## Scene dressing is never a box
+
+The film's scene dressing (small things and background life nobody worded) is kept on the server and written into the start picture in words. Build no box for it, even when the plan's words or an earlier picture mention such a thing: a box is for what the plan names, what a person uses, and what stands between the camera and the action. A start picture may therefore show a small background thing the layout has no box for; that is right.

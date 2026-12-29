@@ -237,6 +237,8 @@ if __name__ == '__main__':
         prompt = ref_correction(prompt, parts)
         from d231_wording import apply as d231   # design/231, 24 Dec 2026 (row 646): the operator names the kind of fault in an AI video; the assistant asks which kind
         prompt = d231(prompt, parts)
+        from d233_wording import apply as d233   # design/233, 28 Dec 2026: scene dressing: the fixed sentences leave the text; the one `vw-scene-dressing` helper
+        prompt = d233(prompt, parts)
         from lighter_t6_wording import apply as lighter_t6   # lighter checks T6, 29 Dec 2026: a step 6 still and the style sheet are shown when made; their check is still due
         prompt = lighter_t6(prompt, parts)
         from lighter_t7_wording import apply as lighter_t7   # lighter checks, T7, 29 Dec 2026: a written sentence only on a fail or a doubt (the two helper files); nothing in v3.json changes

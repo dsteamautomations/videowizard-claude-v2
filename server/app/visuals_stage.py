@@ -5946,6 +5946,12 @@ def generate_image(conn, store, user, run, outputs, body, round_set=False):
         lines = lines + picture_rule_lines(plan, found[2], named, 'end' if is_end else 'start')
         if not body.get('fix_of'):
             body = {**body, 'prompt': with_composed(body['prompt'], composed_block(plan, found[2], named, 'end' if is_end else 'start'))}
+    from . import dressing   # design/233: a still of an image shot names the scene dressing of its place and its own; every picture is stamped with what it was asked for
+    dress = (dressing.for_place(session, plan, element['id']) if is_set and element['kind'] == 'place' else   # a place's set: its line is written by ref_sets.set_request
+             dressing.for_shot(session, plan, named) if found and body['kind'] in ('keyframe', 'isolated') and named.get('visual_type') == 'image' else
+             dressing.for_place(session, plan, None))   # any other picture: no item; the film's record alone decides the wear line (image_check.lines_of)
+    if dress and dress['line'] and not is_set and not body.get('fix_of'):
+        body = {**body, 'prompt': with_composed(body['prompt'], dress['line'])}
     lw = light_warning(found[2], body['kind'], body['prompt']) if found else None   # design/103 A1
     if found and element['kind'] not in ('graphic', 'style') and body['kind'] in ('keyframe', 'isolated'):   # design/104 C5: the scene's light and air, the shot's size, real sizes
         lines = list(lines or []) + picture_lines(found[2], found[3], plan['elements']) + height_lines(found[2])   # design/119 rule 8
@@ -5993,6 +5999,9 @@ def generate_image(conn, store, user, run, outputs, body, round_set=False):
             session['references'][made[-1]['reference_id']]['server_checklist'] = lines
         if found:   # design/91 N9: the check measures its light against the footage beside the shot's gap
             session['references'][made[-1]['reference_id']].update(shot_id=named['id'], gap_id=found[1]['gap_id'])
+        stamp = (session['references'].get(body['fix_of']) or {}).get('dressing') if body.get('fix_of') else dress and {'ids': dress['ids'], 'wear': dress['wear']}   # a fix is an edit of its picture: it holds what that one held
+        if stamp:
+            session['references'][made[-1]['reference_id']]['dressing'] = dict(stamp)
     for r in spent:   # S29: for one try: no later request of this place carries them, also when none had room (the rejection keeps them, to name them on the earlier try)
         r['rejection']['guides_used'] = {'at': datetime.now(timezone.utc).isoformat(), 'by': [m['reference_id'] for m in made], 'n': len(given)}
     if given_said:
@@ -7212,8 +7221,7 @@ def packet(store, run, outputs, shot_id, session=None, card=None, rules=()):
               'checks': ['Treatment and narrated meaning', 'All visible subjects accounted for', 'World-relative layout and scale', 'Secondary action progression', 'Reference identity', 'Boundary continuity', 'Exact placement duration'],
               'footage_character': {k: (footage_view(session, outputs) or {}).get(k) for k in ('line', 'summary')},   # design/77 L42; design/88: measured, the correction winning
               'provider': {k: generator[k] for k in ('provider', 'model')}}
-    prompt['context'] = {**prompt['context'], 'ambient': {'line': scene.get('ambient') or '', 'instruction': AMBIENT_START},
-                         'guidance': shot_guidance(shot, prompt['context'].get('footage_neighbours') or {}, category_of(run)),   # design/102: in the context, so no take goes stale
+    prompt['context'] = {**prompt['context'], 'guidance': shot_guidance(shot, prompt['context'].get('footage_neighbours') or {}, category_of(run)),   # design/102: in the context, so no take goes stale
                          'bind_advice': bind_advice(plan, session, shot),   # design/104 D1, D2   # design/101 M5: in the context, so no take goes stale
                          'start_targets': {'lines': start_targets(scene, shot), 'instruction': NOT_YET_START}}   # design/110 F3: in the context, so no take goes stale
     identity = digest({**{k: v for k, v in prompt.items() if k not in ('context', 'footage_character')}, 'scene': note_free_scene(prompt['scene']),   # design/101, 103
@@ -7309,8 +7317,6 @@ def shot_guidance(shot, neighbours, category=library.DEFAULT_CATEGORY):
     if 'close' not in str(shot.get('framing') or '').lower():   # B1
         lines.append('Name a foreground, a midground and a background. When the camera travels, write the parallax: what is near slides past faster than what is far.')
     lines += ['Where a face is hidden or small, carry the action in the hands, shoulders and posture, beat by beat.',   # B2
-              'Two or three imperfections at their places in this shot, not copied from the scene. Work leaves traces: tools left out, offcuts, spills, '
-              'footprints where people work; signs of use in a place that is lived in.',   # B8
               ('The product may sit centred as the hero; elsewhere thirds, with leading lines and room ahead of a moving subject. '   # design/139 R12: by category
                if category == 'advertisement-product' else 'Thirds by default, the centre only on purpose; use leading lines and give a moving subject room ahead. ') +
               'To show a task, a first-person frame with the hands in front is an option.']   # B10, B13
@@ -7320,9 +7326,6 @@ def shot_guidance(shot, neighbours, category=library.DEFAULT_CATEGORY):
                      + 'the take is locked off on a tripod.')   # correction 1: a camera move is never made on this route
     return lines
 
-
-AMBIENT_START = ("Put in the frame what the scene's ambient line says moves (the trees, the people in the background, the dust in the light), "
-                 'so the take can move it.')   # design/101 M5
 
 
 OLD_PROMPT_RUNS = {'VW-12'}   # design/128 T4: these runs keep the take prompt without a timeline (design/35 old ways: until VW-12 closes)

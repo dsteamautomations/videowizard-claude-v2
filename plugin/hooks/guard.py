@@ -30,6 +30,7 @@ VW_HELPERS = ('vw:vw-scene-review', 'vw-scene-review', 'vw:vw-plan-gaps', 'vw-pl
               'vw:vw-picture-look', 'vw-picture-look',   # fix set, the critic's point 11: Claude's check of the step 6 pictures (design/217). design/223: the `vw-take-look` helper is retired (nobody checks a take)
               'vw:vw-guide-scene', 'vw-guide-scene', 'vw:vw-guide-check', 'vw-guide-check',
               'vw:vw-drawing', 'vw-drawing',
+              'vw:vw-scene-dressing', 'vw-scene-dressing',   # design/233: the one helper that proposes scene dressing for the whole film
               'vw:vw-reference-finder', 'vw-reference-finder', 'vw:vw-set-look', 'vw-set-look')   # design/211: the finder of the footage pictures, the looker at the made sets; design/200: the drawer of one thing's drawing set   # integration steps B to D: the builder and the fresh checker of an AI video shot's guide
 NOT_HERE = ("Blocked: {tool} is not available to the operator assistant. It uses only the vw tool, files inside the active run folder, "
             "questions to the operator, and the web after the warning and the operator's yes.")

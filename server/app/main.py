@@ -2220,6 +2220,7 @@ def visuals_round_aside(run_id: UUID, body: RoundAside, user=User, conn=DB):   #
 # ---------- design/211 part B: the looks at the made sets, the second go, the rewrite (a v2 round) ----------
 
 from . import ref_sets   # here, not in the import line at the top: the block of part B stands alone
+from . import dressing   # design/233
 
 
 class RoundLooks(Write):   # `vw visuals round --looks <file>`
@@ -2289,6 +2290,39 @@ def visuals_round_things_asked(run_id: UUID, user=User, conn=DB):
 @app.post('/api/runs/{run_id}/visuals/round/things')
 def visuals_round_things(run_id: UUID, body: RoundThings, user=User, conn=DB):
     return _visuals_call(conn, user, run_id, body, lambda run, outputs: ref_sets.round_things(conn, storage(), user, run, outputs, body.rows))
+
+
+class Dressing(Write):   # design/233: `vw visuals dressing --file out/scene-dressing.json`: the helper's answer for the whole film
+    items: list[Any] = Field(max_length=400)
+    places: list[Any] = Field(default_factory=list, max_length=200)
+
+
+class DressingStrike(Write):   # `vw visuals dressing --strike D1,D4 --quote "…"`: some items, a place's, or all
+    ids: list[str] = Field(default_factory=list, max_length=400)
+    place: str = ''
+    everything: bool = False
+    quote: str = Field(min_length=1, max_length=2000)
+
+
+@app.get('/api/runs/{run_id}/visuals/dressing')
+def visuals_dressing_view(run_id: UUID, user=User, conn=DB):
+    run, outputs = _visuals_run(conn, user, run_id)
+
+    def read():
+        session = visuals_stage.session_of(storage(), run, outputs)
+        return dressing.view(session, visuals_stage.current_plan(storage(), session))
+    return Response(visuals_stage.guarded(read))
+
+
+@app.post('/api/runs/{run_id}/visuals/dressing')
+def visuals_dressing(run_id: UUID, body: Dressing, user=User, conn=DB):
+    return _visuals_call(conn, user, run_id, body, lambda run, outputs: dressing.record(storage(), user, run, outputs, body.items, body.places))
+
+
+@app.post('/api/runs/{run_id}/visuals/dressing/strike')
+def visuals_dressing_strike(run_id: UUID, body: DressingStrike, user=User, conn=DB):
+    return _visuals_call(conn, user, run_id, body, lambda run, outputs: dressing.strike(storage(), user, run, outputs, ids=body.ids, place=body.place or None,
+                                                                                         everything=body.everything, words=body.quote))
 
 
 @app.get('/api/runs/{run_id}/visuals/round/rewrite')

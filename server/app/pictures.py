@@ -684,7 +684,8 @@ def looks_due(store, run, outputs, take_rows=None):
                     'inputs': [{'ref': role, 'role': role, 'key': k} for role, k in (('overlay', st.get('overlay_key')), ('layout', (g.get('render') or {}).get('frame1_key'))) if k]
                               + [{'ref': i['id'], 'role': 'parent', 'key': _big(store, session, i['id']) if i['id'] in session['references'] else made[i['id']]}
                                  for i in st.get('inputs') or [] if i.get('id') in session['references'] or i.get('id') in made],
-                    'request': st.get('prompt') or '', 'lines': start_lines(session, plan, sh, st)})
+                    'request': ' '.join(x for x in (st.get('prompt'), (st.get('dressing') or {}).get('line')) if x),   # design/233: with the scene dressing the server added, so "nothing extra" is judged against all that was asked
+                    'lines': start_lines(session, plan, sh, st)})
     return {'pictures': out, 'then': LOOKS_THEN if out else LOOKS_NONE, 'how': LOOK_HOW}
 
 

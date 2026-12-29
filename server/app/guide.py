@@ -50,6 +50,14 @@ TOO_MANY = ("{n} input pictures; GPT image takes at most {max}, the guide's fram
 # design/200, Area B: said to GPT image with the shot's drawings (SK, 14 Nov 2026): it copies a reference faithfully, so it is told what not to copy
 DIAGRAM_WORDS = ('The drawings are diagrams. Use them only for which way each person faces, which arm works, what each thing is and how it is built. Do not copy how they look: their clean edges, '
                  'even tones and perfect regularity are artificial. Make every surface, every person and the ground as they are in real life, with natural variation, wear and dust.')
+
+
+def diagram_words(wear=None):
+    """design/233 (SK, 28 Dec 2026), C1: wear and dust are asked for where the place is worn. `wear` is None on a film with no scene dressing
+    recorded (the sentence as it always was), True for a place the record marks as worn, False for every other place of such a film."""
+    return DIAGRAM_WORDS if wear is not False else DIAGRAM_WORDS.replace('with natural variation, wear and dust.', 'with natural variation.')
+
+
 RIGHT_HAND_WORDS = ('Right-handed staging: each person works with the right hand, which is on the camera\'s side of the body and fully visible. What that hand uses is in front of the body, '
                     'within easy reach with the elbow bent. No arm reaches backward, across the body or behind the shoulders; the body, the head and the working hand point the same way. '
                     'The left hand does nothing: it rests.')
@@ -648,6 +656,7 @@ def request_still(conn, store, user, run, outputs, shot_id, prompt, parents, rep
     spec = VS.load_json(store, g['key'])
     still = video_generators.still_for(film.frame(run, video=True))
     sheets = []
+    dress = kept = None   # design/233: the shot's scene dressing, None on a film with none recorded and on a repair; `kept`: the stamp the picture carries
     d = _ensure_drawing(store, run, session, g, spec)   # design/200, Area B
     # A1: the scene's check passed, or the operator took a held layout as it is; a masked repair too (a still kept from an earlier scene is not
     # repaired under a layout nobody checked). (Until 25 Nov 2026: the operator's Yes on this scene's layout drawing; retired.)
@@ -656,6 +665,7 @@ def request_still(conn, store, user, run, outputs, shot_id, prompt, parents, rep
     if repair_of:
         base = next((s for s in g['stills'] if s['id'] == repair_of and s.get('key') and s.get('status') in ('candidate', 'approved')), None)
         need(base, f'{repair_of} is not a finished still of this shot.')
+        kept = base.get('dressing')   # a repair changes one part: the rest of the picture, its scene dressing with it, is still in the frame
         need(isinstance(region, dict) and all(isinstance(region.get(k), (int, float)) for k in ('left', 'top', 'width', 'height')),
              'A repair names its region: {"left", "top", "width", "height"} as fractions of the picture.')
         inputs, jobs_ = [{'id': base['id'], 'key': base['key'], 'sha256': base['sha256']}], []
@@ -682,9 +692,11 @@ def request_still(conn, store, user, run, outputs, shot_id, prompt, parents, rep
         roles = ['Image 1 is the layout: take from it positions and framing only.'] + [f'Image {n} is {j}' + ('' if j.endswith('.') else '.') for n, j in enumerate(jobs_, 2 + len(sheets))]
         facts = _drawn_facts(session, parents)
         size = VS.size_line(*VS.guarded(lambda: VS.locate(store, session, shot_id))[::3])   # design/207: (plan, shot): the size sentence, when size is the message
+        from . import dressing
+        dress = kept = dressing.for_shot(session, plan_, shot_)   # design/233: in words only: a thing of the dressing is never a box of the layout
 
         def build(how, block):
-            return '\n'.join(x for x in [STILL_OPEN, marks_line(spec.get('marks'), 'image', fronts=G.fronted(spec)), how, DIAGRAM_WORDS, words, block, ' '.join(roles), size,
+            return '\n'.join(x for x in [STILL_OPEN, marks_line(spec.get('marks'), 'image', fronts=G.fronted(spec)), how, diagram_words(dress['wear'] if dress else None), words, (dress or {}).get('line'), block, ' '.join(roles), size,
                                          hand_words(spec),
                                          ('What must be true:\n' + '\n'.join(f'- {f}' for f in facts)) if facts else '',
                                          LOOK_WORDS.format(n=len(inputs)) if looks else ''] if x)
@@ -698,7 +710,7 @@ def request_still(conn, store, user, run, outputs, shot_id, prompt, parents, rep
                 effective = build(how, block)
                 if len(effective) <= still['max_prompt']:
                     break
-        parts = {'the colour key': len(how), 'the layout block': len(block), 'your words': len(words)}
+        parts = {'the colour key': len(how), 'the layout block': len(block), 'your words': len(words), **({'the scene dressing': len(dress['line'])} if dress and dress['line'] else {})}
     need(len(effective) <= still['max_prompt'], TOO_LONG_PROMPT.format(n=len(effective), max=still['max_prompt'], shot=shot_id,
                                                                     parts=', '.join(f'{k} {v:,}' for k, v in parts.items()), rest=len(effective) - sum(parts.values())))
     from . import pictures as P   # release 1 of 27 Nov 2026, phase 4 part A rule 6: this order is the one remake of a start still whose check failed
@@ -720,7 +732,7 @@ def request_still(conn, store, user, run, outputs, shot_id, prompt, parents, rep
     g.setdefault('stills', []).append({'id': still_id, 'job_id': job_id, 'status': 'generating', 'guide_sha256': g['sha256'], 'prompt': words, 'effective_prompt': effective,
                                        **({'frame1_pixels': render['frame1_pixels']} if render.get('frame1_pixels') else {}),   # ticket 133: the frame it is made from (a repair: the frame it is approved on)
                                        'inputs': [{'id': i['id'], 'job': j} for i, j in zip(inputs[1 + len(sheets):], jobs_)], **({'look': look} if look and not repair_of else {}), **({'repair_of': repair_of, 'region': region} if repair_of else {}),
-                                       'model': still['model'], 'by': user['id'], 'by_name': user.get('name') or '', 'at': now()})
+                                       **({'dressing': dict(kept)} if kept else {}), 'model': still['model'], 'by': user['id'], 'by_name': user.get('name') or '', 'at': now()})
     if retried:   # counted once for the shot; the first picture stays in the record as the earlier try
         lines_ = ' '.join(P._failed_lines(retried))
         session.setdefault('still_retries', {})[shot_id] = {'of': retried['id'], 'by': still_id, 'lines': lines_, 'at': now()}
@@ -923,6 +935,7 @@ def effective_prompt(g, words):
     flat = (g.get('render') or {}).get('look') == 'flat'
     lines = [TAKE_OPEN] + ([FLAT_LINE] if flat else []) + [x for x in [marks_line(g.get('marks'), 'video', flat, g.get('fronts'))] if x]
     lines.append(words.strip())
+    lines += [g['mover']] if g.get('mover') else []   # design/233: what moves by itself behind the action, from the film's scene dressing
     lines += [l for l in (LIGHT_LINE, SILENCE_LINE) if l.lower() not in words.lower()]
     return '\n'.join(lines)
 
@@ -941,6 +954,8 @@ def set_prompt(conn, store, user, run, outputs, shot_id, prompt):
     g['take_prompt'] = {'prompt': words, 'by': user['id'], 'by_name': user.get('name') or '', 'at': now()}
     plan, _, _, shot = VS.guarded(lambda: VS.locate(store, session, shot_id))
     g['camera_move'] = video_move(shot, plan.get('elements'))   # 2 Dec 2026: the move the operator asked for on a shot with no people, from the plan
+    from . import dressing
+    g['mover'] = dressing.mover(session, plan, shot_id)   # design/233
     VS.save_session(store, run, session)
     return {'shot_id': shot_id, 'words': len(words.split()), 'prompt': effective_prompt(g, words),
             'next': 'Run `vw visuals next`: the server orders the take itself when the operator approved the picture with "Approve and shoot"; no card asks for it.'}
@@ -983,6 +998,8 @@ def shoot(conn, store, user, run, outputs, shot_id, quote, again=False, same=Fal
     VS._no_question(session, shot_id)
     g = entry_of(session, shot_id)
     g['camera_move'] = video_move(shot, plan.get('elements'))   # 2 Dec 2026: read again at the order, so a plan changed since the words is honoured
+    from . import dressing
+    g['mover'] = dressing.mover(session, plan, shot_id)   # design/233: read again at the order: an item the operator removed since is in no take
     need(shot_id not in (session.get('selections') or {}), f'{shot_id} has a take selected: no new take is made while it stands. To make another, the operator rejects the selected take first.')   # design/222, the second critic's point 3
     card = ready_card(session, shot_id, take_price())
     need(card['missing'] != ['the rendered guide'],   # release 4: only the video is awaited: said plainly; no take is ever sent without the whole video

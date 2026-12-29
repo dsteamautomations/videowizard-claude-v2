@@ -103,7 +103,7 @@ def test_every_take_is_asked_the_frozen_person_line_and_a_lit_take_must_keep_its
     monkeypatch.setattr(IC, 'settings', lambda: types.SimpleNamespace(GEMINI_API_KEY=types.SimpleNamespace(get_secret_value=lambda: 'k')))
     video = tmp_path / 'o.mp4'
     video.write_bytes(b'mp4')
-    assert any(l['check'] == 'frozen person' and l['weight'] == 'should' for l in IC.TAKE_LINES)
+    assert not any(l['check'] == 'frozen person' for l in IC.TAKE_LINES)   # design/233 (SK, 28 Dec 2026): retired
     IC.run_take_check({'motion_prompt': 'm', 'light': LIGHT}, video, 'a' * 64, Video)
     asked = json.dumps(Video.payload)
     assert 'light kept' in asked and LIGHT in asked and IC.LIGHT_KEPT['weight'] == 'must'

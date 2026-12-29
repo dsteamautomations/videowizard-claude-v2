@@ -139,7 +139,7 @@ def test_a_guide_take_is_read_against_its_own_lines_never_frozen_person_or_surro
     assert names == ['people', 'the action', 'objects', 'bodies and contact', 'the place and the light']
     assert not any('frozen' in l['pass_when'] or 'ambient' in l['pass_when'] for l in lines)
     old = [l['check'] for l in IC.take_lines_for({'ambient': 'leaves stir'})]
-    assert 'frozen person' in old and 'surroundings move' in old   # a take made the older way is read as before
+    assert 'frozen person' not in old and 'surroundings move' not in old and 'planned end' in old   # design/233 (SK, 28 Dec 2026): both lines are retired on the older way too
 
 
 # ---------- the request to Gemini ----------

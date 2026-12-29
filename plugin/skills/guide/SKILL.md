@@ -241,3 +241,6 @@ When the scene is accepted, the server draws it from the same numbers as the gui
 - The still's request then carries the two drawings after the guide's first frame, with the words that explain them. You do not send them and you do not describe them: write the still's words as before.
 - When an approved still looks drawn rather than photographed, make it again with a look reference: `"look": "<the id of an approved picture of this film>"` in the still's file. Only its surface, light and colour are taken.
 
+## Scene dressing
+
+The server adds the film's scene dressing to the start picture's request in words, and one sentence to the take for what moves by itself behind the action. Never build a box for it, never write it into the still's words or the take's words yourself, and never treat a small background thing in the start picture that has no box as a fault of the layout. The operator removes an item with their own words: `vw visuals dressing --strike ID --quote "…"`.

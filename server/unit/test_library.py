@@ -159,7 +159,7 @@ def test_the_new_snapshot_is_the_only_one_and_matches_its_manifest_and_its_name(
         assert m['fingerprint_sha256'] == _fingerprint(m['files']) and v.endswith(m['fingerprint_sha256'][:12])
         for f in m['files']:
             assert (L.ROOT / v / f['path']).stat().st_size == f['bytes'], f['path']
-    assert 'design/136' in L.manifest(new)['note']
+    assert 'design/233' in L.manifest(new)['note'] and 'design/136' in L.manifest('vwlib-2026-11-02-059255a96ede')['note']   # design/233: the 28 Dec version stands on the 2 Nov one
 
 
 def test_the_new_snapshot_drops_kling_seedance_and_higgsfield_and_nothing_points_at_them():
