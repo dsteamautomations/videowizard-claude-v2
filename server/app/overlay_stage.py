@@ -13,7 +13,8 @@ from .stage2 import stage as S2
 KINDS = {'callout': 'a short phrase the viewer should take away', 'number': 'a figure with its unit and a short label', 'list': 'three or more items, each appearing as it is said',
          'title': 'the name of a section as it begins', 'name': 'a person\'s name and role'}
 CARD_WORDS = {'dark': 'a dark see-through card, white text (the default)', 'cream': 'a solid cream card, dark text', 'bare': 'no card: the text alone, with a soft shadow',
-              'bar': 'no card: the text with a bar in the film\'s accent colour beside it'}
+              'bar': 'no card: the text with a bar in the film\'s accent colour beside it',
+              'strip': 'each line on its own solid strip that hugs its words: the first on the film\'s accent colour, the others on white with dark text; square corners'}
 MOTION_WORDS = {'wipe': 'the card opens from one side and the lines follow, and fades out at its end (the default)', 'fade': 'it fades in, and fades out at its end',
                 'rise': 'it rises a little as it fades in, and fades out at its end',
                 'slide': 'it slides in from the side it sits on, and fades out at its end', 'cut': 'it is simply there and simply gone, no movement'}
@@ -61,11 +62,15 @@ def _usable(kept, film):
 
 SUGGESTED_CASE = 'title'
 HEADING_EXAMPLE = 'protection of the roof'   # an example of the application's own: no overlay is written yet when the card is shown
-HEADING_NOTE = ('Ask the operator how the headings are written, with the example of each choice; "Title Case, small words lower" is the suggestion. It is the heading of a list '
-                '(its `heading`); the other words of an overlay are drawn as they are written. Written in the look as "heading_case". A word written with its own capitals '
-                '(AI, RCC, iPhone) and a unit after a number keep their form; Hindi and Tamil letters are never changed. One overlay can still be written its own way later: '
-                'its row takes "heading_case": "as written" and the heading as the operator wants it.')
-COLOUR_ALSO = 'It also colours the ticks of a list, a stressed word and the bar of the "bar" card.'
+# 30 Dec 2026 (SK): the choice covers every line of an overlay. Before: the heading of a list only, the other words drawn as they were written.
+HEADING_NOTE = ('Ask the operator how the text of the overlays is written, with the example of each choice; "Title Case, small words lower" is the suggestion. The one choice covers '
+                'every text of an overlay: the heading of a list (its `heading`; written in the look as "heading_case") and every other line ("line_case", the same choices; '
+                'a look that names none takes the heading\'s choice). A word written with its own capitals (AI, RCC, iPhone) and a unit after a number keep their form; Hindi and '
+                'Tamil letters are never changed. In a line, a word that begins with a figure, a single capital letter and a web or mail address are also kept. One overlay can '
+                'still be written its own way later: its row takes "heading_case" or "line_case": "as written" and the words as the operator wants them. A film whose '
+                'recorded look names no "line_case" (it answered this card before the lines were cased) keeps its lines as written, whatever is answered now, until the look names it: '
+                'say so when such a film asks for a case.')
+COLOUR_ALSO = 'It also colours the ticks of a list, a stressed word, the bar of the "bar" card and the first line\'s ground on the "strip" card.'
 COLOUR_CHANGE = ('To change it for this film, record the film\'s colours with the new colour first, in the operator\'s words: `vw colours "#RRGGBB, <the colours recorded now>" --quote "..."`. '
                  'A card of your own that names an "accent" uses that one.')
 # VK Nardep, 4 Dec 2026: the client's kept card named its own accent, so recording the film's colours would have changed nothing
@@ -96,6 +101,11 @@ def heading_colour(film, kept, look):
     return {'colour': colour, 'from': source, 'also': COLOUR_ALSO, 'change': COLOUR_CHANGE_CARD if card.get('accent') else COLOUR_CHANGE}
 
 
+def _lines_as_headings(look):
+    """B2 (30 Dec 2026): a look that names no case for the lines takes the heading's. Only where a new film's look is made: a stored look is never filled (overlays.LOOK)."""
+    return look if look.get('line_case') or not look.get('heading_case') else {**look, 'line_case': look['heading_case']}
+
+
 def start_card(film, kept=None):
     """The one card at the start of the step. Everything on it is a suggestion; the operator's word replaces any of it."""
     kinds, look = _usable(kept, film)
@@ -111,7 +121,7 @@ def start_card(film, kept=None):
             'heading_cases': [{'id': c, 'label': O.HEADING_WORDS[c], 'example': O.heading_text(HEADING_EXAMPLE, c)} for c in O.HEADING_CASES],
             'heading_note': HEADING_NOTE, 'heading_colour': heading_colour(film, kept, look),
             'look_may_hold': list(O.LOOK_KEYS),   # T8: said before the look is written (VW-27, 3 Dec 2026: "place" written in the look, refused)
-            'defaults': {'kinds': kinds, 'look': {**{k: O.LOOK[k] for k in O.LOOK_KEYS}, 'font': film.get('font'), 'heading_case': SUGGESTED_CASE, **look}},
+            'defaults': {'kinds': kinds, 'look': _lines_as_headings({**{k: O.LOOK[k] for k in O.LOOK_KEYS}, 'font': film.get('font'), 'heading_case': SUGGESTED_CASE, **look})},
             'kept_from': (kept or {}).get('run'),
             'answers': [{'id': a, 'label': label} for a, label in ANSWERS]}
 
@@ -135,10 +145,16 @@ def answer(store, run, session, body, film):
         bad = [k for k in kinds if k not in O.KINDS]
         if bad:
             return [f"the kind {bad[0]!r} is not one the application has. The kinds are: {', '.join(O.KINDS)}"]
-    before = session.get('start')
+    before, named = session.get('start'), look.get('heading_case')
     if said != 'none' and not look.get('heading_case'):   # Set 4: the choice not named. A film that answered before keeps what it had (before 4 Dec 2026: none, drawn ALL CAPS); a new film gets the suggestion
         had = (before.get('look') or {}).get('heading_case') if before and before['answer'] != 'none' else SUGGESTED_CASE
         look = {**{k: v for k, v in look.items() if k != 'heading_case'}, **({'heading_case': had} if had else {})}
+    if said != 'none' and not look.get('line_case'):   # 30 Dec 2026, the same for the lines: a film that answered before keeps what it had (before that day: none, drawn as written); a new film's lines take its heading's choice
+        look, had = {k: v for k, v in look.items() if k != 'line_case'}, (before.get('look') or {}) if before and before['answer'] != 'none' else None
+        if had is None:
+            look = _lines_as_headings(look)
+        elif had.get('line_case'):   # the one choice covers both: a heading choice named now moves the lines with it, unless the operator had set the two apart
+            look['line_case'] = look['heading_case'] if named and had['line_case'] == had.get('heading_case') else had['line_case']
     if before and before['answer'] != 'none' and said != 'none' and O.look_of(before['look'], film) != O.look_of(look, film):
         for row in session.get('rows') or []:   # a changed look changes every picture: each overlay is asked again
             if row['state'] != 'removed':
@@ -381,7 +397,8 @@ def font_picture(store, run, session, rid, film, render=None):
         scripts = sorted(set(scripts) | set(F.scripts_of(text)))
     else:
         text = font_sample.NEUTRAL[next((s for s in scripts if s != 'latin' and s in font_sample.NEUTRAL), 'latin')]
-    look = row['card'] if row else O.look_of((session.get('start') or {}).get('look'), film)['card']
+    from . import overlay_template as T
+    look = T.solid(row['card'] if row else O.look_of((session.get('start') or {}).get('look'), film)['card'], accent_of(film.get('colours')), row['kind'] if row else 'callout')
     k = key(run, f'font-picture-{S2.digest([names, text, look])[:12]}.png')
     if not store.exists(k):
         png = overlay_fonts.picture(names, scripts, text, look, render)
@@ -393,7 +410,7 @@ def font_picture(store, run, session, rid, film, render=None):
 
 # ---------- the stills and the clips: requests for the worker, results into the record ----------
 
-ACCENT = '#F0A46E'   # the application's own accent, when the film's colours name none
+ACCENT = O.OWN_ACCENT   # the application's own accent, when the film's colours name none
 
 
 def accent_of(words):
@@ -533,7 +550,8 @@ def rules_part(category):
     return ('\n\n## What the application refuses\n\n' + kept
             + f"- A row may hold only: {', '.join(O.ROW_KEYS)}.\n"
             + f"- The look may hold only: {', '.join(O.LOOK_KEYS)}. The settings of a card of your own go inside it: {O.CARD_FORM}.\n"
-            + f"- \"heading_case\" is one of: {', '.join(O.HEADING_CASES)}. The film's choice is in the look; write a heading in plain words and leave its capitals to the choice.\n")
+            + f"- \"heading_case\" is one of: {', '.join(O.HEADING_CASES)}. The film's choice is in the look; write a heading in plain words and leave its capitals to the choice.\n"
+            + "- \"line_case\" takes the same choices, for every other line. When the film's look holds it, write the lines in plain words and leave their capitals to it; a look without it draws the lines as written.\n")
 
 
 def context(store, run, outputs):

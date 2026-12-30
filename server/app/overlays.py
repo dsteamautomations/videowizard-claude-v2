@@ -20,11 +20,17 @@ USUAL_PLACE = {'callout': 'bottom left', 'number': 'bottom left', 'list': 'left'
 CARDS = {'dark': {'ground': '#141414', 'opacity': 55, 'text': '#ffffff', 'accent': None, 'corner': 'rounded', 'border': None},
          'cream': {'ground': '#f6efe2', 'opacity': 94, 'text': '#2a2622', 'accent': None, 'corner': 'rounded', 'border': None},
          'bare': {'ground': '#000000', 'opacity': 0, 'text': '#ffffff', 'accent': None, 'corner': 'square', 'border': None},
-         'bar': {'ground': '#141414', 'opacity': 0, 'text': '#ffffff', 'accent': None, 'corner': 'square', 'border': 'accent'}}
-CARD_KEYS = tuple(CARDS['dark']) + ('second_ground', 'second_text')   # ticket 72 (30 Nov 2026): the lines after the first on their own colours; a named card has neither
+         'bar': {'ground': '#141414', 'opacity': 0, 'text': '#ffffff', 'accent': None, 'corner': 'square', 'border': 'accent'},
+         # 30 Dec 2026 (SK, the operators' reference picture): each line on its own solid strip. `ground` 'accent': the first line sits on the film's accent colour, its words white or
+         # dark by that colour's brightness (overlay_template.solid); only this named card says so, a card of the operator's own names its colours. Before: four named cards.
+         'strip': {'ground': 'accent', 'opacity': 100, 'text': '#ffffff', 'accent': None, 'corner': 'square', 'border': None, 'second_ground': '#ffffff', 'second_text': '#141414'}}
+OWN_ACCENT = '#F0A46E'   # the application's own accent, when the film's colours name none
+CARD_KEYS = tuple(CARDS['dark']) + ('second_ground', 'second_text')   # ticket 72 (30 Nov 2026): the lines after the first on their own colours; of the named cards only `strip` has them
 CARD_FORM = '"card": {"ground": "#rrggbb", "opacity": 0-100, "text": "#rrggbb", "corner": "square|rounded|pill", "border": "#rrggbb", "second_ground": "#rrggbb", "second_text": "#rrggbb"}'
-LOOK = {'card': 'dark', 'motion': 'wipe', 'size': 'medium', 'weight': 'bold', 'font': None, 'heading_case': 'caps'}   # font None: the film's own. heading_case: what a look with no choice draws (as before 4 Dec 2026); a new film is given 'title' at its start card
-LOOK_KEYS = ('card', 'motion', 'size', 'weight', 'font', 'heading_case')
+LOOK = {'card': 'dark', 'motion': 'wipe', 'size': 'medium', 'weight': 'bold', 'font': None, 'heading_case': 'caps', 'line_case': None}   # font None: the film's own. heading_case: what a look with no choice draws (as before 4 Dec 2026); a new film is given 'title' at its start card
+# line_case (30 Dec 2026): the case of every other line of an overlay, the same choices. None, a look that names none (every film that answered its start card before that day): the lines
+# are drawn as written, and a row of such a film holds no such key, so its approval, its still and its clip are found again.
+LOOK_KEYS = ('card', 'motion', 'size', 'weight', 'font', 'heading_case', 'line_case')
 ROW_KEYS = ('kind', 'lines', 'heading', 'word', 'item_words', 'all_at_once', 'shot', 'start_s', 'end_s', 'place', 'shift', 'stress', 'icon', 'why') + LOOK_KEYS
 COLOUR = re.compile(r'^#[0-9a-fA-F]{6}$')
 READ_BASE_S, READ_WORD_S, READ_MIN_S, EARLY_MAX_S = 1.0, 0.4, 1.5, 2.0   # decision 2 (SK, 27 Nov 2026)
@@ -38,6 +44,7 @@ HEADING_CASES = ('title', 'title all', 'sentence', 'caps', 'as written')
 HEADING_WORDS = {'title': 'Title Case, small words lower', 'title all': 'Title Case, every word', 'sentence': 'Sentence case', 'caps': 'ALL CAPS', 'as written': 'As written'}
 SMALL_WORDS = frozenset('a an the and or but nor of in on at to for by with from as'.split())
 UNITS = frozenset('mm cm m km kg g mg ml l kn mpa kw kwh hz ha ft psi lb oz min sec hr hrs'.split())   # ponytail: the units seen in films so far; add one when a film needs it
+LINE_UNITS = UNITS | frozenset('s h t w v nm kpa gpa rpm mph kmph sqft sqm'.split())   # 30 Dec 2026, for a line (a figure with its unit is a kind of overlay); a heading keeps UNITS, so it is drawn as before
 
 
 def _cap(word, parts=False):
@@ -48,27 +55,44 @@ def _cap(word, parts=False):
     return word if i is None else word[:i] + word[i].upper() + word[i + 1:].lower()
 
 
-def heading_text(text, case):
+def _shouted(words, line=False):
+    """Plain words written all in capitals: two or more words with letters, every one in capitals. For lines (30 Dec 2026), short forms alone are not that
+    ("AI & ML", "USA, UK"): one word of five letters or more is needed, and no letter of a script without capitals (a Hindi line with "AI" and "RCC")."""
+    cased = [w for w in words if any(ch.lower() != ch.upper() for ch in w)]
+    if len(cased) < 2 or any(w != w.upper() for w in cased):
+        return False
+    return not line or (any(sum(ch.isalpha() for ch in w) >= 5 for w in cased) and not any(ch.isalpha() and ch.lower() == ch.upper() for w in words for ch in w))
+
+
+def heading_text(text, case, line=False, shout=None):
     """A heading as it is drawn. A word written with a capital after its first letter (AI, RCC, iPhone) keeps its form, and so does a unit after a
-    number; a heading written all in capitals is taken as plain words. Letters with no capitals (Hindi, Tamil) are never touched. Spacing is kept."""
+    number; a heading written all in capitals is taken as plain words. Letters with no capitals (Hindi, Tamil) are never touched. Spacing is kept.
+    `line` (30 Dec 2026, a line of an overlay; a heading keeps its way of before, so a running film's heading is drawn as its clip has it): also kept as written are a
+    word that begins with a figure (5x, 2nd), a single capital letter (an initial, "Grade A", "I"), a web or mail address, and a unit after a range, a bracket or a
+    fraction or written with a stroke (10-12 mm, 60 km/h); Sentence case starts again after a full stop, a question mark or an exclamation mark.
+    `shout`: whether the words are plain words in capitals, when the caller judged it for the whole overlay."""
     text, case = str(text or ''), case or 'caps'
     if case == 'as written' or not text.strip():
         return text
-    if case == 'caps':
+    if case == 'caps' and not line:
         return text.upper()
     words = re.findall(r'\S+', text)
     cased = lambda w: any(ch.lower() != ch.upper() for ch in w)
-    lettered = [w for w in words if cased(w)]
-    shout = len(lettered) >= 2 and all(w == w.upper() for w in lettered)
+    shout = _shouted(words, line) if shout is None else shout
     last = max((k for k, w in enumerate(words) if any(ch.isalpha() for ch in w)), default=-1)
     out, first, prev = [], True, ''
     for k, w in enumerate(words):
-        start, first = first or prev.endswith(':'), first and not any(ch.isalpha() for ch in w)
+        again = prev.endswith(':') or (line and case == 'sentence' and prev.endswith(('.', '?', '!')))
+        start, first = first or again, first and not any(ch.isalpha() for ch in w)
         if cased(w):
             core = re.sub(r'^\W+|\W+$', '', w)
-            unit = bool(re.fullmatch(r'[\d.,]+', prev)) and core.lower() in UNITS
-            if not shout and (unit or any(ch.isupper() for ch in core[1:])):
+            figure = bool(re.search(r'\d[.,]?$', prev) if line else re.fullmatch(r'[\d.,]+', prev))
+            unit = figure and (core.lower() in UNITS or (line and core.lower().split('/')[0] in LINE_UNITS))
+            own = line and (core[:1].isdigit() or (len(core) == 1 and core.isupper()) or '@' in w or bool(re.search(r'[^\W\d_]\.[^\W\d_]', w)))
+            if own or (not shout and (unit or (case != 'caps' and any(ch.isupper() for ch in core[1:])))):
                 pass   # written with its own capitals, or a unit: as written
+            elif case == 'caps':
+                w = w.upper()   # a line in ALL CAPS keeps its units and its figures' words (40 kN, 5x); a heading is raised whole, as before
             elif case == 'sentence':
                 w = _cap(w) if start else w.lower()
             elif case == 'title' and core.lower() in SMALL_WORDS and not start and k != last:
@@ -84,6 +108,13 @@ def heading_text(text, case):
 def heading(row):
     """The heading of an overlay as drawn and shown; '' when it has none."""
     return heading_text(row.get('heading'), row.get('heading_case')) if isinstance(row.get('heading'), str) else ''
+
+
+def line_text(text, case, kind=None, n=0, shout=None):
+    """A line of an overlay as it is drawn (30 Dec 2026: before, exactly as written). No choice: as written. A person's name (the first line of a `name`) is never lowered by Sentence case."""
+    if not case or (case == 'sentence' and kind == 'name' and n == 0):
+        return text
+    return heading_text(text, case, line=True, shout=shout)
 
 
 def _num(v):
@@ -132,8 +163,8 @@ def _look(given, base, film, where, keys=LOOK_KEYS):
             p = None if isinstance(v, str) and v in F.font_set() else f"{where}the font {v!r} is not in the application. The fonts are: {', '.join(F.font_set())}"
             out['font'] = v if not p else out['font']
         else:
-            p = _one_of(k, v, {'motion': MOTIONS, 'size': SIZES, 'weight': WEIGHTS, 'heading_case': HEADING_CASES}[k], where)
-            out[k] = v if not p else out[k]
+            p = _one_of(k, v, {'motion': MOTIONS, 'size': SIZES, 'weight': WEIGHTS, 'heading_case': HEADING_CASES, 'line_case': HEADING_CASES}[k], where)
+            out[k] = (None if (k, v) == ('line_case', 'as written') else v) if not p else out[k]   # the lines as written and no choice for the lines are one: a running film that says so keeps its rows
         if p:
             problems.append(p)
     return out, problems
@@ -235,6 +266,10 @@ def _row(r, i, look, film):
     if not any(t.strip() for t in lines):
         return None, [where + 'the words are empty. Write "lines": one or more lines of text']
     own, problems = _look(r, look, film, where)
+    shout = _shouted([w for t in lines for w in t.split()], line=True)   # judged for the overlay: a one-word line in capitals goes with the others
+    lines = [line_text(t, own['line_case'], r['kind'], n, shout) for n, t in enumerate(lines)]   # cased here, once: the clip, the title, the card, the editor's list and the widths all read these
+    if own['line_case'] is None:
+        del own['line_case']   # a film from before 30 Dec 2026: its rows hold what they held
     text = [t for t in ([r['heading']] if isinstance(r.get('heading'), str) else []) + lines if t.strip()]
     if not problems and own['font']:
         missing = F.missing_letters(own['font'], text)

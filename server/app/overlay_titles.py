@@ -53,7 +53,8 @@ def layout(row, page):
     The same sums as the drawing template (overlay_template): sizes by the frame's short side, the card's padding, the place and the shift."""
     W, H = page['width'], page['height']
     short, unit = min(W, H), min(W, H) / 1080
-    card, kind = row['card'], row['kind']
+    kind = row['kind']
+    card = T.solid(row['card'], page.get('accent'), kind)   # 30 Dec 2026: the card `strip` names its first ground as the accent
     px = lambda share: round(short * share * T.FACTOR[row.get('size') or O.LOOK['size']])
     accent = card.get('accent') or page.get('accent') or card['text']
     weight = T.WEIGHT[row.get('weight') or O.LOOK['weight']]

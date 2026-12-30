@@ -97,7 +97,8 @@ def test_a_second_colour_the_application_cannot_read_is_refused(bad):
 
 
 def test_the_named_cards_are_unchanged():
-    assert all('second_ground' not in c and 'second_text' not in c for c in O.CARDS.values())   # a film made before draws the same clip
+    assert all('second_ground' not in c and 'second_text' not in c for n, c in O.CARDS.items() if n != 'strip')   # a film made before draws the same clip; `strip` (30 Dec 2026) is new
+    assert O.CARDS['dark'] == {'ground': '#141414', 'opacity': 55, 'text': '#ffffff', 'accent': None, 'corner': 'rounded', 'border': None} and list(O.CARDS)[:4] == ['dark', 'cream', 'bare', 'bar']
 
 
 def test_a_changed_second_colour_is_a_changed_look():
