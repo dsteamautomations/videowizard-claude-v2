@@ -130,6 +130,9 @@ A piece of the set, or a prop that nobody holds, may travel as a person does: gi
 - Every person and every prop is in the first frame, or the person walks in from the edge of the picture.
 - On a vertical film the frame is tall (9:16). The lens fits the width as on a horizontal film, and the frame shows more above and below (a 35 mm lens sees about 85 degrees from top to bottom): aim the camera at the middle of what the shot shows, and move closer or use a longer lens for a close shot. People side by side fill the width fast: stand them close, or one behind the other. Do not write `frame` into the scene; the server writes it.
 - Every person the plan puts in the shot has a box.
+- A shot whose plan gives a camera move (a shot with no people) is made from the first frame and the words: the first frame is where the move starts, so place the camera for the start, never for the end.
+  - A tilt up starts low. Aim the camera at the lower part of the subject, so that what the tilt will reveal lies above the top edge of the first frame; for a tilt down aim at the upper part, so that it lies below the bottom edge. When the whole subject is already in the first frame, the take cuts to a second picture in the middle: tell the main assistant, so the plan makes it a straight rise or lowering.
+  - A high elevated view stands 10 to 15 m above the ground, aimed 30 to 42 degrees downward, with a 24 to 32 mm lens, and its main subject already fills a third to a half of the first frame. Never place it 80 m or more up: the subject becomes a speck and the move has nothing to hold.
 
 The rules about a person (the right hand, reach, posture, the exact count) apply only when a person is in the shot.
 

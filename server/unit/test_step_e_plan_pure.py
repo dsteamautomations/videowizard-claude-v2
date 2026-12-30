@@ -36,7 +36,7 @@ def test_a_camera_that_circles_a_person_is_planned_like_a_pan():
     with pytest.raises(ValueError, match='is AI video with a (camera move|circling camera)'):   # correction 1 (SK, 1 Dec 2026): refused like every move on an AI-video shot; no rule of its own for circling
         check(d)
     vs1(d)['camera_move'] = 'it turns slowly to the left to follow her'
-    with pytest.raises(ValueError, match='is AI video with a (camera move|circling camera)'):   # correction 1 (SK, 1 Dec 2026): refused like every move on an AI-video shot; no rule of its own for circling
+    with pytest.raises(ValueError, match='is AI video with people in it and a camera move'):   # 30 Dec 2026 (row 666, R1): the people are looked for first; before (correction 1): 'is AI video with a camera move', refused like every move
         check(d)
 
 

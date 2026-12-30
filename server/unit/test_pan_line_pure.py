@@ -25,7 +25,7 @@ def test_the_treatment_of_both_kinds_of_film_says_it_once():
 
 
 def test_a_still_with_no_words_keeps_all_four_moves_in_the_refusal_of_a_camera_move():
-    said = VC.video_move_problem('B02_SH2', 'a slow pan right')
+    said = VC.video_move_problem('B02_SH2', 'a slow pan')   # 30 Dec 2026 (row 666): a pan with its direction is a proven move and passes; one without is refused with the same ways out
     assert '(push_in, push_out, pan_left, pan_right; a still that carries words only push_in or none)' in said
 
 

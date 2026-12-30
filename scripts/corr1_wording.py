@@ -15,12 +15,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 P = ROOT / 'server' / 'procedures' / 'v3.json'
 
-PLAN = ("An AI-video shot is made from a box layout whose camera is one fixed position. So its `camera_move` stays empty, and a move the words need "
-        "(a push, a drift, a track, a drone view) is a still whose `motion` makes a gentle move in the edit. The layout draws people walking, standing "
+PLAN = ("An AI-video shot with people or an action is made from a box layout whose camera is one fixed position: its `camera_move` stays empty, and a move its words need "   # 30 Dec 2026 (row 666): before, every AI-video shot
+        "is a still whose `motion` makes a gentle move in the edit. The layout draws people walking, standing "
         "or sitting in a wide or medium shot, one right-hand action in a close shot, and a thing poured, picked up or handed over in a close shot. "
         "A hand gesture in a wider shot, and a shot whose only movement is smoke, water or cloth, is a still or a close shot.")
 TREATMENT = ("Write an AI-video line with a still camera and an action the layout can show (people walking, standing or sitting; one hand's action, close; "
-             "a thing poured, picked up or handed over, close). A camera move, a hand gesture in a wide shot, or smoke, water or cloth as the only movement "
+             "a thing poured, picked up or handed over, close). A camera move with people, a hand gesture in a wide shot, or smoke, water or cloth as the only movement "
              "is a still moved in the edit; say so in the line.")
 WAYS = 'AI video; else a still, with the reason.'
 PAIRS = [   # (part, the words before, the words now)
@@ -29,7 +29,7 @@ PAIRS = [   # (part, the words before, the words now)
     ('plan', 'warned when missing).', 'warned when missing). ' + PLAN),
     ('treatment', WAYS, WAYS + ' ' + TREATMENT),
 ]
-RETIRED = ['a slow push draws in; no angle has one fixed meaning;']
+RETIRED = ['a slow push draws in; no angle has one fixed meaning;', 'So its `camera_move` stays empty']   # the second: 30 Dec 2026 (row 666)
 
 
 def apply(prompt, parts):

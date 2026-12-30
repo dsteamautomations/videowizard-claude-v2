@@ -5,6 +5,8 @@ circling camera for now"; design/35 row 506). From the team's review of VW-26, p
   the operator may ask for any shot as a still or as AI video, and for a camera move on an AI-video shot with no people (never a circling camera).
 - plan: an AI-video shot's camera move is written only when the operator asked for it, on a shot with no people, with their words in `camera_move_quote`;
   the take is then made without the layout video (the two paid trials of 2 Dec 2026).
+30 Dec 2026 (SK; design/35 row 666): both sentences reworded in place. On a shot with no people the assistant may propose one of the proven moves, in one
+direction; the operator's words still go in `camera_move_quote`. The older wording is in server/retired-sentences.json.
 
 In v3.json, parts `treatment` and `plan`. Registered in scripts/c1_split_v3.py after icons. Applying twice changes nothing.
 Run once: python scripts/leeway_wording.py"""
@@ -17,8 +19,8 @@ P = ROOT / 'server' / 'procedures' / 'v3.json'
 
 T_OLD = 'or smoke, water or cloth as the only movement is a still moved in the edit; say so in the line.'
 P_OLD = 'A hand gesture in a wider shot, and a shot whose only movement is smoke, water or cloth, is a still or a close shot.'
-TREATMENT = (T_OLD, T_OLD + ' These are proposals: in a documentary or explainer a shot with people doing something is proposed as AI video, the people doing the action, in a wide shot too; the operator may ask for any shot as a still or as AI video, and for a camera move on an AI-video shot with no people (a side glide, a steady push-in; never a circling camera, never on a shot with people). Take their choice, say what it costs, and tell them in plain words what may go wrong.')
-PLAN = (P_OLD, P_OLD + ' These are proposals. Only when the operator asks for a camera move on an AI-video shot with no people: write the move in `camera_move` and their own words in `camera_move_quote`; the take is then made from the still and the words, without the layout video, and the plan gives a warning to read to the operator in full. A circling camera, and a camera move on a shot with people, are refused.')
+TREATMENT = (T_OLD, T_OLD + ' These are proposals: in a documentary or explainer a shot with people doing something is proposed as AI video, the people doing the action, in a wide shot too; an AI-video shot with no people may have one slow camera move (never circling); the operator may ask for any shot as a still or as AI video, and for a camera move. Take their choice, say what it costs, and tell them in plain words what may go wrong.')
+PLAN = (P_OLD, P_OLD + ' These are proposals. An AI-video shot with no people, 1.5 s or longer, may have a camera move in `camera_move`, in plain words and one direction: a slow forward glide, a sideways glide, a gentle pan, a straight rise or lowering, a gentle tilt, or a high elevated view gliding backward. Words the operator used go in `camera_move_quote`. The take is made without the layout video; the plan gives the operator a note. Refused: a move with people; a circling, fast or shaking camera.')
 
 
 def apply(prompt, parts):

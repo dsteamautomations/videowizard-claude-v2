@@ -5,7 +5,7 @@ import pytest
 
 from app import chat_flow as C, visual_contract as VC, visuals_stage as VS
 
-OLD_END = 'when the operator asked for the move, the plan takes it with their words (`camera_move_quote`)'
+OLD_END = 'keep the camera fixed (a slow zoom-in can be added free when the film is put together, `vw assembly zoom`) or make it a still moved in the edit'   # 30 Dec 2026 (row 666): the note for a clean move on a shot with no people; before: 'when the operator asked for the move, the plan takes it with their words (`camera_move_quote`)'
 WAYS = ('keep it AI video with the camera still (a slow zoom-in can be added free when the film is put together, `vw assembly zoom`, but not a sideways move)',
         'or make it a still picture that moves in the edit', 'or take the people out of the shot, and the camera move can then be made', 'Ask the operator which.')
 
@@ -29,9 +29,9 @@ def test_people_and_a_camera_move_get_the_new_words_with_the_three_ways_out(pict
     assert all(x in m for x in WAYS) and OLD_END not in m
 
 
-def test_no_people_keeps_the_words_of_before():
+def test_no_people_gets_the_note_for_a_clean_move():
     [w] = warn(v('the camera tracks right, parallel to the walls'))
-    assert w['message'].endswith(OLD_END) and 'people' not in w['message']
+    assert w['message'].endswith(OLD_END) and 'with people' not in w['message']
 
 
 @pytest.mark.parametrize('picture', ['An empty street, no people; the camera tracks right', 'The yard without workers; slow push-in on the kiln', 'A man-made canal; the camera tracks right along it'])
@@ -75,11 +75,12 @@ def test_the_same_treatment_gives_the_same_warnings_and_one_for_each_shot():
     assert a == warn(v('Workers; the camera orbits them and tracks right')) and len(a) == 1
 
 
-def test_the_plans_refusal_is_unchanged():
-    assert VC.video_move_problem('S1', 'tracks right', 'do it', True) == (
-        "shot S1 is AI video with people in it and a camera move ('tracks right'). The tool cannot make a camera move on a shot with people yet: "
-        'such a shot is made from a box layout whose camera stands still, and the camera move would simply be left out. Make the shot without the camera move, '
-        'or make it a still picture that moves in the edit. Ask the operator which.')
+def test_the_plans_refusal_names_the_ways_out():
+    # 30 Dec 2026 (row 666, R1): the zoom at the assembly and the two shots over the shoulder are named; before: "Make the shot without the camera move, or make it a still picture"
+    assert VC.video_move_problem('S1', 'tracks right', 'do it', True) == ("shot S1 is AI video with people in it and a camera move ('tracks right'). The tool cannot make a camera move on a shot with people: "
+        'such a shot is made from a box layout whose camera stands still, and the camera move would simply be left out. Keep the camera fixed: a slow zoom-in of up to 20 per cent can be '
+        "added free when the film is put together (`vw assembly zoom`), and two people talking are shown as two fixed-camera shots, each over one person's shoulder, cut one after the other. "
+        'Or make it a still picture that moves in the edit. Ask the operator which.')
 
 
 def test_the_lines_card_shows_it_and_counts_past_five():

@@ -84,21 +84,28 @@ V3 = [('BEAT_01-B1-S1', 'slow smooth aerial drone push-in, descending from high 
 MOVING = {1: {'BEAT_01-B1-S3', 'BEAT_02-B1-S1', 'BEAT_07-B1-SH1', 'BEAT_09-B1-S1', 'B11_S4_HAMLET_DAY', 'B12_S3_HAMLET_SUNSET'},
           3: {'BEAT_01-B1-S1', 'BEAT_01-B1-S3', 'BEAT_02-B1-S1', 'BEAT_02-B1-S5', 'BEAT_07-B1-SH1', 'BEAT_09-B1-S1', 'B11_S4_HAMLET_DAY', 'B12_S1_HOUSE', 'B12_S2_INSIDE',
               'B12_S3_HAMLET_SUNSET'}}
+# 30 Dec 2026 (row 666): of those 16, the ones that name camera gear ("dolly", "drone"); the others are proven moves in plain words and pass as the assistant's proposals
+GEAR = {1: {'BEAT_07-B1-SH1', 'B12_S3_HAMLET_SUNSET'}, 3: {'BEAT_01-B1-S1', 'BEAT_01-B1-S3', 'BEAT_02-B1-S5', 'BEAT_07-B1-SH1', 'B11_S4_HAMLET_DAY', 'B12_S1_HOUSE'}}
 
 
-def test_vw26s_sixteen_moving_shots_are_refused_and_its_nineteen_others_pass():
-    refused = {v: {sid for sid, cm in rows if VC.video_move_problem(sid, cm)} for v, rows in ((1, V1), (3, V3))}
-    assert refused == MOVING and sum(len(r) for r in refused.values()) == 16
-    assert (len(V1), len(V3)) == (17, 18)   # 35 values: 16 refused, 19 pass (the handover counted 34 and 18; plan v3 has one shot more than v1)
+def test_of_vw26s_sixteen_moving_shots_those_that_name_gear_are_refused_and_the_plain_ones_pass():
+    # until 30 Dec 2026 all 16 were refused (every move without the operator's words); the 19 with no move pass as before
+    said = {v: {sid: VC.video_move_problem(sid, cm) for sid, cm in rows} for v, rows in ((1, V1), (3, V3))}
+    refused = {v: {sid for sid, m in said[v].items() if m} for v in said}
+    assert refused == GEAR and all(GEAR[v] <= MOVING[v] for v in GEAR) and all('names camera gear' in said[v][sid] for v in GEAR for sid in GEAR[v])
+    assert (len(V1), len(V3)) == (17, 18) and sum(len(r) for r in MOVING.values()) == 16
 
 
 def test_the_refusal_names_the_shot_the_move_and_both_ways_out():
-    assert VC.video_move_problem('B11_S4_HAMLET_DAY', 'Smooth aerial push: the drone flies slowly forward') == (
-        "shot B11_S4_HAMLET_DAY is AI video with a camera move ('Smooth aerial push: the drone flies slowly forward'): an AI-video shot's camera stands still, so the move "
-        'would be dropped. Make it a still (visual_type image) whose `motion` makes a gentle move in the edit (push_in, push_out, pan_left, pan_right; a still that carries words only push_in or none), or keep it AI video '
-        'with camera_move empty and let the people and things move. Ask the operator which. '
-        'When the operator asked for this camera move in their own words, on a shot with no people, record those words in `camera_move_quote`: the plan then takes the move, '
-        'the take is made from the still and the words without the layout video, and the operator is warned of what may go wrong.')   # 2 Dec 2026: the camera leeway
+    # 30 Dec 2026 (row 666): the refusal of a move that is no proven move; before: "an AI-video shot's camera stands still, so the move would be dropped ..."
+    assert VC.video_move_problem('B11_S4_HAMLET_DAY', 'Smooth aerial sweep over the hamlet') == (
+        "shot B11_S4_HAMLET_DAY is AI video with a camera move ('Smooth aerial sweep over the hamlet') that is not one of the seven camera moves the assistant may propose on a shot with no people: "
+        'a slow forward glide; a sideways glide, left or right; a gentle pan, left or right; a straight rise or lowering; a gentle tilt, up or down; and from a high elevated view, '
+        'a glide backward and gently higher, or forward and gently lower. Write one of them in plain words, with its direction; or keep the camera fixed (camera_move empty); '
+        'or make it a still (visual_type image) whose `motion` makes a gentle move in the edit (push_in, push_out, pan_left, pan_right; a still that carries words only push_in or none). '
+        'When the operator asked for this camera move in their own words, record those words in `camera_move_quote`.')
+    said = VC.video_move_problem('B11_S4_HAMLET_DAY', 'Smooth aerial push: the drone flies slowly forward')   # the move VW-26 wrote: its gear word is named, with the plain words to write
+    assert said.startswith("shot B11_S4_HAMLET_DAY is AI video with a camera move ('Smooth aerial push: the drone flies slowly forward'). It names camera gear (\"drone\")") and 'high elevated view gliding slowly backward and gently higher' in said
 
 
 @pytest.mark.parametrize('words', ['', '   ', 'none', 'None', 'static', 'still', 'fixed', 'locked off', 'locked-off', 'on a tripod', 'held still', 'no camera move', 'no movement',
@@ -107,9 +114,15 @@ def test_no_move_passes(words):
     assert VC.video_move_problem('S1', words) == ''
 
 
-@pytest.mark.parametrize('words', ['Static camera, slow push in', 'fixed, then the camera pans left to the house', 'a pan', 'handheld', 'nonetheless a slow zoom in', 'x' * 200])
-def test_a_move_after_a_no_move_word_and_any_other_words_are_refused(words):
+@pytest.mark.parametrize('words', ['a pan', 'handheld', 'x' * 200, 'eye level, wide view'])
+def test_words_that_are_no_proven_move_are_refused(words):
     assert VC.video_move_problem('S1', words)
+
+
+@pytest.mark.parametrize('words', ['Static camera, slow push in', 'fixed, then the camera pans left to the house', 'nonetheless a slow zoom in'])
+def test_a_proven_move_after_a_no_move_word_is_a_move_and_is_taken(words):
+    # 30 Dec 2026 (row 666, D6 and P1): read as a move, as before, and now taken as the assistant's proposal; before: refused like every move
+    assert VC.video_move_problem('S1', words) == '' and VC.video_move({'visual_type': 'video', 'camera_move': words}) == words
 
 
 def test_the_plan_check_refuses_it_on_an_ai_video_shot_only():
@@ -120,9 +133,10 @@ def test_the_plan_check_refuses_it_on_an_ai_video_shot_only():
         return plan([{**pshot('V1', 0, 250, kind), **over}, pshot('V2', 250, 500, 'video'), pshot('V3', 500, 750, 'video'), pshot('IM1', 750, 1000, 'image')])
     check(with_('video', camera_move=''))
     check(with_('video', camera_move='static'))
+    check(with_('video', camera_move='slow lateral track right'))   # 30 Dec 2026 (row 666): a proven move on a shot with no people is taken; before: refused
     with pytest.raises(ValueError) as e:
-        check(with_('video', camera_move='slow lateral track right'))
-    assert 'shot V1 is AI video with a camera move' in str(e.value) and 'Ask the operator which.' in str(e.value)
+        check(with_('video', camera_move='the camera wanders about the yard'))
+    assert 'shot V1 is AI video with a camera move' in str(e.value) and 'is not one of the seven camera moves' in str(e.value)
     check(with_('image', camera_move='slow push in', motion='push_in'))   # a still moved in the edit is the supported way
 
 
@@ -140,8 +154,9 @@ def entry(*shots):
 def test_a_video_line_of_the_treatment_whose_picture_moves_the_camera_is_warned():
     out = VS.treatment_move_warnings(entry({'id': 'S1', 'route': 'video', 'picture': 'the camera tracks right, parallel to the walls'}))
     assert out == [{'gap_id': 'G1', 'shot_id': 'S1', 'kind': 'camera_on_video',
-                    'message': "shot S1 is AI video and its picture moves the camera (\"tracks right\"): an AI-video shot's camera stands still; "
-                               'make it a still moved in the edit, or keep the camera still; when the operator asked for the move, the plan takes it with their words (`camera_move_quote`)'}]   # 2 Dec 2026: the camera leeway
+                    'message': 'shot S1 is AI video and its picture moves the camera ("tracks right"). A moving-camera take holds the scene firm: fixed things stay sharp, while leaves, water and smoke stay mostly still. '
+                               "Plan it so when the camera's travel is the point of the shot, as one of the seven proven moves, in one direction; when the point is what moves inside the shot, keep the camera fixed "
+                               '(a slow zoom-in can be added free when the film is put together, `vw assembly zoom`) or make it a still moved in the edit'}]   # 30 Dec 2026 (row 666); before: "an AI-video shot's camera stands still; ... the plan takes it with their words"
 
 
 def test_a_line_with_routes_is_read_and_a_line_with_no_id_is_numbered():
@@ -182,7 +197,7 @@ def test_a_video_shot_whose_only_subjects_hold_and_are_not_alive_is_warned():
 
 def test_the_rule_spares_a_person_or_an_animal_who_holds_and_a_thing_that_acts():
     src = inspect.getsource(VC)
-    assert "if shot.subjects and all(s.behaviour == 'holds' and ekind.get(s.element_id) not in ('person', 'animal') for s in shot.subjects):" in src
+    assert "if shot.subjects and all(s.behaviour == 'holds' and ekind.get(s.element_id) not in ('person', 'animal') for s in shot.subjects) and not moved:" in src   # 30 Dec 2026 (D8): nor a shot whose camera moves
 
 
 def test_the_step_e_plan_with_a_person_acting_and_an_animal_holding_is_not_warned():
@@ -205,7 +220,7 @@ def test_the_served_plan_and_treatment_say_what_an_ai_video_shot_can_be():
     d = json.loads((root / 'server' / 'procedures' / 'v3.json').read_text(encoding='utf-8'))
     st = next(s for s in d['stages'] if s['name'] == 'visuals')
     plan, treatment = (next(p for p in st['parts'] if p['name'] == n)['text'] for n in ('plan', 'treatment'))
-    assert plan.count('An AI-video shot is made from a box layout whose camera is one fixed position. So its `camera_move` stays empty') == 2   # once for each kind of film
+    assert plan.count('An AI-video shot with people or an action is made from a box layout whose camera is one fixed position: its `camera_move` stays empty') == 2   # once for each kind of film; 30 Dec 2026 (row 666): before, every AI-video shot
     assert plan.count('a shot whose only movement is smoke, water or cloth, is a still or a close shot.') == 2
     assert plan.count("a slow push draws in (a still's `motion: push_in`); no angle has one fixed meaning;") == 2 and 'a slow push draws in; no angle' not in plan
     assert treatment.count('AI video; else a still, with the reason. Write an AI-video line with a still camera and an action the layout can show') == 2

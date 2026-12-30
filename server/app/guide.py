@@ -35,7 +35,7 @@ TAKE_OPEN = ('Edit the video. It is a rough 3D blocking render made of plain col
 # the layout video is not sent (trial 1 of that day: with it the camera did not move; trial 2: without it the camera moved as asked). The words are
 # the form of trial 2 (video_providers.motion_text's): the frame tag first, the writer's words, the camera line, one unbroken shot, the length last.
 MOVE_OPEN = '[# Sources <FIRST_FRAME>@Image1]'
-MOVE_LINES = ('Natural, unhurried motion; no sudden, exaggerated or floating movement.', 'Camera: {move}; steady, no shake; nothing else about the frame changes.',
+MOVE_LINES = ('Natural, unhurried motion; no sudden, exaggerated or floating movement.', 'Camera: {move}; steady, no shake; every fixed thing in the scene (structures, furniture, objects) holds its exact shape.',   # 30 Dec 2026 (row 666, D12); before: "nothing else about the frame changes"
               'No person and no animal enters the picture.', 'Light stays exactly as in the image.', 'In a single unbroken scene, one continuous shot, no scene cuts, no jump cuts. No dialogue. No music. No captions or overlay text.',
               'Use Image1 as the starting frame.', '{seconds}s')
 # layout B (SK, 20 Nov 2026): said only when the shot's video was rendered flat (its render records the look); the first frame and the still keep EEVEE's light

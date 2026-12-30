@@ -266,6 +266,9 @@
     "and its air (dust, smoke, haze, steam or clean)",
     "living extras and everyday things come from the foundation's `world`",
     "every scene its `activity_level`",
-    "the editor can add a zoom or push-in on the clip in the edit"
+    "the editor can add a zoom or push-in on the clip in the edit",
+    "So its `camera_move` stays empty",
+    "Only when the operator asks for a camera move on an AI-video shot with no people",
+    "a side glide, a steady push-in; never a circling camera"
   ]
 }

@@ -306,7 +306,7 @@ class Shot(Model):
     framing: str = Field(min_length=1, max_length=2000)
     camera: str = Field(min_length=1, max_length=2000)
     camera_move_quote: str = Field(default='', max_length=300)   # 2 Dec 2026 (the camera leeway): the operator's own words asking for the move in camera_move; with them an AI-video shot's move is taken, with a warning
-    camera_move: str = Field(default='', max_length=200)   # on an AI-video shot: empty or a no-move word (correction 1); free words are kept only for the retired picture-to-video route
+    camera_move: str = Field(default='', max_length=200)   # on an AI-video shot: empty or a no-move word (correction 1), or since 30 Dec 2026 (row 666) one move in plain words on a shot with no people (video_move_problem)
     end_state_exact: bool = False   # design/112 S1: the take ends on an exact end image; otherwise the start image and the motion alone
     focus: str = Field(min_length=1, max_length=2000)
     subjects: list[Subject] = Field(default_factory=list, max_length=100)
@@ -621,42 +621,120 @@ NO_MOVE = re.compile(r"^\s*(none|no(\s+camera)?\s+move(ment)?|static|still|fixed
 CAMERA_CIRCLES = re.compile(r'\b(orbit\w*|circl\w+|arc(?:s|ed|ing)?\s+around|360)\b', re.I)   # 2 Dec 2026: refused on AI video, with or without the operator's words
 
 
+# Camera moves on AI video (SK, 30 Dec 2026; design/35 row 666). Read on the `camera_move` field only, never on a shot's other words.
+MOVE_NEGATED = re.compile(r"(\b(no|not|never|without)\b|n't)[^.;,]{0,12}$", re.I)   # D3: the reader of visuals_stage.camera_move: "steady, no shake", "without tilting"
+CAMERA_FAST = re.compile(r'\b(180(?:[- ]degrees?)?\s+(?:swing|turn|arc)|fpv|div(?:e|es|ed|ing)|dolly[- ]zoom|vertigo|whip[- ]?(?:pan|zoom)\w*|crash[- ]zoom|snap[- ]zoom|hand[- ]?held|shak(?:e|es|en|y|ing))\b', re.I)
+CAMERA_FOCUS = re.compile(r'\b(rack(?:s|ed|ing)?[- ]focus|focus[- ]pull\w*|pull(?:s|ed|ing)?[- ]focus)\b', re.I)
+CAMERA_GEAR = re.compile(r'\b(drone|crane|jib|doll(?:y|ies)|gimbal|tripod|steadicam|camera[- ]rig)s?\b', re.I)
+TILT_ENDS = re.compile(r'\bfrom\b[^.;,]*?\b(?:(?:up|down)\s+to\b|to\s+(?:the|a|an|its|his|her|their)\b)', re.I)   # R6: "from the door up to the roof"; never "from one fixed spot, ... to reveal"
+TILT_WORKS = 'slow, even vertical tilt upward from one fixed spot, gradually angling higher to reveal what lies above the starting frame'
+GEAR_PLAIN = {'drone': 'high elevated view gliding slowly backward and gently higher', 'dolly': 'slow forward camera glide', 'crane': 'the camera rises straight up', 'jib': 'the camera lowers straight down',
+              'gimbal': 'slow sideways glide to the right', 'steadicam': 'slow forward camera glide', 'tripod': 'gentle pan left from one fixed spot', 'camera rig': 'slow forward camera glide'}
+HIGH_VIEW = re.compile(r'\b(high|elevated|aerial)\b', re.I)
+AERIAL_LINE = re.compile(r'\b(?:and\s+)?gently\s+(?:higher|lower)\b', re.I)   # D5: from a high view, back and gently higher (or forward and gently lower) is one line of travel
+MOVE_AXES = (   # D5: the three directions, by word. ponytail: plain word lists, so "push in towards the rising smoke" reads as two directions and is refused with the way to write it; a parser if that bites
+    ('sideways', re.compile(r'\b(pan(?:s|ned|ning)?|truck(?:s|ed|ing)?\s+(?:slowly\s+)?(?:left|right|sideways)|track(?:s|ed|ing)?\s+(?:slowly\s+)?(?:left|right|along|across|past|sideways)|tracking\s+shot|(?:lateral|sideways)\s+track|'
+                            r'(?:side|sideways)\s+glide|(?:glid|slid|mov)(?:es?|ing)\s+(?:\w+\s+){0,2}(?:left|right|sideways)|glide\s+(?:\w+\s+){0,2}(?:left|right|sideways))\b', re.I),
+     re.compile(r'\b(left|right|sideways|side|lateral)\b', re.I)),
+    ('vertical', re.compile(r'\b(tilt(?:s|ed|ing)?|pedestal(?:s|ing)?|ris(?:es?|ing)|lift(?:s|ed|ing)?|lower(?:s|ed|ing)|(?:gently|slowly|and|then)\s+(?:higher|lower))\b', re.I),
+     re.compile(r'\b(up|down|upwards?|downwards?|higher|lower(?:s|ing)?)\b', re.I)),
+    ('depth', re.compile(r'\b(push(?:es|ed|ing)?|pull(?:s|ed|ing)?|forwards?|backwards?|closer|zoom(?:s|ed|ing)?)\b', re.I),
+     re.compile(r'\b(in|forwards?|closer|towards?|back|backwards?|out|away)\b', re.I)))
+MOVES_BACK = re.compile(r'\b(pull(?:s|ed|ing)?|push(?:es|ed|ing)?[- ]out|backwards?|(?:mov|glid|slid|draw|drift)\w*\s+(?:\w+\s+)?back|zoom(?:s|ed|ing)?[- ]out)\b', re.I)   # not "easing in and out", not "the back wall"
+MOVE_UNPROVEN = re.compile(r'\b(hyper[- ]?lapse|time[- ]?lapse|fly[- ]?(?:through|over|by|past)|roll(?:s|ed|ing)?|dutch|spin\w*|swoop\w*|rapid(?:ly)?|fast|quick(?:ly)?)\b', re.I)   # D1: on no refused list, and not proven: only the operator may ask
+MOVE_MIN_S, MOVE_SHORT_S = 1.5, 2.5   # R4, P2.2 (D7): judged at the plan check, from the shot's place in the film
+
+
+def _said(pattern, text):
+    """The first match of `pattern` that no "no / not / never / without" stands before (D3), else None."""
+    return next((m for m in pattern.finditer(text) if not MOVE_NEGATED.search(text[max(0, m.start() - 20):m.start()])), None)
+
+
+def move_axes(cm, directed=False):
+    """D5: the directions a camera move names: sideways, vertical, depth. From a high view, "gently higher / lower" is part of the one line of travel.
+    `directed`: only a direction that also says which way (left, up, in ...)."""
+    cm = str(cm or '')
+    text = AERIAL_LINE.sub(' ', cm) if HIGH_VIEW.search(cm) else cm
+    return {name for name, words, way in MOVE_AXES if _said(words, text) and (not directed or way.search(text))}
+
+
+def proven_move(cm):
+    """D1: the move reads as one of the seven proven moves: one direction, said with its way; a move back only from a high view."""
+    axes = move_axes(cm, directed=True)
+    return len(axes) == 1 and len(move_axes(cm)) == 1 and not _said(MOVE_UNPROVEN, cm) and (axes != {'depth'} or not _said(MOVES_BACK, cm) or bool(HIGH_VIEW.search(cm)))
+
+
 def _no_move(cm):
-    return not cm or bool(NO_MOVE.match(cm) and not camera_words({'camera_move': cm}))
+    # D6: "Fixed spot, gentle pan left" is a move. ponytail: only the clause that holds the no-move word is read for a move, so "Static camera. The smoke rises up." stays no move
+    first = re.split(r'[.;:!?\n]', cm)[0]
+    return not cm or bool(NO_MOVE.match(cm) and not camera_words({'camera_move': cm}) and not move_axes(first, directed=True) and not move_rule(first, treatment=True)
+                          and not _said(re.compile(r'\b(pan|tilt|pedestal|zoom)', re.I), first))   # a move with no direction, or a refused one, is no silent fixed camera
 
 
-def video_move_problem(shot_id, camera_move, quote='', people=False):
-    """Correction 1 (VW-26; SK, 1 Dec 2026: "Refuse it"): the refusal for an AI-video shot whose camera_move names a move, else ''. An AI-video
-    shot is made from a guide whose camera is one fixed position (the guide skill; guide.py TAKE_OPEN), so a move would be dropped. It passes
-    when camera_move is empty, or starts with a no-move word and names no move after it.
-    The camera leeway (SK, 2 Dec 2026): a move passes too when `quote` holds the operator's words asking for it; a circling camera never passes.
-    (From 1 Dec to 2 Dec 2026 every move was refused, whoever asked.)"""
+def move_rule(cm, treatment=False):
+    """The rule of 30 Dec 2026 a camera move breaks, in plain words, else '' (R2's new words, R5, R6, R3). `treatment`: a line of free words, where only
+    a fast, shaking or focus-pulling camera is looked for (gear and two directions would be found in what the people and things do)."""
+    cm = str(cm or '')
+    if _said(CAMERA_FAST, cm):
+        return ('A fast or shaking camera move bends and smears the picture, so it is not made. '
+                'Choose one slow, steady move in one direction (a forward glide, a sideways glide, a gentle pan, a straight rise, a gentle tilt), or a fixed camera.')
+    if _said(CAMERA_FOCUS, cm):
+        return ('A change of focus during the shot is not made: the picture blurs and sharpens in pulses in the middle of the shot. '
+                'Plan two shots instead: cut from a close shot of the detail to a wider shot.')
+    if treatment:
+        return ''
+    gear = _said(CAMERA_GEAR, cm)
+    if gear:
+        word = next(k for k in GEAR_PLAIN if k[:4] in re.sub(r'[- ]+', ' ', gear.group(0).lower()))
+        return (f'It names camera gear ("{gear.group(0)}"): the video model draws or copies the gear and its faults. Say what the camera does in plain words, '
+                f'for example "{GEAR_PLAIN[word]}" in place of "{gear.group(0)}".')
+    if _said(MOVE_AXES[1][1], cm) and re.search(r'\btilt', cm, re.I) and TILT_ENDS.search(cm):
+        return (f'A tilt written from one part to another makes two pictures, and the take cuts from one to the other in the middle. Write it as: "{TILT_WORKS}" '
+                '(or downward, to what lies below).')
+    if len(move_axes(cm)) > 1:
+        return ('Keep to one clean camera direction per shot. It names two (sideways, up or down, closer or back): choose one, or plan two shots. '
+                'Only from a high elevated view may the camera glide backward and gently higher, or forward and gently lower.')
+    return ''
+
+
+def video_move_problem(shot_id, camera_move, quote='', people=False, strict=True):
+    """The refusal for an AI-video shot's camera_move, else ''. Nothing is refused when camera_move is empty, or starts with a no-move word and names no move after it.
+    Since 30 Dec 2026 (row 666): on a shot with no people the assistant may propose one of the seven proven moves (`proven_move`), and the operator
+    may ask for any move (`quote`, their words). Refused whoever asks: a circling camera and a move on a shot with people (as before, in every
+    session), and what `move_rule` names. `strict` False (D2, a visuals session begun before this release): what `move_rule` names is not refused on
+    a move the operator asked for; the plan check warns instead (`camera_move_rule`).
+    (Correction 1, 1 Dec 2026: every move refused. The camera leeway, 2 Dec 2026: taken only with the operator's words; only circling refused by name.)"""
     cm = str(camera_move or '').strip()
     if _no_move(cm):
         return ''
     if CAMERA_CIRCLES.search(cm):   # SK, 2 Dec 2026: "We can remove that circling camera for now. As we have not tested that yet"
         return (f"shot {shot_id} is AI video with a circling camera ({cm[:80]!r}): a camera that circles its subject is not tried yet and is not made. "
                 'Choose a side glide, a steady push-in or a static camera, or make it a still moved in the edit.')
-    if str(quote or '').strip() and people:   # trial 1 of 2 Dec 2026: with the layout video the move is left out, and a shot with people needs its layout
-        return (f"shot {shot_id} is AI video with people in it and a camera move ({cm[:80]!r}). The tool cannot make a camera move on a shot with people yet: "
-                'such a shot is made from a box layout whose camera stands still, and the camera move would simply be left out. Make the shot without the camera move, '
-                'or make it a still picture that moves in the edit. Ask the operator which.')
-    if str(quote or '').strip():   # the camera leeway: the operator asked for it, on a shot with no people; the plan check warns (camera_move_trial)
+    if people:   # R1: looked for before the operator's words; trial 1 of 2 Dec 2026: with the layout video the move is left out, and a shot with people needs its layout
+        return (f"shot {shot_id} is AI video with people in it and a camera move ({cm[:80]!r}). The tool cannot make a camera move on a shot with people: "
+                'such a shot is made from a box layout whose camera stands still, and the camera move would simply be left out. Keep the camera fixed: a slow zoom-in of up to 20 per cent can be '
+                "added free when the film is put together (`vw assembly zoom`), and two people talking are shown as two fixed-camera shots, each over one person's shoulder, cut one after the other. "
+                'Or make it a still picture that moves in the edit. Ask the operator which.')
+    asked, rule = bool(str(quote or '').strip()), move_rule(cm)
+    if rule and (strict or not asked):
+        return f"shot {shot_id} is AI video with a camera move ({cm[:80]!r}). {rule}"
+    if asked or proven_move(cm):   # the plan tells the operator (camera_move_trial, camera_move_proposed)
         return ''
-    return (f"shot {shot_id} is AI video with a camera move ({cm[:80]!r}): an AI-video shot's camera stands still, so the move would be dropped. "
-            'Make it a still (visual_type image) whose `motion` makes a gentle move in the edit (push_in, push_out, pan_left, pan_right; a still that carries words only push_in or none), '
-            'or keep it AI video with camera_move empty and let the people and things move. Ask the operator which. '
-            'When the operator asked for this camera move in their own words, on a shot with no people, record those words in `camera_move_quote`: the plan then takes the move, '
-            'the take is made from the still and the words without the layout video, and the operator is warned of what may go wrong.')
+    return (f"shot {shot_id} is AI video with a camera move ({cm[:80]!r}) that is not one of the seven camera moves the assistant may propose on a shot with no people: "
+            'a slow forward glide; a sideways glide, left or right; a gentle pan, left or right; a straight rise or lowering; a gentle tilt, up or down; and from a high elevated view, '
+            'a glide backward and gently higher, or forward and gently lower. Write one of them in plain words, with its direction; or keep the camera fixed (camera_move empty); '
+            'or make it a still (visual_type image) whose `motion` makes a gentle move in the edit (push_in, push_out, pan_left, pan_right; a still that carries words only push_in or none). '
+            'When the operator asked for this camera move in their own words, record those words in `camera_move_quote`.')
 
 
 def video_move(shot, elements=None):
-    """The camera leeway (SK, 2 Dec 2026): the camera move an AI-video shot is made with, else ''. Only a move the operator asked for in their own
-    words (camera_move_quote), on a shot with no people (still_push.shows_people), and never a circling camera. Such a take is made from the
-    still and the words alone, without the layout video (guide.effective_prompt, video_providers.build): the two paid trials of that day."""
+    """The camera move an AI-video shot is made with, else ''. A move the operator asked for in their own words (camera_move_quote), or one of the
+    seven proven moves that breaks no rule (the assistant's proposal, 30 Dec 2026); on a shot with no people (still_push.shows_people), never a
+    circling camera. The take is made from the still and the words alone, without the layout video (guide.effective_prompt, video_providers.build).
+    The session is not known here: the operator's stored move of an older session is returned as it stands (D2)."""
     cm = str(shot.get('camera_move') or '').strip()
-    ok = (shot.get('visual_type') == 'video' and str(shot.get('camera_move_quote') or '').strip() and not _no_move(cm) and not CAMERA_CIRCLES.search(cm)
-          and not still_push.shows_people(elements, shot))
+    ok = (shot.get('visual_type') == 'video' and not _no_move(cm) and not CAMERA_CIRCLES.search(cm) and not still_push.shows_people(elements, shot)
+          and (str(shot.get('camera_move_quote') or '').strip() or (proven_move(cm) and not move_rule(cm))))
     return cm if ok else ''
 
 
@@ -848,8 +926,9 @@ def validate_plan(*args, **kwargs):
         _COLLECT.reset(token)
 
 
-def _validate_plan(document, source_gaps, fps=None, film_frames=None, frozen_limit=FROZEN_SHARE, footage=True, drawn_in_run=True, labels_drawn=False, new_film=False, routes=None):   # design/130: labels_drawn on a motion film
-    """footage: the film has footage (design/124-b item 13: without it, no warning advises a frame from the footage)."""
+def _validate_plan(document, source_gaps, fps=None, film_frames=None, frozen_limit=FROZEN_SHARE, footage=True, drawn_in_run=True, labels_drawn=False, new_film=False, routes=None, camera_rules=True):   # design/130: labels_drawn on a motion film
+    """footage: the film has footage (design/124-b item 13: without it, no warning advises a frame from the footage).
+    camera_rules: the camera-move rules of 30 Dec 2026 refuse (a visuals session begun on that release or later); False: they warn (D2)."""
     flagged = [str(e.get('id') or '?') for e in (document.get('elements') or []) if isinstance(e, dict) and e.get('repeating')]   # design/149 B3 (design/35: the retired way, refused by name)
     if flagged:
         _raise_all([f"`repeating` is retired (design/149): a thing built from identical units is `kind: material`; remove the flag from {', '.join(flagged)}."])
@@ -982,10 +1061,19 @@ def _validate_plan(document, source_gaps, fps=None, film_frames=None, frozen_lim
                             least = MIN_MOTION_S if shot.visual_type == 'drawn' else MIN_GRAPHIC_S   # SK, 2 Dec 2026 (open question 4): motion graphics text arrives on its word and reads faster
                             if seconds is not None and shot.visual_type in GRAPHIC_TYPES + ('drawn',) and seconds < least:
                                 warnings.append({'shot_id': shot.id, 'kind': 'graphic_short', 'message': f'shot {shot.id} is a graphic of {seconds:.1f} s: at least {least:g} s to read it'})
-                            if shot.visual_type == 'video':   # correction 1: a camera move on an AI-video shot is never made
+                            moved = ''   # the camera move the shot is made with (30 Dec 2026)
+                            if shot.visual_type == 'video':   # correction 1; 30 Dec 2026 (row 666): a proven move on a shot with no people is taken
+                                things = [e.model_dump() for e in plan.elements]
                                 move_said = video_move_problem(shot.id, shot.camera_move, shot.camera_move_quote,
-                                                          people=still_push.shows_people([e.model_dump() for e in plan.elements], shot.model_dump()) if shot.camera_move.strip() else False)
+                                                          people=still_push.shows_people(things, shot.model_dump()) if shot.camera_move.strip() else False, strict=camera_rules)
                                 need(not move_said, move_said)
+                                moved = '' if move_said else video_move(shot.model_dump(), things)
+                                ruled = [video_move_problem(shot.id, shot.camera_move, shot.camera_move_quote)] if moved and not camera_rules else []   # D2: an older session is warned
+                                if moved and seconds is not None and seconds < MOVE_MIN_S - 1e-6:   # R4, D7: 38 frames at 25 a second pass, 37 do not; not judged without a frame rate
+                                    ruled.append(f'shot {shot.id} is {seconds:.1f} s of AI video with a camera move ({moved[:80]!r}): under {MOVE_MIN_S} s a camera move cannot be seen. '
+                                                 'Give the shot a fixed camera (camera_move empty), or make it longer.')
+                                    need(not camera_rules, ruled[-1])
+                                warnings.extend({'shot_id': shot.id, 'kind': 'camera_move_rule', 'message': m} for m in ruled if m)
                             if shot.visual_type in STILL_TYPES + ('animation',):   # design/89 B2: graphics move closer only; a frozen still says why
                                 need(shot.visual_type not in GRAPHIC_TYPES or shot.motion in ('push_in', 'none'), f'shot {shot.id}: a graphic moves closer only (push_in) or not at all, so its labels never slide out of frame.')
                                 need(not shot.carries_text or shot.motion in ('push_in', 'none'), f'shot {shot.id} carries text (a label, a title, a caption): it moves by push_in or not at all, never a pan; no crop or pan cuts into its words.')
@@ -993,7 +1081,7 @@ def _validate_plan(document, source_gaps, fps=None, film_frames=None, frozen_lim
                                 if seconds is not None and shot.motion == 'none' and scenes is counted:
                                     frozen += seconds
                             if (seconds is not None and seconds < STILL_MOVING_MAX_S and scenes is counted and not ROUTE_REASON.search(shot.purpose)   # design/112 K1: a short shot with no visible action is a moving still first
-                                    and shot.visual_type == 'video' and not any(s.behaviour == 'acts' and s.beats for s in shot.subjects)):   # a graphic build is never under 4 s (a state holds 3 s)
+                                    and shot.visual_type == 'video' and not moved and not any(s.behaviour == 'acts' and s.beats for s in shot.subjects)):   # a graphic build is never under 4 s (a state holds 3 s); D8 (30 Dec 2026): not a shot whose camera moves
                                 what = 'AI video'
                                 warnings.append({'shot_id': shot.id, 'kind': 'short_route', 'message': f'shot {shot.id} is {seconds:.1f} s of {what} with no visible action: under {STILL_MOVING_MAX_S} s the default is a moving still '
                                                  f"(a footage frame or an AI still with a push or a pan; a still that carries words only pushes in or stays); say why this shot needs {what} in its warning_answers (kind short_route), or make it a still"})
@@ -1078,7 +1166,7 @@ def _validate_plan(document, source_gaps, fps=None, film_frames=None, frozen_lim
                                 if len(people) > PEOPLE_NEAR_MAX:   # design/207 (SK, 16 Nov 2026): told to the operator, not refused; the circling refusal that stood here is gone too
                                     warnings.append({'shot_id': shot.id, 'kind': 'people_many', 'message': f'shot {shot.id} has {len(people)} people; an AI video shot with more than {PEOPLE_NEAR_MAX} often needs a second take: '
                                                      'the operator is told; take people out of the shot if it does not need them'})
-                                if shot.subjects and all(s.behaviour == 'holds' and ekind.get(s.element_id) not in ('person', 'animal') for s in shot.subjects):
+                                if shot.subjects and all(s.behaviour == 'holds' and ekind.get(s.element_id) not in ('person', 'animal') for s in shot.subjects) and not moved:   # D8 (30 Dec 2026): the camera's travel is this shot's movement
                                     # correction 1 part D (VW-26, 1 Dec 2026): only ambient motion is left; the layout check always fails such a shot. A person who stays put is not warned
                                     warnings.append({'shot_id': shot.id, 'kind': 'nothing_moves', 'message': f'shot {shot.id} is AI video and nothing in it acts (only the air, smoke or light moves): '
                                                      'the layout cannot show it; make it a still moved in the edit, or give a thing an action.'})
@@ -1559,7 +1647,12 @@ def _graphics_run(gap_id, ids, seconds):   # design/93 G1
 # design/124 Change 8: the warnings that change what the operator will see, each in one plain sentence shown with its gap on the plan step;
 # the technical ones stay between the assistant and the server.
 WARNING_PLAIN = {
-    'camera_move_trial': 'You asked for a camera move in this AI-video shot. Please read this before you decide. This shot will be made from its approved picture and its words only, not from the box layout. The camera move may not come out the way you imagine: it has been tried only once, with a slow side glide. The tool will make up what lies beyond the edge of your picture, so trees, walls or sky that are not in your picture may appear as the camera moves. If something in the shot must move (an animal, a cart, smoke), its path is not controlled. The first take is a small, low-cost one, so you can look at it before the full-size one is made. If you do not like it, you can make it again, or change the shot to a still picture that moves in the edit.',   # 2 Dec 2026: the camera leeway
+    'camera_move_trial': 'You asked for a camera move in this AI-video shot. Please read this before you decide. This shot will be made from its approved picture and its words only, not from the box layout. The camera move may not come out the way you imagine. The tool will make up what lies beyond the edge of your picture, so trees, walls or sky that are not in your picture may appear as the camera moves. If something in the shot must move (an animal, a cart, smoke), its path is not controlled. The first take is a small, low-cost one, so you can look at it before the full-size one is made. If you do not like it, you can make it again, or change the shot to a still picture that moves in the edit.',   # 2 Dec 2026: the camera leeway; 30 Dec 2026 (D8): without "tried only once"
+    # 30 Dec 2026 (row 666, D8): notes on a camera move, worded so that they need no answer. The page shows the sentence; the move's own words are in the chat message.
+    'camera_move_proposed': 'The assistant proposes a camera move in this AI-video shot. A moving-camera shot is made from its approved picture and its words. The scene is held firm while the camera travels: fixed things stay sharp, while leaves, water and smoke stay mostly still. If you would rather have a fixed camera (a slow zoom-in of up to 20 per cent can be added free when the film is put together), or a still picture that moves in the edit, say so. If you say nothing, the move is made as proposed.',
+    'camera_move_opposing': 'This shot and the shot before it move the camera in opposite directions. Seen one after the other, that can feel as if the camera swings back. It is only a note: say so if you want one of the two changed.',
+    'camera_move_short': 'This moving-camera shot is under 2.5 seconds on screen. A take is made 3 seconds long or more and then cut to the shot, so only part of the camera move will be seen. A small, gentle move reads best in a shot this short. It is only a note: say so if you want it changed.',
+    'camera_move_zoom_cost': 'This AI-video shot only zooms in, and nothing in it moves. A still picture that pushes in, or a fixed-camera shot with the free zoom-in added when the film is put together, gives much the same look for less. It is only a note: say so if you want it changed.',
     'cut_off_pause': 'This cut falls in the middle of a sentence, not in a pause.',
     'words_off_picture': 'This picture is not on screen when its words are spoken.',
     'state_off_words': 'A part of this graphic appears before or after the words it shows.',
@@ -1598,7 +1691,7 @@ WARNING_TECHNICAL = ('activity_missing', 'ambient_missing', 'camera_reason_missi
                      'material_bare', 'compare_not_person', 'view_missing', 'look_wide', 'extra_repeated', 'animals_many', 'same_setup',
                      'cue_late', 'cue_twice',   # release 1 of 27 Nov 2026, phase 3 parts E and F: raised by the visuals stage (`cue_warnings`)
                      'people_alike', 'palette_missing',   # raised by the visuals stage: every pair of people whose descriptions read alike, before the reference round refuses them
-                     'camera_words', 'camera_on_video', 'nothing_moves', 'continues_apart', 'end_change_large',   # fix set M1, M2, M4 (19 Nov 2026): settled with the plan, not at the build
+                     'camera_words', 'camera_on_video', 'camera_move_rule', 'nothing_moves', 'continues_apart', 'end_change_large',   # fix set M1, M2, M4 (19 Nov 2026): settled with the plan, not at the build
                      'labels_missing',   # release 3, C4 (SK, 20 Nov 2026): a drawn shot that carries text and lists no labels, named at the plan
                      'camera_flow', 'icon_kind', 'icons_painted',   # idle set of 5 Dec 2026 (item 12): raised by the visuals stage since 19 Nov and 2 Dec, and never listed, so an answer to them was refused
                      'answer_unknown')   # the same set: an answer that names no warning (`unknown_answers`)

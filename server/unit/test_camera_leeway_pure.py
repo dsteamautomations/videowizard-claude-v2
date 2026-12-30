@@ -36,19 +36,24 @@ def test_a_move_the_operator_asked_for_on_a_shot_with_no_people_is_taken(move):
     assert VC.video_move(video(camera_move=move), PEOPLE) == move
 
 
-def test_without_the_operators_words_the_move_is_refused_as_before_and_the_way_in_is_named():
-    said = VC.video_move_problem('S1', GLIDE)
-    assert "an AI-video shot's camera stands still" in said and '`camera_move_quote`' in said and 'a shot with no people' in said
-    assert VC.video_move_problem('S1', GLIDE, '   ') == said                                # blank words are no words
-    assert VC.video_move(video(camera_move_quote=''), PEOPLE) == ''
+def test_without_the_operators_words_only_a_proven_move_is_taken_and_the_way_in_is_named():
+    # 30 Dec 2026 (row 666): before, every move without the operator's words was refused ("an AI-video shot's camera stands still")
+    assert VC.video_move_problem('S1', GLIDE) == '' and VC.video_move(video(camera_move_quote=''), PEOPLE) == GLIDE   # a side glide is one of the seven proven moves
+    odd = 'the camera wanders about the lane'
+    said = VC.video_move_problem('S1', odd)
+    assert 'is not one of the seven camera moves the assistant may propose' in said and '`camera_move_quote`' in said and 'a shot with no people' in said
+    assert VC.video_move_problem('S1', odd, '   ') == said                                  # blank words are no words
+    assert VC.video_move(video(camera_move=odd, camera_move_quote=''), PEOPLE) == '' and VC.video_move_problem('S1', odd, ASKED) == ''
 
 
 @pytest.mark.parametrize('more', [{'subjects': [{'element_id': 'mason'}]}, {'appearance': 'two women carry tiles past the houses'}, {'groups': [{'kind': 'workers', 'count': 4, 'mode': 'different'}]}])
 def test_a_move_on_a_shot_with_people_is_refused_in_plain_words(more):
     said = VC.video_move_problem('S1', GLIDE, ASKED, people=True)
-    assert said == ("shot S1 is AI video with people in it and a camera move ('Side glide, left to right, along the row of houses'). The tool cannot make a camera move on a shot with people yet: "
-                    'such a shot is made from a box layout whose camera stands still, and the camera move would simply be left out. Make the shot without the camera move, '
-                    'or make it a still picture that moves in the edit. Ask the operator which.')
+    assert said == ("shot S1 is AI video with people in it and a camera move ('Side glide, left to right, along the row of houses'). The tool cannot make a camera move on a shot with people: "
+                    'such a shot is made from a box layout whose camera stands still, and the camera move would simply be left out. Keep the camera fixed: a slow zoom-in of up to 20 per cent can be '
+                    "added free when the film is put together (`vw assembly zoom`), and two people talking are shown as two fixed-camera shots, each over one person's shoulder, cut one after the other. "
+                    'Or make it a still picture that moves in the edit. Ask the operator which.')   # 30 Dec 2026 (row 666, R1): the two ways out for a fixed camera are named
+    assert VC.video_move_problem('S1', GLIDE, '', people=True) == said                      # and the people are looked for before the operator's words
     assert VC.video_move(video(**more), PEOPLE) == ''
     assert 'people=still_push.shows_people(' in inspect.getsource(VC)                       # the plan check reads the people from the plan
 
@@ -81,9 +86,9 @@ def test_a_taken_move_is_warned_fully_in_plain_words():
         assert part in said and part in VC.WARNING_PLAIN['camera_move_trial'], part
 
 
-def test_the_treatment_names_the_way_for_the_operators_move():
+def test_the_treatment_says_what_a_moving_camera_gives():
     out = VS.treatment_move_warnings({'gap_id': 'G1', 'shots': [{'id': 'S1', 'route': 'video', 'picture': 'the camera tracks right, parallel to the walls'}]})
-    assert out[0]['message'].endswith("make it a still moved in the edit, or keep the camera still; when the operator asked for the move, the plan takes it with their words (`camera_move_quote`)")
+    assert out[0]['message'].endswith("keep the camera fixed (a slow zoom-in can be added free when the film is put together, `vw assembly zoom`) or make it a still moved in the edit")   # 30 Dec 2026 (row 666); before: "the plan takes it with their words (`camera_move_quote`)"
 
 
 # ---------- the take: the still and the words, no layout video ----------
@@ -99,7 +104,7 @@ def test_a_take_with_no_move_reads_as_before():
 def test_the_words_of_a_take_with_a_move_are_the_form_the_trial_proved():
     said = G.effective_prompt({'camera_move': GLIDE + '.', 'seconds': 6}, WORDS)
     assert said.startswith('[# Sources <FIRST_FRAME>@Image1]\n' + WORDS)
-    assert f'\nCamera: {GLIDE}; steady, no shake; nothing else about the frame changes.' in said
+    assert f'\nCamera: {GLIDE}; steady, no shake; every fixed thing in the scene (structures, furniture, objects) holds its exact shape.' in said   # 30 Dec 2026 (row 666, D12); before: "nothing else about the frame changes"
     assert 'No person and no animal enters the picture.' in said and 'one continuous shot, no scene cuts' in said and 'Use Image1 as the starting frame.' in said and said.endswith('\n6s')
     assert 'Edit the video' not in said and 'blocking render' not in said and 'boxes' not in said     # nothing about a layout video that is not sent
 
@@ -150,8 +155,8 @@ def test_the_instruction_says_proposals_and_the_operators_choice():
     again = json.loads(json.dumps(v['parts']))
     W.apply(v['prompt'], again)
     assert again == v['parts']                                                                              # applying twice changes nothing
-    assert 'proposed as AI video' in W.TREATMENT[1] and 'documentary or explainer' in W.TREATMENT[1] and 'never a circling camera' in W.TREATMENT[1] and 'with no people' in W.TREATMENT[1]
-    assert '`camera_move_quote`' in W.PLAN[1] and 'with no people' in W.PLAN[1] and 'without the layout video' in W.PLAN[1] and 'are refused' in W.PLAN[1]
+    assert 'proposed as AI video' in W.TREATMENT[1] and 'documentary or explainer' in W.TREATMENT[1] and 'never circling' in W.TREATMENT[1] and 'with no people' in W.TREATMENT[1]
+    assert '`camera_move_quote`' in W.PLAN[1] and 'with no people' in W.PLAN[1] and 'without the layout video' in W.PLAN[1] and 'Refused: a move with people' in W.PLAN[1]   # 30 Dec 2026 (row 666): reworded in place
 
 
 def test_the_plan_helper_reads_the_same_sentence():

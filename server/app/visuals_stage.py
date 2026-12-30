@@ -31,7 +31,7 @@ from .storage import storage
 from .video_providers import motion_text, transfer
 from .visual_contract import script_people_warnings   # design/151 Q4 (re-exported for the tool)
 from .visual_contract import palette_warnings   # design/218 B
-from .visual_contract import video_move, camera_words, GAZE_CAMERA, take_seconds, STILL_MOVING_MAX_S, FROZEN_SHARE, _graphics_run, GRAPHIC_TYPES, STILL_TYPES, WARNING_PLAIN, all_scenes, answer_warnings, chosen_scenes, gap_digest, gap_own_digest, shared_digest, note_free_gap, need, route_of, routes, validate_plan, note_free_elements, note_free_scene
+from .visual_contract import video_move, camera_words, MOVE_SHORT_S, GAZE_CAMERA, take_seconds, STILL_MOVING_MAX_S, FROZEN_SHARE, _graphics_run, GRAPHIC_TYPES, STILL_TYPES, WARNING_PLAIN, all_scenes, answer_warnings, chosen_scenes, gap_digest, gap_own_digest, shared_digest, note_free_gap, need, route_of, routes, validate_plan, note_free_elements, note_free_scene
 
 STAGE = 'visuals'
 IMAGE_MODELS = {'generate': 'gpt-image-2.5-flare-2026-09-08', 'edit': 'gpt-image-2.5-sunburst-2026-09-08'}   # design/82 U4: pinned snapshots (API reference, 22 Oct 2026)
@@ -87,7 +87,8 @@ def session_of(store, run, outputs, create=False):
             raise Problem(409, 'NOT_ALLOWED', 'Run `vw visuals prepare` first.')
     return {'contract': 'vw2-visuals-session-v1', 'source': gaps_source(store, outputs), 'versions': [], 'current': None,
             'accepted': {}, 'choice_selections': {}, 'references': {}, 'bindings': {}, 'generator_choices': {}, 'preparations': {},
-            'reviews': {}, 'selections': {}, 'assets': {}, 'recorded_gaps': {}, 'repeat_rules': 'refuse'}   # design/89: a session begun before batch 1 is warned instead
+            'reviews': {}, 'selections': {}, 'assets': {}, 'recorded_gaps': {}, 'repeat_rules': 'refuse',   # design/89: a session begun before batch 1 is warned instead
+            'camera_rules': 'refuse'}   # 30 Dec 2026 (row 666, D2): the camera-move rules of that day refuse in a session begun on it or later; an older session is warned
 
 
 def own_identity(record):
@@ -566,6 +567,25 @@ LARGE_CHANGE = re.compile(r'\b(?:whole|entire|all\s+of\s+the|most\s+of\s+the|mor
                           r'(?:frame|picture|image|scene|room)\b', re.I)   # fix set M4: a change an edit region (a third at most) cannot hold; the critic's point 9: of the frame as a whole, not of one part
 
 
+OPPOSITES = [(re.compile(a, re.I), re.compile(b, re.I)) for a, b in ((r'\bleft\b', r'\bright\b'), (r'\b(up|upwards?|higher|ris\w+|lift\w*)\b', r'\b(down|downwards?|lower\w*)\b'),
+                                                                    (r'\b(in|forwards?|closer)\b', r'\b(back|backwards?|out|away)\b'))]
+
+
+def opposing(a, b):
+    """P2.1 (30 Dec 2026): two camera moves in the same direction of travel (sideways, up or down, closer or back) that go opposite ways."""
+    from .visual_contract import move_axes
+    last = lambda text: {n: max((m.start(), i) for i, w in enumerate(pair) for m in w.finditer(text))[1] for n, pair in enumerate(OPPOSITES) if any(w.search(text) for w in pair)}   # "left to right" goes right
+    wa, wb = last(a), last(b)
+    return any(n in wa and n in wb and wa[n] != wb[n] for n, name in enumerate(('sideways', 'vertical', 'depth')) if name in move_axes(a) & move_axes(b))
+
+
+def zoom_alone(shot, move):
+    """P2.3 (30 Dec 2026): the move is only a zoom-in of 20 per cent or less (no figure: taken as small) and nothing in the shot acts."""
+    figure = re.search(r'(\d+(?:\.\d+)?)\s*(?:%|per\s*cent|percent)', move, re.I)
+    return bool(re.search(r'\bzoom', move, re.I) and not re.search(r'\b(push|pull|glid|forward|backward|out|closer to|mov|travel)', move, re.I) and (not figure or float(figure.group(1)) <= 20)
+                and not any(s.get('behaviour') == 'acts' for s in shot.get('subjects') or []))
+
+
 def carried_warnings(session, run, plan, outputs):
     """design/207: what the treatment settled, carried to the plan. Warnings, never refusals, the same from the check and the proposal:
     a gap with more still seconds than the operator accepted for it (half a second of tolerance; seconds whose way the treatment never told
@@ -580,6 +600,7 @@ def carried_warnings(session, run, plan, outputs):
     out, pictures, first = [], 0.0, None
     for gap in plan['gaps']:
         shots = _counted_shots(gap)
+        before = None   # 30 Dec 2026: the shot before this one in the gap and its camera move
         secs = lambda sh: (sh['end_frame'] - sh['start_frame']) / fps
         planned = sum(secs(sh) for sh in shots if route_of(sh) == 'still')
         try:
@@ -623,10 +644,29 @@ def carried_warnings(session, run, plan, outputs):
                             'message': f"shot {sh['id']}: the camera flow {film.CAMERA[sh.get('camera_flow') or 'fixed'][0]} is not one the film's motion style allows "
                                        f"({', '.join(film.styles()[film.motion(run)]['camera'])}). Choose one of those, or fixed when in doubt."})
             move = camera_words(sh) if sh['visual_type'] in ('drawn', 'video') else ''   # fix set M1: settled with the plan, not asked in the middle of the builds
-            if video_move(sh, plan.get('elements')):   # the camera leeway (SK, 2 Dec 2026): the operator asked for the move, on a shot with no people; taken, and said in full, in plain words
+            moved = video_move(sh, plan.get('elements'))
+            if moved and str(sh.get('camera_move_quote') or '').strip():   # the camera leeway (SK, 2 Dec 2026): the operator asked for the move, on a shot with no people; taken, and said in full, in plain words
                 out.append({'kind': 'camera_move_trial', 'shot_id': sh['id'],
-                            'message': f"shot {sh['id']}: the operator asked for a camera move (\"{video_move(sh, plan.get('elements'))[:80]}\"). Tell the operator all of this, in these plain words, "
+                            'message': f"shot {sh['id']}: the operator asked for a camera move (\"{moved[:80]}\"). Tell the operator all of this, in these plain words, "
                                        'before they decide: ' + WARNING_PLAIN['camera_move_trial']})
+            elif moved:   # 30 Dec 2026 (row 666, P1): the assistant's own proposal, one of the seven proven moves; told, never asked
+                out.append({'kind': 'camera_move_proposed', 'shot_id': sh['id'],
+                            'message': f"shot {sh['id']}: you propose a camera move (\"{moved[:80]}\"). Tell the operator, in these plain words, with the plan: " + WARNING_PLAIN['camera_move_proposed']})
+            if moved:   # P2 (D7, D8): notes, never refusals; none needs an answer
+                if secs(sh) < MOVE_SHORT_S - 1e-6:
+                    out.append({'kind': 'camera_move_short', 'shot_id': sh['id'],
+                                'message': f"shot {sh['id']} is {secs(sh):.1f} s with a camera move: keep the move small (about a tenth of the frame). Tell the operator: " + WARNING_PLAIN['camera_move_short']})
+                if zoom_alone(sh, moved):
+                    out.append({'kind': 'camera_move_zoom_cost', 'shot_id': sh['id'],
+                                'message': f"shot {sh['id']} only zooms in (\"{moved[:80]}\") and nothing in it acts: a still with `motion: push_in`, or a fixed camera with `vw assembly zoom` later, "
+                                           'costs less. Tell the operator: ' + WARNING_PLAIN['camera_move_zoom_cost']})
+                if before and before[1] and opposing(before[1], moved):
+                    out.append({'kind': 'camera_move_opposing', 'shot_id': sh['id'],
+                                'message': f"shot {sh['id']} moves the camera against shot {before[0]} just before it (\"{before[1][:60]}\", then \"{moved[:60]}\"). Tell the operator: "
+                                           + WARNING_PLAIN['camera_move_opposing']})
+            before = (sh['id'], moved)
+            if moved:   # the move is taken: its words are not a fault
+                pass
             elif move and sh['visual_type'] == 'video':   # correction 1 (VW-26, 1 Dec 2026): an AI-video shot is made from a layout whose camera is one fixed position
                 out.append({'kind': 'camera_words', 'shot_id': sh['id'],
                             'message': f"shot {sh['id']} is AI video and its words ask for a camera move (\"{move}\"): an AI-video shot's camera stands still. "
@@ -844,7 +884,7 @@ def check(store, run, outputs, document, pictures=None):
     try:
         document = _with_direction(session, document)   # design/207: placed by the server, as the proposal places it
         plan, warnings = validate_plan(document, session['source']['gaps'], _fps(session), film_frames(outputs), session.get('frozen_limit') or FROZEN_SHARE, bool(media_clips(outputs)), drawn_in_run(run),
-                                       drawn_route(run) == 'motion', not film.older(run), routes=film.routes(run))   # design/89 B4; design/124-b item 13; design/130 §12; design/139 R3
+                                       drawn_route(run) == 'motion', not film.older(run), routes=film.routes(run), camera_rules=session.get('camera_rules') == 'refuse')   # design/89 B4; design/124-b item 13; design/130 §12; design/139 R3
     except (ValueError, KeyError, TypeError) as exc:
         return {'status': 'rejected', 'error': str(exc), 'errors': list(getattr(exc, 'errors', None) or [str(exc)])}   # design/148 A1: every item's first failure, as a list too
     upright = _validate_plan_gates(run, session, plan, pictures)   # design/226 R2: shared hard gates with propose()
@@ -872,7 +912,7 @@ def propose(conn, store, user, run, outputs, document, answers='', pictures=None
     session = session_of(store, run, outputs)
     ensure_timing(store, run, session)   # saved with the proposal
     plan, warnings = guarded(lambda: validate_plan(_with_direction(session, document), session['source']['gaps'], _fps(session), film_frames(outputs), session.get('frozen_limit') or FROZEN_SHARE, bool(media_clips(outputs)), drawn_in_run(run),
-                                                   drawn_route(run) == 'motion', not film.older(run), routes=film.routes(run)))   # design/130 §12; design/139 R3; design/207: the Direction is placed by the server (the older refusal "starts from the treatment's Direction, word for word" is retired)
+                                                   drawn_route(run) == 'motion', not film.older(run), routes=film.routes(run), camera_rules=session.get('camera_rules') == 'refuse'))   # design/130 §12; design/139 R3; design/207: the Direction is placed by the server (the older refusal "starts from the treatment's Direction, word for word" is retired)
     upright = _validate_plan_gates(run, session, plan, pictures)   # design/226 R2: shared hard gates with check()
     need(not upright, '\n'.join(upright))
     need(session.get('treatment'), 'Record the treatment first (`vw visuals treatment`).')   # design/65 B6
@@ -1706,11 +1746,13 @@ def treatment_length_warnings(entry):
 
 
 def treatment_move_warnings(entry):
-    """Correction 1 (VW-26, 1 Dec 2026), part C: an AI-video line of the treatment whose picture asks the camera to move. An AI-video shot is made from a
-    layout whose camera is one fixed position; the plan check refuses the move later (visual_contract.video_move_problem), so it is said here first."""
+    """Correction 1 (VW-26, 1 Dec 2026), part C: an AI-video line of the treatment whose picture asks the camera to move. What the plan check
+    would refuse (visual_contract.video_move_problem: a circling, fast, shaking or focus-pulling camera; a move on a shot with people) is said here first.
+    30 Dec 2026 (row 666): a clean move on a shot with no people gets a note of what a moving camera gives. (Before: "an AI-video shot's camera stands still".)"""
     out = []
     from . import still_push
     from .visual_contract import CAMERA_CIRCLES, CAMERA_SUBJECT, video_move_problem
+    from .visual_contract import move_rule   # 30 Dec 2026 (row 666): the fast, shaking and focus-pulling moves, in a pass of their own
     shots = [s for s in entry.get('shots') or [] if isinstance(s, dict)]
     if not shots and entry.get('routes') == ['video']:   # B1.8: a line with no shots listed and one way: the gap's own picture line
         shots = [{'id': 'the gap', 'route': 'video'}]
@@ -1724,9 +1766,12 @@ def treatment_move_warnings(entry):
             sid, message = sh.get('id') or i, ''
             circles = next((s.strip() for s in re.split(r'[.;!?\n]+', picture) if CAMERA_CIRCLES.search(s) and CAMERA_SUBJECT.search(s)), '')
             move = camera_words({'camera': picture})
+            refused = next(((s.strip(), move_rule(s, treatment=True)) for s in re.split(r'[.;!?\n]+', picture) if CAMERA_SUBJECT.search(s) and move_rule(s, treatment=True)), None)
             if circles:   # B1.8 (4): never made, with or without people: the plan's own words (before: not said at the treatment)
                 message = video_move_problem(sid, circles)
-            elif move and still_push.PEOPLE.search(still_push.NONE.sub(' ', picture)):
+            elif refused:   # its own sentence: only where the camera is the one named (a sprayer held in the hand is no camera move)
+                message = f'shot {sid} is AI video and its picture asks for a camera move the tool does not make ("{refused[0][:80]}"). {refused[1]}'
+            elif move and still_push.shows_people([], {'appearance': picture}):   # 30 Dec 2026: the plan's own reader of people
                 # B1.8 (SK, 3 Dec 2026; VW-28): a move on a shot with people is refused by the plan whoever asked, so it is said here with the ways out.
                 # (From 1 Dec to 3 Dec 2026 the warning did not look for people and ended "the plan takes it with their words", which is false for such a shot.)
                 message = (f'Shot {sid} is AI video with people in it and a camera move ("{move}"). The tool cannot make a camera move on a shot with people: such a shot is made '
@@ -1734,8 +1779,10 @@ def treatment_move_warnings(entry):
                            'added free when the film is put together, `vw assembly zoom`, but not a sideways move); or make it a still picture that moves in the edit; or take the people out of the '
                            'shot, and the camera move can then be made. Ask the operator which.')
             elif move:
-                message = (f"shot {sid} is AI video and its picture moves the camera (\"{move}\"): an AI-video shot's camera stands still; "
-                           'make it a still moved in the edit, or keep the camera still; when the operator asked for the move, the plan takes it with their words (`camera_move_quote`)')
+                # 30 Dec 2026 (row 666): a note, no longer "an AI-video shot's camera stands still ... the plan takes it with their words (`camera_move_quote`)"
+                message = (f'shot {sid} is AI video and its picture moves the camera ("{move}"). A moving-camera take holds the scene firm: fixed things stay sharp, while leaves, water and smoke stay mostly still. '
+                           "Plan it so when the camera's travel is the point of the shot, as one of the seven proven moves, in one direction; when the point is what moves inside the shot, keep the camera fixed "
+                           '(a slow zoom-in can be added free when the film is put together, `vw assembly zoom`) or make it a still moved in the edit')
             if message:
                 out.append({'gap_id': entry['gap_id'], 'shot_id': str(sh.get('id') or f'shot {i}'), 'kind': 'camera_on_video', 'message': message})
         except Exception:   # a detector that fails on odd input skips the shot: a warning never stops the treatment
