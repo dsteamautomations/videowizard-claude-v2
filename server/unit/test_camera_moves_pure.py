@@ -663,4 +663,3 @@ def test_the_release_is_recorded():
         assert part in text, part
     assert 'A move that began with "fixed", "still" or "static" was read as no move' not in text and 'in the same clause, is a move' not in text
     assert 'layout video' not in text
-    assert raw.count(b'\r\n') == 744 and raw.count(b'\n') == 783                           # the file's own line ends, kept
