@@ -160,7 +160,7 @@ def test_a_clients_kept_look_from_before_gives_a_new_film_title_case():
     store, session = fresh()
     store['clients/c1/overlay-look.json'] = b'{"run": "VW-27", "kinds": ["list"], "look": {"card": "cream"}}'
     S.answer(store, RUN, session, {'answer': 'defaults'}, FILM)
-    assert session['start']['look'] == {'card': 'cream', 'heading_case': 'title'}
+    assert session['start']['look'] == {'card': 'cream', 'heading_case': 'title', 'line_case': 'title'}
 
 
 # ---------- one overlay written its own way (R7) ----------

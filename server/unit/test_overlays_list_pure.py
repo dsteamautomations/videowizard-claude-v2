@@ -142,7 +142,7 @@ def test_a_file_in_another_shape_is_refused(doc, said):
     ({'word': None, 'start_s': 5}, 'row 1: "start_s" and "end_s" come together'),
     ({'word': None, 'start_s': 'soon', 'end_s': 9}, 'row 1: "start_s" and "end_s" are numbers, in seconds of the film'),
     ({'font': 'Comic Sans'}, "row 1: the font 'Comic Sans' is not in the application. The fonts are: "),
-    ({'card': 'glass'}, "row 1: card 'glass' is not one the application has. Write one of: dark, cream, bare, bar, or the settings of your own card"),
+    ({'card': 'glass'}, "row 1: card 'glass' is not one the application has. Write one of: dark, cream, bare, bar, strip, or the settings of your own card"),
     ({'card': {'ground': 'navy'}}, "row 1: the card's ground 'navy' is not a colour the application can read. Write it as #rrggbb"),
     ({'card': {'opacity': 140}}, "row 1: the card's opacity is a number from 0 to 100"),
     ({'card': {'corner': 'cut'}}, "row 1: the card's corner 'cut' is not one the application has. Write one of: square, rounded, pill"),

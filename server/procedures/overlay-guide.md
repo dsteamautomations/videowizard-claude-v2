@@ -42,7 +42,8 @@ A file `{"overlays": [ … ]}`, one row per overlay, recorded with `vw overlays 
 - `shot` (optional): the shot it should sit in; the application says so when the word is spoken in another.
 - `place` (optional): top left, top, top right, left, centre, right, bottom left, bottom, bottom right; or a spot `{"x": 70, "y": 30}` as shares of the frame's width and height (the centre of the overlay). `shift` (optional): `{"x": 2, "y": -3}` moves it by shares of the frame. In a documentary or explainer the bottom 21 % of the frame (the subtitles) and the two top corners (the logos: the top third, its left and right quarter) are kept free: top left and top right are refused there, and an overlay that reaches into a kept part is refused with the places that keep clear.
 - `all_at_once` (optional, a list): true shows the items together instead of one by one.
-- `stress` (optional): the one phrase of the text to show in the accent colour.
+- `stress` (optional): the one phrase of the text to show in the accent colour. On the card `strip`, where the accent colour would not show on the line's ground (its first line), the phrase is underlined instead.
+- `line_case` (optional): for this overlay only. When the film's look holds a `line_case`, write the lines in plain words: the application sets their capitals (`"line_case": "as written"` keeps one overlay as you wrote it). A look without it draws the lines as written.
 - `card`, `motion`, `size`, `weight`, `font` (optional): for this overlay only, where it should differ from the film's look.
 - `why`: one line.
 
