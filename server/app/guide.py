@@ -38,6 +38,7 @@ MOVE_OPEN = '[# Sources <FIRST_FRAME>@Image1]'
 MOVE_LINES = ('Natural, unhurried motion; no sudden, exaggerated or floating movement.', 'Camera: {move}; steady, no shake; every fixed thing in the scene (structures, furniture, objects) holds its exact shape.',   # 30 Dec 2026 (row 666, D12); before: "nothing else about the frame changes"
               'No person and no animal enters the picture.', 'Light stays exactly as in the image.', 'In a single unbroken scene, one continuous shot, no scene cuts, no jump cuts. No dialogue. No music. No captions or overlay text.',
               'Use Image1 as the starting frame.', '{seconds}s')
+MOVE_NEW, MOVE_WAS = 'every fixed thing in the scene (structures, furniture, objects) holds its exact shape.', 'nothing else about the frame changes.'   # the take sentence's ending now and before 0.158.0 (shoot: the same request)
 # layout B (SK, 20 Nov 2026): said only when the shot's video was rendered flat (its render records the look); the first frame and the still keep EEVEE's light
 FLAT_LINE = ('The video is drawn in flat colours with thin black outlines only to mark the layout; the footage shows neither: '
              'its light, shadows and surfaces are those of the image.')
@@ -1014,7 +1015,8 @@ def shoot(conn, store, user, run, outputs, shot_id, quote, again=False, same=Fal
         raise Problem(409, 'JOB_OPEN', 'A take for this shot is still open; wait, recover or resolve it first.', job_id=str(open_job['id']))
     prompt = card['prompt']
     same_id = same_of(render['sha256'], still['sha256'], prompt, VS.shot_print(plan, shot_id))
-    before = [t for t in g.get('takes') or [] if t.get('same') == same_id]
+    was_id = same_of(render['sha256'], still['sha256'], prompt.replace(MOVE_NEW, MOVE_WAS), VS.shot_print(plan, shot_id))   # a take sent before 0.158.0 carried the older take sentence: still the same request
+    before = [t for t in g.get('takes') or [] if t.get('same') in (same_id, was_id)]
     if before and not same:
         was = next((j for j in VS.take_jobs(conn, run, shot_id) if str(j['id']) == str(before[-1].get('job_id'))), None)
         failed = bool(was and was['status'] in ('failed', 'cancelled'))

@@ -951,3 +951,16 @@ def test_the_release_is_recorded():
     assert 'A move that began with "fixed", "still" or "static" was read as no move' not in text and 'in the same clause, is a move' not in text
     assert 'layout video' not in text
     assert '_camera_led' not in text and 'is a move only when the camera itself is given a move phrase' not in text and len(live_table()) == 736
+
+
+def test_a_take_sent_with_the_older_take_sentence_is_still_the_same_request():
+    """Films in work: the same-request guard of `shoot` knows a take sent before 0.158.0 (the take sentence ended otherwise then)."""
+    from app import guide as G
+    g = {'camera_move': 'slow push in', 'seconds': 5}
+    now = G.effective_prompt(g, 'The lane at dawn.')
+    assert G.MOVE_NEW in now and G.MOVE_WAS not in now
+    was = now.replace(G.MOVE_NEW, G.MOVE_WAS)
+    assert 'Camera: slow push in; steady, no shake; nothing else about the frame changes.' in was   # live 45859146's line, word for word
+    assert G.same_of('r', 's', was, 'p') != G.same_of('r', 's', now, 'p')   # so the guard must look for both
+    import inspect
+    assert 'prompt.replace(MOVE_NEW, MOVE_WAS)' in inspect.getsource(G.shoot) and "in (same_id, was_id)" in inspect.getsource(G.shoot)
