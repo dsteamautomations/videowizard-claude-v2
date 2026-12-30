@@ -1,7 +1,8 @@
 """Two people talking, shown over the shoulder (SK, 30 Dec 2026; design/35 row 666, decision D14 of the pre-coding review).
 The known weak case "People speaking" told the planner only what fails. It now says what to plan instead: a pair of fixed-camera AI-video
 shots, each over one person's shoulder onto the other's face (the one hand gesture in a wider shot that is AI video), with no spoken lines;
-and that the main assistant, not a gap helper, adds the view from behind to each person seen from behind (a helper writes only its gap).
+and that the main assistant, not a gap helper, puts the view from behind first in the views of each person seen from behind, keeping the
+others (a helper writes only its gap; a person's set holds one planned picture, the first view that is not the front or the face).
 In v3.json, the visuals common part, once. The older sentence is in server/retired-sentences.json. The full recipe is in
 plugin/agents/vw-plan-gaps.md and plugin/skills/guide/SKILL.md.
 Registered in scripts/c1_split_v3.py after lighter_t3. Applying twice changes nothing.
@@ -16,8 +17,8 @@ RETIRED_FILE = ROOT / 'server' / 'retired-sentences.json'
 
 OLD = 'People speaking: a take has no sound and lips do not match the words.'
 NEW = ("People speaking: a take has no sound and lips do not match the words, so two people talking are a pair of fixed-camera AI-video shots, each over one person's "
-       "shoulder onto the other's face, with looks and gestures (in a wider shot too), never spoken lines; you, not a gap helper, add `from behind, full length` "
-       "to the `required_views` of each person seen from behind.")
+       "shoulder onto the other's face, with looks and gestures (in a wider shot too), never spoken lines; you, not a gap helper, put `from behind, full length` "
+       "first in the `required_views` of each person seen from behind, keeping their other views.")
 
 
 def apply(prompt, parts):

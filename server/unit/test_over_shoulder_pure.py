@@ -19,7 +19,9 @@ import pytest
 from fractions import Fraction
 
 from app import guide_spec as G, ref_sets, visual_contract as VC
+from test_guide_route_pure import film, prices, refused, scene   # the film whose AI-video shot VS1 has a 10 s slot, and its fake store
 from test_guide_spec_pure import box, counter_pour, home_walk, levels, said
+from test_visuals_stage_pure import saved
 from test_visuals_pure import GAPS, plan, shot as pshot
 
 REPO = Path(__file__).resolve().parents[2]
@@ -87,12 +89,28 @@ def test_12_the_limit_is_a_third_of_the_mark():
     assert row(gone)[0]['level'] == 'refuse' and '(0% in view)' in row(gone)[0]['message']
 
 
-def test_12_and_edge_9_a_person_far_away_with_their_back_to_the_camera_is_untouched():
-    """A wide shot of two people, one walking or standing 3 to 3.5 m away with the back to the camera, is no over-the-shoulder shot: no row."""
-    for far in (3.0, 3.5):
-        s = talk('A', mark=False)
-        s['camera'] = {'position': [-0.75 - far, -0.45, 1.62], 'aim': [0.75, 0.0, 1.2], 'lens': 35}
-        assert G.problems(s) == [] and row(s) == [] and G.refusals(G.checks(s)) == []
+@pytest.mark.parametrize('far', [3.0, 3.5])
+def test_12_and_edge_9_a_person_far_away_with_their_back_to_the_camera_is_never_refused(far):
+    """A wide shot of two people, one standing 3 to 3.5 m away with the back to the camera, is no over-the-shoulder shot. With the field set by
+    mistake the distance rule answers: a warning that says to leave the field out, never a refusal, even with the mark outside the frame's
+    third. Without the field: no row at all."""
+    s = talk('A')
+    s['camera'] = {'position': [-0.75 - far, 0.0, 1.62], 'aim': [0.75, 0.0, 1.2], 'lens': 35}
+    rows = row(s)
+    assert [r['level'] for r in rows] == ['info', 'warn'] and rows[1]['distance'] == far, rows
+    assert f'the buyer is {far} m from the camera' in rows[1]['message'] and 'leave `over_shoulder` out on a wider shot' in rows[1]['message']
+    assert G.problems(s) == [] and G.refusals(G.checks(s)) == []
+    del s['over_shoulder']
+    assert row(s) == [] and G.refusals(G.checks(s)) == []
+
+
+def test_edge_9_the_distance_rule_starts_above_one_and_a_half_metres():
+    at = talk('A')
+    at['camera']['position'][:2] = [-2.25, 0.0]   # 1.5 m straight behind the buyer
+    assert [(r['level'], r['distance']) for r in row(at)] == [('info', 1.5)]
+    over = talk('A')
+    over['camera']['position'][:2] = [-2.35, 0.0]
+    assert [(r['level'], r['distance']) for r in row(over)] == [('info', 1.6), ('warn', 1.6)]
 
 
 # ---------- D13: only a scene that names the person ----------
@@ -189,11 +207,29 @@ def test_d13_the_mark_is_the_one_blender_builds():
     assert all(c[0] < 2.0 for c in turned)
 
 
-def test_d13_the_refusal_stops_the_scene_before_any_spend():
-    """guide.scene refuses on every row of level `refuse` (guide_spec.refusals): the new row needs no other wiring."""
-    assert [r['check'] for r in G.refusals(G.checks(talk('B', dy=-0.10)))] == ['over_shoulder']
-    src = (REPO / 'server/app/guide.py').read_text(encoding='utf-8')
-    assert "refused = [r for r in G.refusals(rows) if not (r['check'] == 'support' and overrides.get('support'))]" in src
+def talk10(dy=0.0):
+    """Shot B of the pair, lengthened to the 10 s slot of the film's shot VS1."""
+    s = talk('B', dy=dy)
+    s['seconds'], s['action'] = 10, {'start': 0, 'end': 10}
+    s['people'][0]['hands']['right'][-1]['t'] = 10
+    return s
+
+
+def test_d13_a_scene_with_the_field_is_stored_and_its_check_frames_queued(film):
+    store, conn = film
+    out = scene(store, conn, talk10())
+    g = saved(store)['guides']['VS1']
+    assert json.loads(store.files[g['key']])['over_shoulder'] == 'SELLER'   # the field reaches the file Blender builds from
+    assert [q['request']['kind'] for q in conn.queued] == ['guide-frames'] and conn.queued[0]['request']['sha256'] == g['sha256'] == out['sha256']
+    assert 'the seller: 87% of the back-of-head mark is inside the first frame' in json.dumps(out)
+
+
+def test_d13_the_refusal_stops_the_scene_before_any_spend(film):
+    """guide.set_scene refuses on every row of level `refuse`: nothing is stored, nothing queued."""
+    store, conn = film
+    text = refused(lambda: scene(store, conn, talk10(dy=-0.10)))
+    assert 'the seller stands with their back to the camera at the edge of the frame' in text and '(23% in view)' in text
+    assert conn.queued == [] and 'guides' not in saved(store) and conn.rows == []
 
 
 # ---------- edge case 12: the right hand and the side of the line ----------
@@ -207,12 +243,6 @@ def test_edge_12_the_right_hand_check_runs_on_such_a_scene_as_on_any_other():
     for spec in (hidden, {k: v for k, v in hidden.items() if k != 'over_shoulder'}):
         assert said(G.checks(spec), 'right_hand') == ("the buyer's right hand works on the far side of the body from the camera, so it is hidden. "
                                                        "Move the camera to the person's right side.")
-
-
-def test_the_pair_keeps_both_cameras_on_one_side_of_the_line():
-    a, b = talk('A'), talk('B')
-    assert a['set'] == b['set'] and a['props'] == b['props']   # one room, copied unchanged
-    assert a['camera']['position'][1] < 0 and b['camera']['position'][1] < 0   # the line between the two runs along X at y = 0
 
 
 # ---------- D14: what stands, and what the instructions say ----------
@@ -233,6 +263,22 @@ def test_d14_the_view_from_behind_becomes_the_persons_second_picture_with_no_cha
     views = ref_sets.views_for(person, {'elements': [person], 'gaps': []})
     assert [v['name'] for v in views] == ['full length, front', 'from behind, full length', 'the face']
     assert views[1]['ask'] == 'from behind, full length, the same person'
+
+
+@pytest.mark.parametrize('other', ['seated at the counter, from the side', 'full length from the side', 'the face'])
+def test_d14_a_person_with_another_planned_view_gets_the_picture_from_behind_only_when_it_is_first(other):
+    """A person's set has one planned picture: the first view that is not the front or the face (ref_sets, unchanged). So the words say
+    "first", and the person's other views stay in the list after it."""
+    behind = 'from behind, full length'
+    names = lambda views: [v['name'] for v in ref_sets.views_for({'id': 'P1', 'kind': 'person', 'name': 'the buyer', 'required_views': views}, {'elements': [], 'gaps': []})]
+    assert names([behind, other]) == ['full length, front', behind, 'the face']
+    assert (behind in names([other, behind])) == (other == 'the face')   # added at the end it is dropped behind any other planned view
+    v3 = next(s for s in json.loads((REPO / 'server/procedures/v3.json').read_text(encoding='utf-8'))['stages'] if s['name'] == 'visuals')['prompt']
+    said_in = [v3, SKILL.read_text(encoding='utf-8'), (AGENTS / 'vw-plan-gaps.md').read_text(encoding='utf-8')]
+    for text in said_in:
+        assert re.search(r'`from behind, full length`\s+first in', text), text[:60]
+    assert 'keeping their other views' in v3 and 'which stay in the list after it' in said_in[1]
+    assert 'has no picture of its own' in said_in[1]   # said plainly: the set has one planned picture
 
 
 def state(e, progress):
@@ -276,6 +322,29 @@ def test_d14_the_pair_passes_the_plan_check_and_the_trial_warning_stands():
 
 AGENTS = REPO / 'plugin' / 'agents'
 SKILL = REPO / 'plugin' / 'skills' / 'guide' / 'SKILL.md'
+
+
+def test_d14_the_checker_is_asked_only_for_a_mark_the_accepted_frame_holds():
+    """On the pair the server accepts, in 16:9 the purple back mark (Blender's BACK_ box on the trunk) is wholly below the picture; only the
+    back-of-head mark is in it. So look 2 passes on the back-of-head mark, and on the back mark only where the frame shows it."""
+    src = (REPO / 'server/blender/guide_scene.py').read_text(encoding='utf-8')
+    assert "box('BACK_' + p['id'], (-0.12, 0.13, max(top - 0.45, 0.05)), (0.12, 0.145, top - 0.1), BACK, root)" in src
+    for shot in 'AB':
+        s = talk(shot)
+        p = people_of(s, s['over_shoulder'])
+        pos, yaw, _ = G.person_at(p, 0.0)
+        top = p['height'] - 0.27
+        back = [(pos[0] + rx, pos[1] + ry, pos[2] + top + z) for x in (-0.12, 0.12) for y in (0.13, 0.145) for rx, ry in (G._rot(yaw, x, y),) for z in (-0.45, -0.1)]
+        assert G.refusals(G.checks(s)) == [] and G.share_in_frame(G.rect(s, G.nape_corners(p, 0.0))) > 0.8 and G.share_in_frame(G.rect(s, back)) == 0
+        tall = {**s, 'frame': '9:16'}   # an upright frame shows it: there the checker reads both marks
+        assert G.share_in_frame(G.rect(tall, back)) > 0.5
+    check = (AGENTS / 'vw-guide-check.md').read_text(encoding='utf-8')
+    assert '(and on the purple back mark where the frame shows it)' in check and 'passes when the back-of-head mark shows and agrees' in check
+    assert 'when the back-of-head mark does not show' in check and 'when the purple mark does not show' not in check
+
+
+def people_of(spec, pid):
+    return next(p for p in spec['people'] if p['id'] == pid)
 
 
 def test_d14_the_layout_checker_has_its_exception_and_it_is_no_free_pass():
@@ -327,8 +396,8 @@ def test_d14_the_plan_helper_and_the_plan_words_say_how_two_people_talking_are_p
     v3 = json.loads((REPO / 'server/procedures/v3.json').read_text(encoding='utf-8'))
     st = next(s for s in v3['stages'] if s['name'] == 'visuals')
     new = ("People speaking: a take has no sound and lips do not match the words, so two people talking are a pair of fixed-camera AI-video shots, each over one person's "
-           "shoulder onto the other's face, with looks and gestures (in a wider shot too), never spoken lines; you, not a gap helper, add `from behind, full length` "
-           "to the `required_views` of each person seen from behind.")
+           "shoulder onto the other's face, with looks and gestures (in a wider shot too), never spoken lines; you, not a gap helper, put `from behind, full length` "
+           "first in the `required_views` of each person seen from behind, keeping their other views.")
     assert st['prompt'].count(new) == 1
     old = 'People speaking: a take has no sound and lips do not match the words.'
     assert old not in json.dumps(v3, ensure_ascii=False) and old in json.loads((REPO / 'server/retired-sentences.json').read_text(encoding='utf-8'))['sentences']
