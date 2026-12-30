@@ -269,6 +269,7 @@
     "the editor can add a zoom or push-in on the clip in the edit",
     "So its `camera_move` stays empty",
     "Only when the operator asks for a camera move on an AI-video shot with no people",
-    "a side glide, a steady push-in; never a circling camera"
+    "a side glide, a steady push-in; never a circling camera",
+    "People speaking: a take has no sound and lips do not match the words."
   ]
 }

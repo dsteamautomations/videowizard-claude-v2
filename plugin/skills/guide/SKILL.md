@@ -50,7 +50,7 @@ Known weak cases, each seen to fail, with what to do instead:
 | A run or sprint | A camera that follows the runner failed | Keep the camera fixed; expect a second take |
 | Several people whose paths overlap | People came out as copies | Keep the paths apart, or expect a second take |
 | A door | Failed when the door's swing clashed with the person's path | Keep the person's path clear of the door's swing |
-| People speaking | The take has no sound, and lips will not match words | Show the person; never rely on what is said |
+| People speaking | The take has no sound, and lips will not match words | Show the person; never rely on what is said. Two people talking: a pair of shots over the shoulder (its section below) |
 
 ## Before the scene: how the real thing works
 
@@ -89,6 +89,7 @@ Metres. X to the right, Y away from the camera's side, Z up. One JSON object:
 - `props`: `size`, `at` (the middle of its foot where it rests), and `held`: `[{"from": 0.6, "to": 3, "by": "MAN.right"}]` (for a heavy thing held with both hands, add a second entry `"by": "MAN.left"` over the same time). A held prop follows the hand, its middle at the hand. For a thing bigger than the hand add `"grip": [x, y, z]` to the hold, the metres from the hand to the middle of the thing, so the hand sits on its top or its side and not inside it (the hand on top of a 0.1 m high brick: `[0, 0, -0.05]`); the hand stays on the thing.
 - `sun.from`: `computed` when it was worked out from the place, date, time and street direction; `stated` when the planner chose it.
 - `beats` (optional): `[{"kind": "lift", "from": 0.3, "to": 1.3}]` for a lift, a pass or a set-down, so their length can be checked.
+- `over_shoulder` (optional): the id of the person who stands with their back to the camera, in a shot taken over their shoulder (two people talking, below). Leave it out on every other shot.
 
 ### A thing on a path
 
@@ -130,6 +131,7 @@ A piece of the set, or a prop that nobody holds, may travel as a person does: gi
 - Every person and every prop is in the first frame, or the person walks in from the edge of the picture.
 - On a vertical film the frame is tall (9:16). The lens fits the width as on a horizontal film, and the frame shows more above and below (a 35 mm lens sees about 85 degrees from top to bottom): aim the camera at the middle of what the shot shows, and move closer or use a longer lens for a close shot. People side by side fill the width fast: stand them close, or one behind the other. Do not write `frame` into the scene; the server writes it.
 - Every person the plan puts in the shot has a box.
+- In a shot taken over a shoulder (`over_shoulder`), the named person has their back to the camera, and at least a third of their purple back-of-head mark is inside the first frame.
 - A shot whose plan gives a camera move (a shot with no people) is made from the first frame and the words: the first frame is where the move starts, so place the camera for the start, never for the end.
   - A tilt up starts low. Aim the camera at the lower part of the subject, so that what the tilt will reveal lies above the top edge of the first frame; for a tilt down aim at the upper part, so that it lies below the bottom edge. When the whole subject is already in the first frame, the take cuts to a second picture in the middle: tell the main assistant, so the plan makes it a straight rise or lowering.
   - A high elevated view stands 10 to 15 m above the ground, aimed 30 to 42 degrees downward, with a 24 to 32 mm lens, and its main subject already fills a third to a half of the first frame. Never place it 80 m or more up: the subject becomes a speck and the move has nothing to hold.
@@ -234,6 +236,16 @@ These rules are for every shot with a person, of any kind. The server refuses a 
 4. **Right side to the camera.** A person who faces left has the right side away from the camera, so the working hand is hidden. A person who works with the right hand faces right, or the camera stands over the right shoulder.
 5. **The layout gives way, not the body.** Where the plan's layout makes the job impossible to stage, move the person, the thing or the camera by the least that makes it possible; mirror the layout if that is what it takes. The plan's meaning stays (who does what to what); its left and right may change.
 6. **Say every such change.** List it in the scene: `"changed_from_plan": ["The plan had the man at the right of the machine; he stands at its left, facing right, so his right hand is toward the camera."]`. The operator sees these lines with the still. Its exact form: a list of at most ten strings, each one plain sentence of at most 300 characters, never an object; `"changed_from_plan": []` when nothing changed.
+
+## Two people talking: a pair of shots over the shoulder
+
+Two people who talk, consult or explain are shown as two fixed-camera shots, cut one after the other: shot A over the first person's shoulder onto the second person's face, shot B over the second person's shoulder onto the first person's face. The take has no sound: looks, nods and a calm gesture of the right hand carry the talk, never a spoken sentence. Each shot is `recipe` `other`.
+
+- **One room.** Copy the place's `set` and `props` unchanged into both scenes. Leave `front` off the things behind the two people (a shelf, a cabinet, a seat nobody uses): a dark front panel behind a head reads as part of the person.
+- **One side of the line.** Both cameras stand on the same side of the line between the two people, each with a 40 to 55 mm lens, so that each person keeps their own side of the picture across the cut. Choose the side on which the person who gestures with the right hand has that hand on the camera's side; the server refuses a working hand that the body hides.
+- **The person in front.** The camera stands behind them, within 1.5 m, and sees the back of the head and one shoulder at the edge of the frame. Name them in the scene: `"over_shoulder": "<their id>"`. The picture AI reads which way that person faces from the purple back-of-head mark, so the server refuses the scene unless at least a third of that mark is inside the first frame: shift the camera or its aim a few centimetres inward. It also refuses the field on a person the camera does not see from behind. Never set the field on a close shot of the hands, where the head is outside the frame by the plan.
+- **The warnings that stand.** The server warns that the two people overlap in the picture, that the person in front is mostly outside it, that this kind of shot has not been tried here and, on the listening shot, that nothing moves. Write the line `<name>: over the shoulder, back to the camera, facing <who or what>` in BUILD.md and list the overlap of the two people there with the other warnings left standing: the checker passes the person in front only on that line. The warnings about the take are passed on to the operator as always.
+- **The pictures.** The person in front needs a picture from behind: the main assistant adds `from behind, full length` to that person's views when it plans the pair, and it becomes the second picture of their set. Shot A's `still.json`: the picture from behind of the person in front, then the full-length front picture and the face picture of the person who faces the camera. Shot B's: the same the other way round, and `"look": "<the id of shot A's approved start picture>"`, so that the surfaces, the walls and the light stay the same across the cut. Shot A's start picture is approved first: only an approved picture goes into a still, so order shot B's start picture after the operator has approved shot A's. The look reference takes one of the picture places (12 other pictures at most).
 
 ## The shot's drawing
 

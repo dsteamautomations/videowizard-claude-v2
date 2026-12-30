@@ -34,6 +34,9 @@ RECIPES = ('walker', 'one_action_close', 'transfer_close', 'other')   # design/2
 PACES = {'stroll': (0.6, 1.1), 'everyday': (1.1, 1.5), 'brisk': (1.5, 1.9), 'hurried': (1.9, 2.5)}   # m/s (08-blender §5); a warning when the box is outside its band
 HEAD_TURN, BEHIND = 45.0, 0.05                # design/200 (SK, 14 Nov 2026): the head turns this far from the body, degrees (Claude's figure, not a tested limit); a hand this far behind the shoulders, metres, is behind
 BEATS = {'lift': 1.0, 'pass': 1.0, 'set_down': 1.0}   # the shortest real length of a beat, seconds (learning L4)
+# over the shoulder (SK, 30 Dec 2026, row 666, D13): on a scene that names its `over_shoulder` person, this share of the purple back-of-head mark is in the first frame;
+# the camera stands within OTS_NEAR metres of that person, on the ground (a warning beyond it: SK's requirement gave 1.5 m, not a tested limit)
+OTS_MARK, OTS_NEAR = 1 / 3, 1.5
 
 
 # ---------- small vector arithmetic ----------
@@ -146,6 +149,13 @@ def person_corners(p, t):
             for z in (0.0, p['height']):
                 out.append((pos[0] + rx, pos[1] + ry, pos[2] + z))
     return out
+
+
+def nape_corners(p, t):
+    """The eight corners of a person's purple back-of-head mark, the box server/blender/guide_scene.py builds as NAPE_ (the back is local +Y)."""
+    pos, yaw, _ = person_at(p, t)
+    top = p['height'] - 0.27
+    return [(pos[0] + rx, pos[1] + ry, pos[2] + top + z) for x in (-0.07, 0.07) for y in (0.11, 0.135) for rx, ry in (_rot(yaw, x, y),) for z in (0.1, 0.2)]
 
 
 def _rest(s):
@@ -433,6 +443,10 @@ def problems(spec):
             if grip is not None and not (_vec(grip) and _vec(pr.get('size')) and all(abs(g) <= s / 2 + GRIP_REACH + 1e-9 for g, s in zip(grip, pr['size']))):
                 out.append(f'{i}: grip is [x, y, z], the metres from the hand to the middle of the thing (the hand on its top: [0, 0, -half its height]); '
                            f'the hand stays on the thing, at most {GRIP_REACH * 100:g} cm past its edge.')
+    over = spec.get('over_shoulder')   # SK, 30 Dec 2026 (row 666, D13): optional; only a shot taken over a person's shoulder has it
+    if over is not None and not (isinstance(over, str) and over in known):
+        out.append('over_shoulder: the id of the person of this scene who stands with their back to the camera, in a shot taken over their shoulder '
+                   f"(one of: {', '.join(sorted(i for i in known if isinstance(i, str)))}); leave it out on every other shot.")
     act = spec.get('action')
     if not (isinstance(act, dict) and isinstance(act.get('start'), (int, float)) and isinstance(act.get('end'), (int, float)) and 0 <= act['start'] < act['end'] <= sec + 1e-6):
         out.append('action: {"start": seconds, "end": seconds}, when the one action of the shot begins and ends.')
@@ -634,6 +648,26 @@ def checks(spec, subjects=None, flat=True):
             rows.append(_row('first_frame', 'info', f"{p['name']} walks in from the edge of the picture at about {seen[0]:.1f} s.", enters_at=round(seen[0], 2)))
         else:
             rows.append(_row('visible_share', 'warn' if first < 0.3 else 'info', f"{p['name']}: {round(first * 100)}% of the box is inside the first frame" + ('; a person mostly out of the picture needs a decision.' if first < 0.3 else '.'), value=round(first, 2)))
+    # over the shoulder (SK, 30 Dec 2026, row 666, D13): only on a scene that names the person. The start picture is made from the first frame, and of a
+    # person with their back to the camera at the frame's edge the back-of-head mark is what says which way they face. (Before: not checked.)
+    if spec.get('over_shoulder'):
+        p = people_by_id(spec)[spec['over_shoulder']]
+        pos, yaw, _ = person_at(p, 0.0)   # a walker's facing is the way they walk, as for the right hand
+        to_cam = (spec['camera']['position'][0] - pos[0], spec['camera']['position'][1] - pos[1], 0.0)
+        share, far = share_in_frame(rect(spec, nape_corners(p, 0.0))), round(_len(to_cam), 1)
+        more = {'value': round(share, 2), 'distance': far}
+        if _dot((*_rot(yaw, 0.0, -1.0), 0.0), _unit(to_cam)) > -0.5:   # the camera more than 60 degrees off straight behind the person (SK's requirement: -0.5)
+            rows.append(_row('over_shoulder', 'refuse', f"{p['name']} does not stand with their back to the camera. `over_shoulder` names the person the camera looks past from behind: "
+                                                        f"name that person, move the camera behind {p['name']}, or leave the field out.", **more))
+        elif share < OTS_MARK:
+            rows.append(_row('over_shoulder', 'refuse', f"{p['name']} stands with their back to the camera at the edge of the frame, but their purple back-of-head mark lies outside the picture "
+                                                        f"({math.floor(share * 100)}% in view), so the picture AI cannot tell which way they face. Shift the camera or aim a few centimetres inward "
+                                                        f"so at least a third of the back-of-head mark sits inside the frame.", **more))
+        else:
+            rows.append(_row('over_shoulder', 'info', f"{p['name']}: {math.floor(share * 100)}% of the back-of-head mark is inside the first frame, {far} m from the camera.", **more))
+        if far > OTS_NEAR:
+            rows.append(_row('over_shoulder', 'warn', f"{p['name']} is {far} m from the camera; a shot over the shoulder has the camera within {OTS_NEAR} m behind the person. "
+                                                      f"Move the camera closer, or leave `over_shoulder` out on a wider shot.", **more))
     for pr in props:
         if share_in_frame(rect(spec, _corners(*prop_box(spec, pr, 0.0)))) == 0:
             rows.append(_row('first_frame', 'refuse', f"{pr['name']} is not in the first frame; the still is made from it, so the thing would be invented later."))
