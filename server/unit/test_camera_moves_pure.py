@@ -210,6 +210,110 @@ def test_every_move_phrase_the_tool_itself_hands_out_is_a_whole_match_of_the_gra
         assert problem(move, ASKED) == '' and 'not one of the seven' in problem(move), move   # the operator's moves of 2 Dec 2026 name things: taken with their words, not proposable as written
 
 
+# ---------- the independent check of 30 Dec 2026: each directional tail belongs to its own move, proven by generation ----------
+
+TWO_WAYS = ['gentle pan left, gradually angling higher to reveal what lies above the frame', 'slow forward glide, gradually angling higher to reveal what lies above the frame',
+            'glide left revealing what lies above the frame', 'gentle tilt down, gradually angling higher to reveal what lies above the frame', 'gentle tilt up, revealing what lies below the frame',
+            'the camera rises straight up, revealing what lies below the frame', 'from a high elevated view glide backward and gently higher, at most a quarter closer']
+POLES = {'up': r'up|upward|higher|above|rise|rises|rising', 'down': r'down|downward|below|lower|lowers|lowering', 'left': 'left', 'right': 'right', 'across': 'across',
+         'forward': r'forward|closer|push(?:es|ing)? (?:\w+ )*in', 'back': r'back|backward'}
+
+
+def poles(move):
+    """The ways a move text names, by word. One way: "left to right" (a sideways move said whole) and, from a high view, the aerial line."""
+    words = re.sub(r'\b(?:from )?(?:left to right|right to left)\b', 'across', ' '.join(re.findall(r'\w+', move.lower())))
+    if VC.HIGH_VIEW.search(words):
+        words = re.sub(r'\b(back|forward)(ward)? and gently (?:higher|lower)\b', r'\1', words)
+    return {name for name, said in POLES.items() if re.search(rf'\b(?:{said})\b', words)}
+
+
+def sampled(pattern, n, seed=666):
+    """`n` strings of a regular expression's own alternations, drawn the same way every time: each branch by chance, each repeat 0 to 2 times past its least."""
+    from re import _constants as K, _parser
+    rnd = __import__('random').Random(seed)
+
+    def one(nodes):
+        out = []
+        for op, av in nodes:
+            if op is K.LITERAL:
+                out.append(chr(av))
+            elif op is K.SUBPATTERN:
+                out.append(one(av[3]))
+            elif op is K.BRANCH:
+                out.append(one(rnd.choice(av[1])))
+            elif op is K.MAX_REPEAT:
+                out.append(''.join(one(av[2]) for _ in range(rnd.randint(av[0], min(av[1], av[0] + 2)))))
+            elif op is K.IN and all(o is K.LITERAL for o, _ in av):
+                out.append(chr(rnd.choice(av)[1]))
+            else:
+                raise AssertionError(f'the sampler does not know {op}')
+        return ''.join(out)
+    tree = _parser.parse(pattern)
+    return sorted({one(tree) for _ in range(n)})
+
+
+def test_the_reader_of_ways_knows_a_second_or_opposite_way_and_passes_what_the_tool_hands_out():
+    for move in TWO_WAYS:
+        assert len(poles(move)) > 1, move
+    for move in (*SEVEN, *VC.PROVEN_WORDS, *VC.GEAR_PLAIN.values(), VC.TILT_WORKS, 'Side glide, left to right', 'gentle pan from right to left',
+                 'slow glide backward and gently higher, from a high elevated view', 'the camera lowers straight down, lens level', 'Slow push-in.'):
+        assert len(poles(move)) == 1, (move, poles(move))
+
+
+@pytest.mark.parametrize('move', TWO_WAYS + ['gentle pan left, lens not turning', 'gentle pan left without turning', 'gentle pan left, without turning or tilting', 'gentle tilt up without tilting',
+                                             'gentle tilt up, lens level', 'gentle tilt down, without turning or tilting', 'slow forward glide from one fixed spot', 'from one fixed spot, slow forward glide',
+                                             'from one fixed spot, the camera rises straight up', 'slow sideways glide right from one fixed spot', 'gentle pan left, at most a quarter closer',
+                                             'slow sideways glide right, at most a quarter closer', 'the camera rises straight up, ending at most a quarter closer', 'gentle tilt up, at most a quarter closer',
+                                             'gentle tilt up, gradually angling higher to reveal what lies below the frame', 'gentle tilt up, gradually angling lower to reveal what lies above the frame',
+                                             'gentle tilt down, revealing what lies above the starting frame', 'from a high elevated view, a glide backward, at most a quarter closer',
+                                             'from a high elevated view, a glide backward and gently higher, revealing what lies above the frame'])
+def test_a_tail_that_names_a_way_follows_only_its_own_move(move):
+    assert not VC.proven_move(move) and problem(move).startswith('shot S1 is AI video with a camera move (') and VC.video_move(video(move), THINGS) == ''
+    with pytest.raises(ValueError):
+        checked(move)
+
+
+def test_each_tail_still_follows_its_own_move():
+    for move in ('gentle tilt up, gradually angling higher to reveal what lies above the frame', 'gentle tilt down from one fixed spot, gradually angling lower to reveal what lies below the starting frame',
+                 'slow tilt downward, revealing what lies below the frame', 'slow push-in, ending at most a quarter closer', 'the camera moves closer, at most a quarter closer',
+                 'from a high elevated view, a glide forward and gently lower, at most a quarter closer', 'From one fixed spot, a gentle tilt up', 'gentle pan right from one fixed spot, without tilting',
+                 'slow sideways glide left, without turning or tilting', 'the camera rises straight up, lens not turning', 'slow forward glide, lens level, without turning', 'gentle tilt up, without turning',
+                 'gentle pan left, lens level, steady, no shake, in one direction, at an even speed', 'gentle tilt down; steady, no shake, at an even speed'):
+        assert VC.proven_move(move) and problem(move) == '' and VC.video_move(video(move), THINGS) == move, move
+
+
+def test_no_text_the_grammar_can_make_names_a_second_or_an_opposite_way():
+    made = sampled(VC.PROVEN.pattern, 20000)
+    assert len(made) >= 3000, len(made)
+    bad = [m for m in made if not VC.proven_move(m) or len(poles(m)) != 1 or len(VC.move_axes(m)) > 1 or problem(m)]
+    assert not bad, (len(bad), len(made), bad[:12])
+    for tail, never in (('from one fixed spot', r'glid|slid|\bmov|push|truck|track|straight|pedestal'), ('quarter closer', r'\bpan|\btilt|left|right|straight|pedestal|back'),
+                        ('lens not turning|without turning', r'\bpan'), ('without (?:turning or )?tilting', r'\btilt'), ('lens level', r'\btilt'), ('above', 'down|lower'), ('below', r'\bup|higher')):
+        with_it = [m for m in made if re.search(tail, m)]
+        wrong = [m for m in with_it if re.search(never, re.sub(r'without \w+(?: or \w+)?|lens not turning', '', m))]   # the move the tail stands after, not the tail's own words
+        assert with_it and not wrong, (tail, len(with_it), wrong[:5])
+
+
+def test_a_move_nobody_asked_for_holds_only_letters_digits_spaces_and_plain_punctuation():
+    for mark in ('\u2194', '<->', '\u21c4', '\u27f2', '\u21bb', '\u2192', '\u200b', '\u0307', '+', '/', '(both ways)', '_'):
+        move = f'pan left {mark}'
+        assert not VC.proven_move(move) and 'is not one of the seven camera moves' in problem(move) and VC.video_move(video(move), THINGS) == '', move
+        assert not VC.proven_move(f'pan{mark}left'), move
+        assert problem(move, ASKED) == '' and VC.video_move(video(move, ASKED), THINGS) == move        # the operator's own words stay theirs
+    assert VC.fixed_word_move('S1', 'Fixed spot, gentle pan left \u2194') == ''
+    for move in ("gentle pan left; steady, no shake.", 'Slow push-in.', 'Side glide: left to right', 'a slow forward glide (ending at most a quarter closer)', '"gentle pan left"', "'gentle pan left'", 'gentle pan left\n'):
+        assert VC.proven_move(move), move
+
+
+@pytest.mark.parametrize('move', ['tr\u0130pod pan', 'TR\u0130POD', 'j\u0131b up', '\u017fteadicam glide'])
+def test_a_gear_word_in_letters_of_another_alphabet_is_a_refusal_or_a_pass_never_an_exception(move):
+    for quote in ('', ASKED):
+        for strict in (True, False):
+            said = problem(move, quote, strict=strict)
+            assert isinstance(said, str) and (said == '' or said.startswith('shot S1 is AI video with a camera move (')), (move, quote, strict)
+    assert isinstance(VC.move_rule(move), str) and problem(move) and VC.video_move(video(move), THINGS) == ''   # nobody asked: refused, and no take is made with it
+
+
 # ---------- requirement test 2, R2, D3, edge case 13 ----------
 
 @pytest.mark.parametrize('move', ['180 degree swing to the gate', 'a 180-degree turn', 'FPV dive through the gate', 'the camera is diving towards the well', 'dolly zoom on the kiln', 'vertigo effect',
@@ -734,6 +838,31 @@ def test_the_treatment_keeps_its_note_for_a_pan_beside_a_thing_held_in_the_hand(
 def test_the_treatment_still_says_a_fast_shaking_or_focus_pulling_camera(picture):
     [said] = treat(picture)
     assert 'asks for a camera move the tool does not make' in said and ('fast or shaking' in said or 'blurs and sharpens' in said)
+
+
+@pytest.mark.parametrize('picture', ['A vlogger films the market with her handheld camera', 'The boy is holding a shaky camera while his sister dances', 'The toy camera dives off the table',
+                                     'Her camera quickly shakes when the firecracker bursts', 'The focus puller adjusts the lens', 'The photographer focus-pulls his old lens',
+                                     'She pulls focus on her microscope', 'The woman pulls focus groups together', 'The trainer racks focus plates', 'A snap zoom lens sits in the product box',
+                                     'The FPV pilot wears goggles', 'A whip-pan-style dance move'])   # the independent check of 30 Dec 2026
+def test_the_treatment_leaves_a_camera_that_is_a_thing_and_a_camera_word_on_a_noun_alone(picture):
+    assert not any(VS.CAMERA_SHAKES.search(s) for s in re.split(r'[.;!?\n]+', picture)) and treat(picture) == []
+
+
+@pytest.mark.parametrize('picture', ['A handheld shot following the cart', 'The camera shakes as the train passes', 'A shaky camera follows the runner', 'A whip pan to the door', 'A crash zoom on the label',
+                                     'Rack focus from the cup to the face', 'The camera dives towards the water', 'An empty lane, then a rack focus to the bell', 'The lane at dawn; camera shakes as the cart passes',
+                                     'The camera slowly pulls focus to the gate', 'A slow focus pull to the door', 'Whip-pans between the two doors', 'A snap zoom onto the lens of the telescope'])
+def test_the_treatment_still_warns_where_the_camera_does_it(picture):
+    [said] = treat(picture)
+    assert 'asks for a camera move the tool does not make' in said and ('fast or shaking' in said or 'blurs and sharpens' in said)
+
+
+def test_the_lines_card_past_five_has_a_head_that_fits_a_note_as_well_as_a_refusal():
+    from app import chat_flow as C
+    shots = [{'id': f'S{i}', 'route': 'video', 'picture': 'the camera tracks right, parallel to the walls'} for i in range(1, 7)]
+    name, said = C._camera_row({'gap_id': 'G1', 'shots': shots})
+    assert name == 'Camera moves' and said.startswith('6 shots of this line say something about a camera move. The first five: Shot S1 is AI video and its picture moves the camera ("tracks right").')
+    assert 'cannot make' not in said and 'does not make' not in said and said.count('A moving-camera take holds the scene firm') == 5 and 'Shot S6' not in said
+    assert C._camera_row({'gap_id': 'G1', 'shots': shots[:5]})[1].startswith('Shot S1 is AI video')   # five or fewer: no head
 
 
 def test_the_treatment_reads_people_with_the_plans_own_reader():

@@ -647,16 +647,35 @@ _M = r'(?:(?:slow|slowly|gentle|gently|smooth|smoothly|steady|steadily|very|a|an
 _LR = r'(?:(?:to the )?(?:left|right)|(?:from )?left to right|(?:from )?right to left)'
 _HIGH = r'(?:a |an |the )?(?:high elevated|high|elevated|aerial) (?:view|angle|position|vantage)'
 _GLIDE = r'(?:glide|glides|gliding|move|moves|moving)'
-_MOVE = (rf'forward (?:camera )?glide|(?:push|pushes|pushing) {_M}in|{_GLIDE} {_M}(?:forward|closer)'
-         rf'|(?:sideways|side) glide {_LR}|(?:glide|glides|gliding|slide|slides|sliding|truck|trucks|trucking|track|tracks|tracking) {_M}{_LR}'
-         rf'|(?:pan|pans|panning) {_M}{_LR}'
-         rf'|(?:rise|rises|rising) {_M}straight(?: up)?|(?:lower|lowers|lowering) {_M}straight(?: down)?|pedestal (?:up|down)|straight (?:rise|lowering)'
-         rf'|(?:vertical )?(?:tilt|tilts|tilting) {_M}(?:up|down|upward|downward)')
-_AERIAL = rf'(?:{_GLIDE}|pull|pulls|pulling) {_M}(?:(?:back|backward)(?: and gently higher)?|forward and gently lower)'   # a move back only from a high view
-_TAIL = (r'(?: (?:from one fixed spot|lens level|(?:the )?lens not turning|without tilting|without turning(?: or tilting)?|steady no shake|in one direction|at an even speed|(?:ending )?at most a quarter closer'
-         rf'|(?:gradually angling (?:higher|lower) to reveal|revealing) what lies (?:above|below) the (?:starting )?frame|from {_HIGH}))*')
+_AERIAL = rf'(?:{_GLIDE}|pull|pulls|pulling) {_M}'   # a move back only from a high view
+# The independent check of 30 Dec 2026: a tail that names a way follows only its own move ("at most a quarter closer" a forward move, "what lies above" a
+# tilt up, "from one fixed spot" a pan or a tilt, "lens not turning" no pan, "without tilting" and "lens level" no tilt). (Before: every tail after every move.)
+_SPOT, _LEVEL, _NO_TURN, _NO_TILT = 'from one fixed spot', 'lens level', '(?:the )?lens not turning|without turning', 'without tilting|without turning or tilting'
+_CLOSER = '(?:ending )?at most a quarter closer'
+
+
+def _tails(*own):
+    return rf'(?: (?:steady no shake|in one direction|at an even speed|from {_HIGH}{"".join("|" + t for t in own)}))*'
+
+
+def _reveal(higher, above):
+    return rf'(?:gradually angling {higher} to reveal|revealing) what lies {above} the (?:starting )?frame'
+
+
+_MOVE = (rf'(?:forward (?:camera )?glide|(?:push|pushes|pushing) {_M}in|{_GLIDE} {_M}(?:forward|closer)){_tails(_LEVEL, _NO_TURN, _NO_TILT, _CLOSER)}'
+         rf'|(?:(?:sideways|side) glide {_LR}|(?:glide|glides|gliding|slide|slides|sliding|truck|trucks|trucking|track|tracks|tracking) {_M}{_LR}'
+         rf'|(?:rise|rises|rising) {_M}straight(?: up)?|(?:lower|lowers|lowering) {_M}straight(?: down)?|pedestal (?:up|down)|straight (?:rise|lowering)){_tails(_LEVEL, _NO_TURN, _NO_TILT)}')
+_TURN = (rf'(?:pan|pans|panning) {_M}{_LR}{_tails(_SPOT, _LEVEL, "without tilting")}'
+         rf'|(?:vertical )?(?:tilt|tilts|tilting) {_M}(?:(?:up|upward){_tails(_SPOT, _NO_TURN, _reveal("higher", "above"))}|(?:down|downward){_tails(_SPOT, _NO_TURN, _reveal("lower", "below"))})')
+
+
+def _fly(high=''):
+    back, forward = _tails(_LEVEL), _tails(_LEVEL, _CLOSER)
+    return rf'(?:(?:back|backward)(?: and gently higher)?{back}{high and high + back}|forward and gently lower{forward}{high and high + forward})'
+
+
 _CAM = rf'(?:the )?(?:camera )?{_M}'
-PROVEN = re.compile(rf'(?:from one fixed spot )?(?:(?:from )?{_HIGH} )?{_CAM}(?:{_MOVE}){_TAIL}|(?:from )?{_HIGH} {_CAM}{_AERIAL}{_TAIL}|{_CAM}{_AERIAL}{_TAIL} from {_HIGH}{_TAIL}')
+PROVEN = re.compile(rf'(?:(?:from )?{_HIGH} )?{_CAM}(?:{_MOVE})|(?:{_SPOT} )?(?:(?:from )?{_HIGH} )?{_CAM}(?:{_TURN})|(?:from )?{_HIGH} {_CAM}{_AERIAL}{_fly()}|{_CAM}{_AERIAL}{_fly(" from " + _HIGH)}')
 PROVEN_WORDS = ('slow forward glide', 'slow sideways glide left', 'slow sideways glide right', 'gentle pan left', 'gentle pan right', 'the camera rises straight up', 'the camera lowers straight down',
                 'gentle tilt up', 'gentle tilt down', 'from a high elevated view, a glide backward and gently higher', 'from a high elevated view, a glide forward and gently lower')
 # D6, as narrowed: a no-move word, then a comma, a semicolon, a colon or "then"; what follows is judged by `fixed_word_move`
@@ -676,8 +695,10 @@ def move_axes(cm):
 
 
 def proven_move(cm):
-    """D1: the whole text, without its punctuation, is one of the seven proven moves in the closed grammar `PROVEN`."""
-    return bool(PROVEN.fullmatch(' '.join(re.findall(r'\w+', str(cm or '').lower()))))
+    """D1: the whole text, without its punctuation, is one of the seven proven moves in the closed grammar `PROVEN`. A text that holds anything but
+    letters, digits, spaces and plain punctuation, brackets among it (an arrow, a sign) is none of them: the raw text is what goes to the take."""
+    cm = str(cm or '')
+    return bool(re.fullmatch(r"""[A-Za-z0-9\s.,;:'"()-]*""", cm, re.A) and PROVEN.fullmatch(' '.join(re.findall(r'[a-z0-9]+', cm.lower()))))
 
 
 def _no_move(cm):
@@ -713,7 +734,7 @@ def move_rule(cm, treatment=False):
         return ''
     gear = _said(CAMERA_GEAR, cm)
     if gear:
-        word = next(k for k in GEAR_PLAIN if k[:4] in re.sub(r'[- ]+', ' ', gear.group(0).lower()))
+        word = next((k for k in GEAR_PLAIN if re.match(k[:4], gear.group(0), re.I)), 'dolly')   # by the reader that found it: "trİpod" is found, and its lower case is not "tripod"
         return (f'It names camera gear ("{gear.group(0)}"): the video model draws or copies the gear and its faults. Say what the camera does in plain words, '
                 f'for example "{GEAR_PLAIN[word]}" in place of "{gear.group(0)}".' + THING)
     if _said(MOVE_AXES[1][1], cm) and re.search(r'\btilt', cm, re.I) and TILT_ENDS.search(cm):

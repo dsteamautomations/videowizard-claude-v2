@@ -184,13 +184,14 @@ def _gap_words(session, key, entry):
 
 
 def _camera_row(e):
-    """B1.8 (SK, 3 Dec 2026; VW-28): the camera moves of the line the tool cannot make as written, on the line's card before it is accepted: the
-    chat card and the page read these rows. Past five, the count and the first five. (Before: returned to the assistant only.)"""
+    """B1.8 (SK, 3 Dec 2026; VW-28): what the treatment check says about the camera moves of the line (a move the tool cannot make as written, or,
+    since 30 Dec 2026, a note on a clean move), on the line's card before it is accepted: the chat card and the page read these rows. Past five, the
+    count and the first five. (Before: returned to the assistant only; until the check of 30 Dec 2026 the head past five said "cannot make as written".)"""
     try:
         said = [w['message'][0].upper() + w['message'][1:] for w in V.treatment_move_warnings(e)] if e.get('gap_id') else []
     except Exception:
         said = []
-    head = f'{len(said)} shots of this line have a camera move the tool cannot make as written. The first five: ' if len(said) > 5 else ''
+    head = f'{len(said)} shots of this line say something about a camera move. The first five: ' if len(said) > 5 else ''
     return ('Camera moves', head + ' '.join(m if m.endswith('.') else m + '.' for m in said[:5]))
 
 

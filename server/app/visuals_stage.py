@@ -1749,9 +1749,15 @@ def treatment_length_warnings(entry):
 # The treatment's free words: a fast or shaking move only where the camera is the one that does it: "camera" is the subject (the camera shakes) or the noun
 # the word sits on (shaky camera, handheld shot), or the words are a camera term (whip pan, crash zoom, rack focus). A camera a person holds, a security camera,
 # a picture frame that shakes, a bird "in frame" that dives and a shaking pan on the hob are the picture.
-CAMERA_SHAKES = re.compile(r'(?<!holds a )(?<!with a )\b(?:hand[- ]?held|shak(?:y|ing))\s+(?:hand[- ]?held\s+)?(?:camera|shot)\b'
-                           r'|(?<!security )(?<!picture )\bcamera\s+(?:\w+ly\s+|is\s+|then\s+)?(?:shak(?:es?|ing)|div(?:es?|ing))'
-                           r'|\b(?:whip[- ]?(?:pan|zoom)|fpv|(?:dolly|crash|snap)[- ]zoom|rack\w*[- ]focus|focus[- ]pull|pull\w*[- ]focus)', re.I)
+# The independent check of 30 Dec 2026: so is a camera that is someone's or that someone holds (her handheld camera, holding a shaky camera), a camera
+# other than "the camera" that shakes or dives (the toy camera, her camera), a camera term on a noun (a snap zoom lens, the FPV pilot, whip-pan-style)
+# and a focus pull that is not the camera's (the focus puller, she pulls focus, focus groups). (Before: each of these was warned.)
+CAMERA_SHAKES = re.compile(r"(?<!holds a )(?<!holding a )(?<!with a )(?<!with the )(?<!her )(?<!his )(?<!their )(?<!my )(?<!our )(?<!your )(?<!its )(?<!'s )"
+                           r'\b(?:hand[- ]?held|shak(?:y|ing))\s+(?:hand[- ]?held\s+)?(?:camera|shot)\b'
+                           r'|(?:^\s*|\bthe\s+)camera\s+(?:\w+ly\s+|is\s+|then\s+)?(?:shak(?:es?|ing)|div(?:es?|ing))\b'
+                           r'|\b(?:whip[- ]?(?:pan|zoom)|fpv|(?:dolly|crash|snap)[- ]zoom)(?:s|ned|ning|med|ming|ed|ing)?\b(?![- ]style|\s+(?:lens\w*|pilots?|drones?|goggles)\b)'
+                           r'|(?:^\s*|\bthe\s+camera\s+(?:\w+ly\s+|then\s+)?|\b(?:an?|with|then|and)\s+(?:slow\s+|quick\s+)?)'
+                           r'(?:rack(?:s|ed|ing)?[- ]focus|focus[- ]pull(?:s|ed|ing)?|pull(?:s|ed|ing)?[- ]focus)\b(?!\s+(?:groups?|plates?)\b)', re.I)
 
 
 def treatment_move_warnings(entry):

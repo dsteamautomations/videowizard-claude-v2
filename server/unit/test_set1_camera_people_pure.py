@@ -89,7 +89,7 @@ def test_the_lines_card_shows_it_and_counts_past_five():
     assert row[0] == 'Camera moves' and row[1].count('with people in it') == 2 and 'Shot S1' in row[1] and 'Shot S2' in row[1]
     e['shots'] = [v('Workers at the wall; the camera tracks right', f'S{i}') for i in range(1, 8)]
     row = C._camera_row(e)
-    assert row[1].startswith('7 shots of this line have a camera move the tool cannot make as written. The first five: ') and 'Shot S5' in row[1] and 'Shot S6' not in row[1]
+    assert row[1].startswith('7 shots of this line say something about a camera move. The first five: ') and 'Shot S5' in row[1] and 'Shot S6' not in row[1]
     assert C._camera_row({'gap_id': 'G1', 'shots': [v('a wall')]}) == ('Camera moves', '') and C._camera_row({}) == ('Camera moves', '')
     import inspect
     assert "*_shot_rows(e, 'reasons_missing' in draft), _camera_row(e)]" in inspect.getsource(C)   # among the line's rows: the chat card and the page read the same rows
