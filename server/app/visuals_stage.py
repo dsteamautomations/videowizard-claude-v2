@@ -580,7 +580,8 @@ def opposing(a, b):
 
 
 def zoom_alone(shot, move):
-    """P2.3 (30 Dec 2026): the move is only a zoom-in of 20 per cent or less (no figure: taken as small) and nothing in the shot acts."""
+    """P2.3 (30 Dec 2026): the move is only a zoom-in of 20 per cent or less (no figure: taken as small) and nothing in the shot acts.
+    A zoom is none of the seven proven moves, so this is always a zoom the operator asked for."""
     figure = re.search(r'(\d+(?:\.\d+)?)\s*(?:%|per\s*cent|percent)', move, re.I)
     return bool(re.search(r'\bzoom', move, re.I) and not re.search(r'\b(push|pull|glid|forward|backward|out|closer to|mov|travel)', move, re.I) and (not figure or float(figure.group(1)) <= 20)
                 and not any(s.get('behaviour') == 'acts' for s in shot.get('subjects') or []))
@@ -1745,10 +1746,12 @@ def treatment_length_warnings(entry):
     return out
 
 
-# The treatment's free words: a fast or shaking move only where the camera is the one that does it. "A shot of a worker with a hand-held sprayer",
-# "the camera holds still as the two men shake hands", "Wide shot of the diving board" are the picture. ponytail: adjacency by word list.
-CAMERA_SHAKES = re.compile(r'\b(?:(?:hand[- ]?held|shak(?:y|ing))\s+(?:camera|shot|move|pan|zoom|look|feel|view)|(?:camera|shot|view|frame)\s+(?:\w+ly\s+|is\s+|then\s+)?(?:shak(?:es?|ing)|div(?:es?|ing))|'
-                           r'whip[- ]?(?:pan|zoom)|fpv|(?:dolly|crash|snap)[- ]zoom|vertigo|rack\w*[- ]focus|focus[- ]pull|pull\w*[- ]focus)', re.I)
+# The treatment's free words: a fast or shaking move only where the camera is the one that does it: "camera" is the subject (the camera shakes) or the noun
+# the word sits on (shaky camera, handheld shot), or the words are a camera term (whip pan, crash zoom, rack focus). A camera a person holds, a security camera,
+# a picture frame that shakes, a bird "in frame" that dives and a shaking pan on the hob are the picture.
+CAMERA_SHAKES = re.compile(r'(?<!holds a )(?<!with a )\b(?:hand[- ]?held|shak(?:y|ing))\s+(?:hand[- ]?held\s+)?(?:camera|shot)\b'
+                           r'|(?<!security )(?<!picture )\bcamera\s+(?:\w+ly\s+|is\s+|then\s+)?(?:shak(?:es?|ing)|div(?:es?|ing))'
+                           r'|\b(?:whip[- ]?(?:pan|zoom)|fpv|(?:dolly|crash|snap)[- ]zoom|rack\w*[- ]focus|focus[- ]pull|pull\w*[- ]focus)', re.I)
 
 
 def treatment_move_warnings(entry):

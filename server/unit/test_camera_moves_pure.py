@@ -5,10 +5,9 @@ fast, shaking or focus-pulling camera, two directions in one move, a name of cam
 under 1.5 s. The new refusals refuse in a visuals session begun on this release or later; in an older one they are warnings (D2).
 The take's words say that every fixed thing holds its shape; the scene-dressing line stays out of a moving-camera take (D11, row 649 kept).
 Not here: the layout video on a moving-camera shot (G2) and over-the-shoulder staging (Part B). Without a database."""
-import importlib.util
 import inspect
 import json
-import subprocess
+import re
 import sys
 from fractions import Fraction
 from pathlib import Path
@@ -17,18 +16,20 @@ import pytest
 
 from app import guide as G, still_push, visual_contract as VC, visuals_stage as VS
 from step6_shape import load
+from test_design207_page_cost_pure import doc_of, with_treatment
 from test_design221_p1_pure import edit_plan, edit_session
 from test_fixset2_pure import NEW, shots_of, warnings
 from test_visuals_pure import GAPS, plan, shot as pshot
+from test_visuals_stage_pure import RUN, USER, FakeConn
 
 REPO = Path(__file__).resolve().parents[2]
 ASKED = 'please move the camera the way I said'
 THINGS = [{'id': 'house', 'kind': 'place'}, {'id': 'mason', 'kind': 'person'}]
-# the seven proven moves, in the plain words the instructions give (D4: no "dolly", no "drone")
-SEVEN = ['slow forward camera glide, ending a little closer to the gate',
-         'slow sideways glide to the right along the verandah, lens not turning',
-         'gentle pan left from one fixed spot across the courtyard',
-         'the camera rises straight up without tilting, until the yard behind the wall shows',
+# the seven proven moves, in the plain words the instructions give (D4: no "dolly", no "drone"); only what the camera does, no thing of the picture named
+SEVEN = ['slow forward camera glide, ending at most a quarter closer',
+         'slow sideways glide to the right, lens not turning',
+         'gentle pan left from one fixed spot',
+         'the camera rises straight up without tilting',
          'slow, even vertical tilt upward from one fixed spot, gradually angling higher to reveal what lies above the starting frame',
          'high elevated view gliding slowly backward and gently higher',
          'high elevated view gliding slowly forward and gently lower, at most a quarter closer']
@@ -95,14 +96,48 @@ def test_d1_a_move_the_assistant_proposes_must_read_as_one_of_the_seven():
         assert problem(move, ASKED) == '' and VC.video_move(video(move, ASKED), THINGS) == move   # the operator's own move passes unless it is on the refused list
 
 
-# every move phrase the tool itself hands out, with a direction where the text asks for one: the refusal sentences of video_move_problem and move_rule,
-# the plan words (scripts/leeway_wording.py, so v3.json) and the plan helper (plugin/agents/vw-plan-gaps.md)
-RECOMMENDED = ['a slow forward glide', 'a forward glide', 'a sideways glide', 'a sideways glide, left', 'a sideways glide, right', 'a gentle pan, left', 'a gentle pan, right', 'a straight rise',
-               'a straight lowering', 'a gentle tilt, up', 'a gentle tilt, down', 'from a high elevated view, a glide backward and gently higher', 'from a high elevated view, a glide forward and gently lower',
-               'a high elevated view gliding backward', 'a slow forward glide (ending at most a quarter closer)', 'a sideways glide left, the lens not turning', 'a sideways glide right, the lens not turning',
-               'a gentle pan left from one fixed spot', 'a gentle pan right from one fixed spot', 'the camera rises straight, without tilting', 'the camera lowers straight, without tilting',
-               'a gentle tilt up from one fixed spot', 'a gentle tilt down from one fixed spot', 'from a high elevated view, a glide forward and gently lower, at most a quarter closer',
-               'slow rise', 'a slow rise', 'camera rises slowly', 'the camera lifts straight', 'slow straight rise above the wall', 'slow rise; steady, no shake']
+def test_d1_the_refusal_lists_the_seven_in_the_words_that_are_accepted_and_says_what_camera_move_holds():
+    said = problem('slow forward glide towards the gate')                                    # a thing of the picture named: not the whole of a proven move
+    assert re.findall(r'"([^"]+)"', said) == list(VC.PROVEN_WORDS) and len(VC.PROVEN_WORDS) == 11   # seven moves, four of them with two ways
+    assert all(VC.proven_move(w) and problem(w) == '' for w in VC.PROVEN_WORDS)
+    for part in ('is not one of the seven camera moves the assistant may propose on a shot with no people', '`camera_move` holds only what the camera does: what is seen belongs in the picture words.',
+                 "Any other camera move needs the operator's own words", '`camera_move_quote`', 'keep the camera fixed (camera_move empty)'):
+        assert part in said, part
+
+
+# What a move nobody asked for must NOT be read as (the review of 30 Dec 2026): a fast, shaking or circling camera in words no list holds, a second direction,
+# there and back, a thing named, a plain wording outside the closed grammar. Each was (or could be) a paid moving-camera take that nobody asked for.
+NOT_PROVEN = ['glide right and climb', 'glide right while ascending', 'glide right and ascending', 'glide right and upward', 'slow glide right, climbing', 'pan right and ascend', 'boom up while gliding right',
+              'slow glide right with a boom down', 'slow glide forward and upward', 'slow glide forward, ascending', 'slow forward glide, descending', 'glide forward and sink', 'glide forward and elevate',
+              'push in and crab right', 'slow forward glide, drifting right', 'glide forward and to the right', 'glide forward, veering left', 'rise up and approach', 'slow tilt up and advance',
+              'slow pan left with a slow advance', 'pan right and retreat', 'pan left as the view widens', 'slow push in and out', 'slow push in, ease out', 'pan left, back-and-forth', 'pan side to side',
+              'pan left then reverse', 'glide right, return', 'slow glide forward and reverse', 'swift glide forward', 'brisk pan left', 'sudden pan left', 'abrupt tilt up', 'snap pan left', 'swish pan right',
+              'flick pan left', 'speedy glide right', 'pan left at high speed', 'racing forward glide', 'rushing forward glide', 'accelerating glide forward', 'plunge forward', 'glide forward, plummeting',
+              'hurtling forward', 'dash forward', 'jerky pan left', 'jittery glide forward', 'wobbling glide right', 'bumpy glide forward', 'unsteady glide right', 'glide right, juddering', 'vibrating pan left',
+              'glide forward with tremor', 'glide forward bobbing', 'shoulder-mounted glide forward', 'run-and-gun glide forward', 'slow forward glide never slowing into a dive',
+              'slow glide forward, no tripod so it shakes', 'semicircular glide to the right', 'arcing glide right', 'slow glide right, curving', 'slow glide right, looping', 'slow glide right in a ring',
+              'pan right a full turn', 'pan right through a whole revolution', 'three-sixty pan right', 'pan right three hundred and sixty degrees', 'carousel move to the right',
+              'parallax glide right keeping the well centred', 'quadcopter rising straight up', 'copter view rising', 'UAV glide forward', 'cable-cam glide forward', 'slider move right',
+              'shift focus to the bell during a pan left', 'refocus on the bell, pan left', 'slow zoom in and out', 'slow zoom in then out', 'gentle push in, then out', 'glide closer then away',
+              'slow push in and away', 'the camera glides forward and away', 'slow tilt up, then lower', 'push in, ease out', 'moves slowly towards the door', 'slow glide forward towards the door',
+              'gentle pan left towards the door', 'slow push in on the frying pan', 'gentle pan left along the lower wall', 'slow forward glide to the gate', 'slow sideways glide to the right along the verandah',
+              'the camera rises straight up, until the yard behind the wall shows', 'slow straight rise above the wall', 'gentle pan left, gentle pan right', 'slow pan left. Then slow tilt up.',
+              'slow zoom in', 'a slow zoom in', 'slow zoom out', 'slow pull back', 'gliding backward and gently higher', 'a sideways glide', 'a gentle pan', 'a gentle tilt', 'slow rise', 'the camera lifts',
+              'slow glide', 'pan', 'tilt', 'left', 'the camera', 'slow', 'the camera moves', 'slow pan left of the truck', 'truck', 'a truck moving left', 'pan left pan left']
+
+
+def test_d1_the_list_of_what_is_not_proven_is_long_enough():
+    assert len(NOT_PROVEN) >= 80 and len(set(NOT_PROVEN)) == len(NOT_PROVEN)
+
+
+@pytest.mark.parametrize('move', NOT_PROVEN)
+def test_d1_a_move_nobody_asked_for_is_proven_only_as_a_whole_match_of_the_closed_grammar(move):
+    assert not VC.proven_move(move)
+    assert problem(move).startswith('shot S1 is AI video with a camera move (') and VC.video_move(video(move), THINGS) == ''   # refused, and no take is made with it
+    with pytest.raises(ValueError):
+        checked(move)                                                                        # the plan check of a session of this release
+    with pytest.raises(ValueError):
+        checked(move, camera_rules=False)                                                   # and of an older one: as before this release, when nobody asked
 
 
 @pytest.mark.parametrize('move', ['camera moving right around the well', 'camera slides left around the bottle', 'slow pan left around the statue', 'pan left then pan right',
@@ -114,26 +149,65 @@ def test_d1_d5_circling_there_and_back_and_two_ways_in_one_direction_are_not_pro
     assert problem(move, ASKED, strict=False) == ''                                         # the operator's own move keeps its leeway
 
 
-def test_d1_one_way_said_twice_and_left_to_right_stay_proven():
-    for move in ('Side glide, left to right, along the row of houses', 'slow sideways glide from the gate to the well, left to right', 'gentle pan from right to left',
-                 'high elevated view gliding slowly backward and gently higher', 'aerial view moving slowly backward and gently higher', 'from a high vantage, a slow glide backward'):
-        assert VC.proven_move(move) and problem(move) == '', move
+def test_d1_the_grammar_takes_the_plain_forms_of_the_seven_and_nothing_is_searched_for():
+    for move in ('Side glide, left to right', 'gentle pan from right to left', 'high elevated view gliding slowly backward and gently higher', 'aerial view moving slowly backward and gently higher',
+                 'from a high vantage, a slow glide backward', 'slow glide backward and gently higher, from a high elevated view', 'From one fixed spot, a gentle pan left', 'Slow push-in.', 'steady push-in',
+                 'the camera moves closer', 'the camera glides slowly forward', 'slow truck right', 'the camera tracks left', 'slides to the right', 'pedestal up', 'pedestal down', 'rises straight up',
+                 'the camera lowers straight down, lens level', 'a straight rise', 'a straight lowering', 'slow tilt downward', 'THE CAMERA PANS SLOWLY TO THE LEFT', 'gentle pan left; steady, no shake',
+                 'slow sideways glide right, in one direction, at an even speed', 'from a high elevated view, slow pan left',
+                 'slow vertical tilt upward from one fixed spot, revealing what lies above the frame'):
+        assert VC.proven_move(move) and problem(move) == '' and VC.video_move(video(move), THINGS) == move, move
+    assert VC.PROVEN.flags & re.I == 0 and 'fullmatch' in inspect.getsource(VC.proven_move)   # the whole text, lower case, without its punctuation
+    for name in ('_camera_led', 'MOVE_LEADS', 'MOVE_UNPROVEN', 'MOVE_ROUND', 'MOVES_BACK', 'HIGH_PLACE', 'ONE_WAY'):
+        assert not hasattr(VC, name), name                                                   # the word lists that were searched in free text are gone
 
 
-def test_the_sentences_the_tool_recommends_pass_its_own_check():
-    for said in (*VC.GEAR_PLAIN.values(), VC.TILT_WORKS, *RECOMMENDED):
-        assert VC.proven_move(said) and problem(said) == '' and VC.video_move(video(said), THINGS) == said, said
-    helper, refusal = (REPO / 'plugin/agents/vw-plan-gaps.md').read_text(encoding='utf-8'), problem('eye level, wide view') + VC.move_rule('whip pan')
-    words = json.dumps(json.loads((REPO / 'server/procedures/v3.json').read_text(encoding='utf-8')))
-    for part in ('a slow forward glide', 'a straight rise or lowering', 'a gentle pan, left or right', 'a gentle tilt, up or down', 'a glide backward and gently higher'):
-        assert part in refusal, part                                                        # the list above is the tool's own words, not the test's
-    for part in ('a sideways glide left or right, the lens not turning', 'the camera rises or lowers straight, without tilting', 'a gentle tilt up or down from one fixed spot'):
-        assert part in helper, part
-    assert 'a straight rise or lowering' in words and 'a high elevated view gliding backward' in words
-    for said in ('a pan', 'a gentle pan', 'a gentle tilt', 'Fixed spot, gentle pan'):       # no direction: not proven
-        assert not VC.proven_move(said) and problem(said), said
+def _each(phrase):
+    """A phrase the tool hands out, written out: "X or Y" is two phrases; a leading "a" stays (the grammar takes it)."""
+    for a, b in (('sideways glide or gentle pan, left or right', ('sideways glide left', 'sideways glide right', 'gentle pan left', 'gentle pan right')),
+                 ('left or right', ('left', 'right')), ('up or down', ('up', 'down')), ('rise or lowering', ('rise', 'lowering')), ('rises or lowers', ('rises', 'lowers'))):
+        if a in phrase:
+            return [q for way in b for q in _each(phrase.replace(a, way, 1))]
+    return [phrase]
+
+
+MOVE_WORD = re.compile(r'\b(glid\w+|pan|tilt\w*|rise\w*|lower\w*|push\w*|zoom\w*|track\w*|truck\w*)\b', re.I)
+
+
+def handed_out(text, start, end, split=';', why=None):
+    """The move phrases of one list in a text the tool hands out, between `start` and `end`: each piece that names a move, written out with its ways.
+    `why`: where a piece goes on to say what the move is good for; those words are no part of the phrase."""
+    piece = text[text.index(start) + len(start):]
+    return [q for part in piece[:piece.index(end)].split(split) if MOVE_WORD.search(part) for q in _each(re.split(why or '$', part)[0].strip(' ."'))]
+
+
+def test_every_move_phrase_the_tool_itself_hands_out_is_a_whole_match_of_the_grammar():
+    sys.path.insert(0, str(REPO / 'scripts'))
+    import leeway_wording as W
+    helper = (REPO / 'plugin/agents/vw-plan-gaps.md').read_text(encoding='utf-8')
+    skill = (REPO / 'plugin/skills/guide/SKILL.md').read_text(encoding='utf-8')
+    words = ' '.join(visuals_parts().values())
+    fast, two, circling = VC.move_rule('whip pan'), VC.move_rule('pan left while tilting up'), problem('The camera orbits the house')
+    found = {'the gear words': list(VC.GEAR_PLAIN.values()), 'the working tilt': [VC.TILT_WORKS, VC.TILT_WORKS.replace('upward', 'downward').replace('higher', 'lower').replace('above', 'below')],
+             'the seven': list(VC.PROVEN_WORDS),
+             'the fast refusal': handed_out(fast, 'one direction (', ')', ','),
+             'the two-directions refusal': ['from a high elevated view, ' + q for q in ('glide backward and gently higher', 'glide forward and gently lower')],
+             'the circling refusal': handed_out(circling, 'Choose ', ' or a static camera', ','),
+             'the plan words': handed_out(W.PLAN[1], 'one direction: ', ' Words the operator used'),
+             'the plan helper': handed_out(helper, 'one direction, with its way: ', ' Never a name of camera gear', why=r' \(the better choice|, for something tall'),
+             'the guide skill': ['a tilt up', 'a tilt down', 'a straight rise', 'a straight lowering']}
+    assert 'glide backward and gently higher, or forward and gently lower' in two and W.PLAN[1] in words and W.PLAN[1] in helper
+    assert 'A tilt up starts low' in skill and 'for a tilt down' in skill and 'a straight rise or lowering' in skill
+    assert [len(v) for v in found.values()] == [8, 2, 11, 8, 2, 3, 10, 11, 4], {k: v for k, v in found.items()}   # nothing of a list is left out
+    for where, phrases in found.items():
+        for said in phrases:
+            assert VC.proven_move(said) and problem(said) == '' and VC.video_move(video(said), THINGS) == said, (where, said)
+    for text in (*VC.WARNING_PLAIN.values(), problem('x', people=True)):                # the notes and the people refusal hand out no camera_move phrase but the free zoom at the assembly
+        assert not re.search(r'\b(glide|pan|tilt|rise|pedestal)\b', text), text
+    for said in ('a pan', 'a gentle pan', 'a gentle tilt', 'a sideways glide', 'Fixed spot, gentle pan'):   # no way said: not proven
+        assert not VC.proven_move(said), said
     for move in ('Side glide, left to right, along the row of houses', 'Steady push-in with no shake, towards the well', 'the camera tracks right, parallel to the walls'):
-        assert problem(move, ASKED) == '' and problem(move) == '', move                     # the operator's moves of 2 Dec 2026 pass, asked or proposed
+        assert problem(move, ASKED) == '' and 'not one of the seven' in problem(move), move   # the operator's moves of 2 Dec 2026 name things: taken with their words, not proposable as written
 
 
 # ---------- requirement test 2, R2, D3, edge case 13 ----------
@@ -166,11 +240,12 @@ def test_2_a_circling_camera_is_refused_as_before_in_every_session(move):
 @pytest.mark.parametrize('move', ['slow push-in; steady, no shake', 'smooth glide to the right, not handheld', 'gentle pan left, never a whip pan', 'slow push in without any shaking',
                                   'slow push in with no visible camera shake', 'slow push in, with no handheld feel or shake'])
 def test_d3_a_refused_word_after_no_not_never_or_without_does_not_count(move):
-    assert problem(move) == '' and problem(move, ASKED) == ''
+    assert VC.move_rule(move) == '' and problem(move, ASKED) == ''
+    assert problem('slow push-in; steady, no shake') == ''                                  # and the tool's own tail is part of a proven move
 
 
 def test_d3_the_negation_runs_over_its_clause_and_stops_at_a_joining_word_and_a_number_is_no_negation():
-    for move in ('push in with no shake while tilting up', 'slow push in to bin no 4 while tilting up', 'slow push in to bin no. 4 while tilting up'):
+    for move in ('push in with no shake while tilting up', 'slow push in to bin no 4 while tilting up', 'slow push in to bin no. 4 while tilting up', 'slow push in to bin no 4 tilting up'):   # the last: no joining word, so only the number guard keeps "no 4" from negating
         assert VC.move_axes(move) == {'depth', 'vertical'} and 'It names two' in problem(move), move
     assert VC.move_axes('no shake and a slow pan left') == {'sideways'}
     assert VC.move_axes('the lens not turning or tilting, slow glide to the right') == {'sideways'}
@@ -197,7 +272,14 @@ def test_3_and_edge_4_two_directions_in_one_move_are_refused(move):
                                   'the camera rises straight up without tilting', 'slow sideways glide to the right without turning or tilting', 'gentle pan left along the lower wall',
                                   'slow forward glide towards the higher of the two towers'])
 def test_3_and_edge_5_the_aerial_line_and_one_direction_pass(move):
-    assert problem(move) == '', move
+    assert VC.move_rule(move) == '' and problem(move, ASKED) == '', move
+
+
+@pytest.mark.parametrize('move', ["bird's-eye view gliding slowly backward and gently higher", 'from overhead, glide backward and gently higher', 'from high above, slowly backward and gently higher',
+                                  'birds-eye view, gliding forward and gently lower'])
+def test_3_the_high_view_of_the_aerial_line_is_also_overhead_birds_eye_and_high_above(move):
+    assert VC.move_rule(move) == '' and problem(move, ASKED) == '' and VC.move_axes(move) == {'depth'}
+    assert 'It names two' in problem(move.replace('overhead', 'the gate').replace("bird's-eye", 'street').replace('birds-eye', 'street').replace('high above', 'the gate'), ASKED)
 
 
 def test_d5_the_three_directions_are_read_by_word():
@@ -230,7 +312,7 @@ def test_a_refusal_for_a_word_that_may_name_a_thing_in_the_picture_tells_the_way
 
 def test_d4_gear_words_are_refused_in_the_camera_move_only_and_no_film_about_a_drone_is_hurt():
     assert not any(w in G.NEVER for w in ('drone', 'jib'))                                  # the take words and the scene-dressing lines may name a drone the film is about
-    assert VC.move_axes('slow forward glide') == {'depth'} and problem('slow forward glide, a little closer') == ''   # proven move 1 in plain words, without "dolly"
+    assert VC.move_axes('slow forward glide') == {'depth'} and problem('slow forward glide, ending at most a quarter closer') == ''   # proven move 1 in plain words, without "dolly"
     assert 'dolly' not in ' '.join(SEVEN) and 'drone' not in ' '.join(SEVEN)
 
 
@@ -247,7 +329,10 @@ def test_5_and_edge_6_a_tilt_from_one_part_to_another_is_refused_and_the_working
 def test_5_the_working_tilt_and_a_from_to_on_another_move_pass():
     assert VC.TILT_WORKS == 'slow, even vertical tilt upward from one fixed spot, gradually angling higher to reveal what lies above the starting frame'
     assert problem(VC.TILT_WORKS) == '' and problem('slow vertical tilt upward from one fixed spot, revealing what lies above the frame') == ''
-    assert problem('slow sideways glide from the gate to the well, left to right') == ''    # review section 3: refused on a tilt only
+    assert problem('slow sideways glide from the gate to the well, left to right', ASKED) == ''   # review section 3: refused on a tilt only
+    for move in ('from one fixed spot tilt up to reveal the roof', 'from a fixed position, tilt down to the door'):   # the tool's own "from one fixed spot" is no "from A"
+        assert problem(move, ASKED) == '' and not VC.TILT_ENDS.search(move), move
+    assert VC.TILT_ENDS.search('from one fixed spot, tilt from the door up to the roof')   # a second "from" is still read
 
 
 # ---------- requirement test 6, R4, D7, edge case 3 ----------
@@ -281,7 +366,7 @@ def test_6_d7_a_move_on_a_shot_under_two_and_a_half_seconds_gets_a_note_that_onl
 @pytest.mark.parametrize('quote', ['', ASKED])
 def test_7_a_move_on_a_shot_with_people_is_refused_whoever_asked_and_both_ways_out_are_named(quote):
     said = problem(SEVEN[0], quote, people=True)
-    assert said == ("shot S1 is AI video with people in it and a camera move ('slow forward camera glide, ending a little closer to the gate'). The tool cannot make a camera move on a shot with people: "
+    assert said == ("shot S1 is AI video with people in it and a camera move ('slow forward camera glide, ending at most a quarter closer'). The tool cannot make a camera move on a shot with people: "
                     'such a shot is made from a box layout whose camera stands still, and the camera move would simply be left out. Keep the camera fixed: a slow zoom-in of up to 20 per cent can be '
                     'added free when the film is put together (`vw assembly zoom`), and two people talking are shown as two fixed-camera shots, each over one person\'s shoulder, cut one after the other. '
                     'Or make it a still picture that moves in the edit. Ask the operator which.')
@@ -320,16 +405,18 @@ def test_8_two_shots_in_a_row_that_move_in_opposite_directions_get_a_note():
     assert 'It is only a note' in VC.WARNING_PLAIN['camera_move_opposing']
 
 
-def test_8_a_zoom_alone_on_a_shot_where_nothing_acts_is_told_the_cheaper_ways():
-    [(sid, message)] = carried('slow zoom in, about 15 per cent')('camera_move_zoom_cost')
+def test_8_a_zoom_alone_the_operator_asked_for_on_a_shot_where_nothing_acts_is_told_the_cheaper_ways():
+    # a zoom is none of the seven proven moves: the assistant cannot propose one (before the fix of 30 Dec 2026: "slow zoom in" passed with nobody asking), so the note is for the operator's zoom
+    assert 'is not one of the seven camera moves the assistant may propose' in problem('slow zoom in') and VC.video_move(video('slow zoom in'), THINGS) == ''
+    [(sid, message)] = carried(('slow zoom in, about 15 per cent', ASKED))('camera_move_zoom_cost')
     assert sid == 'M1' and VC.WARNING_PLAIN['camera_move_zoom_cost'] in message
     plain = VC.WARNING_PLAIN['camera_move_zoom_cost']
     assert 'A still picture that pushes in' in plain and 'free zoom-in' in plain and 'for less' in plain and 'It is only a note' in plain
-    assert carried('slow zoom in')('camera_move_zoom_cost') != []
-    assert carried('slow zoom in, 40 per cent closer')('camera_move_zoom_cost') == []       # more than the free zoom gives
-    assert carried('slow forward camera glide, a little closer')('camera_move_zoom_cost') == []   # a real move of the camera
+    assert carried(('slow zoom in', ASKED))('camera_move_zoom_cost') != []
+    assert carried(('slow zoom in, 40 per cent closer', ASKED))('camera_move_zoom_cost') == []   # more than the free zoom gives
+    assert carried(('slow forward camera glide, a little closer', ASKED))('camera_move_zoom_cost') == [] and carried('slow push in')('camera_move_zoom_cost') == []   # a real move of the camera
     acts = {'subjects': [{'element_id': 'E1', 'behaviour': 'acts', 'beats': [{'at_s': 0, 'what': 'the wheel turns'}]}]}
-    assert carried('slow zoom in', **acts)('camera_move_zoom_cost') == []                   # something moves in the shot
+    assert carried(('slow zoom in', ASKED), **acts)('camera_move_zoom_cost') == []          # something moves in the shot
 
 
 def test_d8_the_notes_that_need_no_answer_are_not_counted_as_unanswered():
@@ -338,7 +425,7 @@ def test_d8_the_notes_that_need_no_answer_are_not_counted_as_unanswered():
     def change(d):
         base = shots_of(d, 1)[-1]
         shots_of(d, 1)[:] = [{**base, 'id': f'M{n}', 'start_frame': 1000 + 50 * (n - 1), 'end_frame': 1000 + 50 * n, 'visual_type': 'video', 'camera_move': m, 'camera_move_quote': q,
-                              'focus': 'the row of houses', 'appearance': 'five houses along a lane'} for n, (m, q) in enumerate((('slow zoom in', ''), ('slow zoom out', ASKED)), 1)]   # 2 s each
+                              'focus': 'the row of houses', 'appearance': 'five houses along a lane'} for n, (m, q) in enumerate((('slow push in', ''), ('slow zoom out', ASKED), ('slow zoom in', ASKED)), 1)]   # 2 s each
     edit_plan(store, change)
     s = VS.session_of(store, NEW, [])
     got = {w['kind']: w for w in VS.carried_warnings(s, NEW, VS.current_plan(store, s), [])}
@@ -424,95 +511,162 @@ def test_d2_the_loosening_applies_to_every_film():
     assert len(said('camera_move_proposed')) == 1
 
 
-# ---------- D6: a move that starts with "fixed", "still" or "static" ----------
+def test_d2_end_to_end_an_approved_plan_of_a_running_film_with_the_operators_dolly_in_stays_approved(monkeypatch):
+    monkeypatch.setattr(VS, 'prices', lambda: {'image_inr': 20.0, 'video_inr_per_s': 8.0})
+    quote = 'slow dolly in on the wall please'
 
-@pytest.mark.parametrize('move', ['Fixed spot, gentle pan left', 'From one fixed spot, a gentle pan left', 'Still camera, then it rises straight up', 'Static start, truck right along the wall',
-                                  'fixed position, the camera lowers straight down', 'static, pedestal up'])
-def test_d6_a_move_after_a_no_move_word_is_a_move(move):
-    assert VC.video_move(video(move), THINGS) == move and problem(move) == ''
-    assert VC.video_move(video(move, ASKED), THINGS) == move
+    def doc():
+        d = doc_of()
+        [vs1] = [s for g in d['gaps'] for sc in g['scenes'] for s in sc['shots'] if s['id'] == 'VS1']
+        vs1.update(camera_move='slow dolly in', camera_move_quote=quote)
+        return d
+    store = with_treatment()                                                                 # a visuals session stored before this release: no `camera_rules`
+    assert 'camera_rules' not in VS.session_of(store, RUN, [])
+    v1 = VS.propose(FakeConn(), store, USER, RUN, [], doc())                                 # the plan as live 45859146 took it: the operator asked, a shot with no people
+    VS.accept(store, USER, RUN, [], ['all'], 'yes, all of it')
+    session = VS.session_of(store, RUN, [])
+    approved, before = dict(session['accepted']), VS.shot_prints(VS.current_plan(store, session))
+    assert sorted(approved) == sorted(v1['gaps']) and VC.video_move(next(s for s in VS._counted_shots(VS.current_plan(store, session)['gaps'][-1]) if s['id'] == 'VS1'), []) == 'slow dolly in'
 
+    got = VS.check(store, RUN, [], doc())                                                    # after the release: the check of the same plan, for real
+    assert got['status'] == 'valid'
+    [rule] = [w for w in got['warnings'] if w['kind'] == 'camera_move_rule']
+    assert rule['shot_id'] == 'VS1' and 'names camera gear ("dolly")' in rule['message'] and 'slow forward camera glide' in rule['message']
+    assert rule['answered'] is False                                                         # counted as unanswered by the tool's line, and nothing more: it holds nothing
+    again = VS.propose(FakeConn(), store, USER, RUN, [], doc())                              # and the proposal, as a revision of any other gap would send it
+    assert [w['kind'] for w in again['warnings']].count('camera_move_rule') == 1 and 'asked_again' not in again
+    session = VS.session_of(store, RUN, [])
+    now = VS.current_plan(store, session)
+    assert VS.shot_prints(now) == before                                                     # the fingerprint a finished take is tied to: the shot alone, never a warning
+    assert {g: a['digest'] for g, a in session['accepted'].items()} == {g: a['digest'] for g, a in approved.items()}   # every gap is still accepted, nothing is asked again
+    assert all(VS.gap_digest(now, g) == session['accepted'][g['gap_id']]['digest'] for g in now['gaps'])
+    bare = json.loads(json.dumps(now))                                                       # the same shot through the same function, with every warning answer taken away: the same print
+    assert VS.shot_prints(bare)['VS1'] == before['VS1'] and 'camera_move_rule' not in json.dumps(bare)
 
-@pytest.mark.parametrize('move', ['Static, then whip pan to the gate', 'Fixed start, then a crash zoom', 'still, then rack focus to the bell', 'Fixed spot, gentle pan'])
-def test_d6_a_refused_move_or_one_with_no_direction_after_a_no_move_word_is_no_silent_fixed_camera(move):
-    assert problem(move) and not VC._no_move(move)
-
-
-# What a thing or a person does, after a no-move word: no move on live 45859146, and no move now (findings of the review of 30 Dec 2026).
-FIXED_CAMERA = ['Static shot of the pan on the stove', 'Static wide, pulled back', 'Static camera, the two men shake hands', 'Static, close on the frying pan', 'Fixed framing, the tilted jar in the centre',
-                'Static, zoom lens look', 'Static, pedestal fan turning', 'static, handheld sprayer in the foreground', 'Locked off, the bird dives into the water', 'Fixed camera, smoke rises up',
-                'Static, steam rising up from the pot', 'Static, tilted down at the bench', 'still camera, leaves moving left', 'Fixed camera, she lifts the lid up', 'Fixed camera, the boat comes closer',
-                'Fixed camera, the product slides right into frame', 'Static, no pan, tilt or zoom', 'Static (no pan, tilt, zoom)', 'locked off, no pans, tilts or zooms', 'Fixed panoramic view',
-                'Static, pulled back wide', 'Static, pulled back', 'still, tilt-shift look', 'Fixed, tilted down at the table', 'Static, the steam rises up', 'Static camera, the smoke rises up',
-                'Fixed camera, steam lifts up from the pot', 'Fixed camera, the worker pushes the cart forward', 'Static camera, only the leaves move left and right',
-                'static shot, the water level lowers down slowly', 'Static camera, the mason tilts the bucket up', 'static camera, the tree shakes in the wind',
-                'Fixed camera, the kite dives', 'Locked-off camera, handheld feel', 'Static camera, the truck pulls away to the right', 'Fixed camera, the person walks forward towards the gate',
-                'Static, closer than the shot before', 'Still camera while the lid lifts up', 'No camera move, the cart moves right', 'Static, the worker pulls the rope back',
-                'Static camera, the tilt of the roof is seen', 'Static, rising smoke from the chimney', 'Still, moving water', 'Fixed, moving clouds', 'Static, a pan on the stove', 'Locked-off, steam rises',
-                'static', 'Static camera', 'Fixed wide shot', 'Static, no zoom', 'Static, no camera movement', 'Locked-off, no pan or tilt', 'Static, looking down at the table',
-                'Static camera. The smoke rises up.', 'Fixed camera, the man looks up', 'Still, close on the hands', 'fixed', 'still', 'on a tripod', 'Static camera on a tripod', 'Fixed camera on the lower wall',
-                'Fixed on a tripod at eye level; no movement.', 'locked off', 'held still, the flag lifts in the wind', 'none', 'No movement: the pan of water boils over', 'Static. Slow pan left.',
-                'None: the camera is locked off. Only the chimney smoke moves, rising slowly and leaning slightly right with the breeze.',
-                'Static camera. The truck drives off to the right and the smoke rises up.', 'Static, forward-facing view of the gate', 'Fixed, low down among the pots', 'Static, pushed up against the glass']
-# D6: the camera itself is given a move phrase after the no-move word. Live read these as no move and silently made a fixed camera; now each is a move.
-CAMERA_LED = ['Fixed spot, gentle pan left', 'Fixed spot, slow tilt up', 'static, slow tilt up', 'static, pedestal up', 'fixed position, the camera lowers straight down',
-              'fixed position, the camera rises straight up', 'Still camera, then it rises straight up', 'Fixed spot, no shake, gentle pan left', 'Static, no zoom, pan left', 'Fixed spot, gentle pan',
-              'Fixed spot, pan', 'Static, zoom', 'Static, handheld shake', 'Static, then whip pan to the gate', 'Fixed start, then a crash zoom', 'still, then rack focus to the bell',
-              'Static, slow forward glide to the gate', 'Fixed spot, a straight rise', 'Static shot, moving right to left the cart crosses']   # the last: a move phrase with no one named before it reads as the camera's
-# a move on live too (its words reader found one), or no no-move word at the start: as on live, never no move
-MOVES_ON_LIVE = ['Static camera, slow push in', 'fixed, then the camera pans left to the house', 'Static start, truck right along the wall', 'Still, slow push in', 'From one fixed spot, a gentle pan left',
-                 'from one fixed spot the camera tilts up', 'Fixed camera, zoomed in on the label', 'Still camera, the crowd moves forward', 'Static camera while it pans left', 'Fixed camera, the lid tilts up']
+    new = with_treatment(camera_rules='refuse')                                              # the same plan in a session begun on this release: refused, with the plain words to write
+    refused = VS.check(new, RUN, [], doc())
+    assert refused['status'] == 'rejected' and 'names camera gear ("dolly")' in refused['error']
 
 
-@pytest.fixture(scope='module')
-def live(tmp_path_factory):
-    """visual_contract.py of the live commit 45859146, loaded beside the present one."""
-    got = subprocess.run(['git', 'show', '45859146:server/app/visual_contract.py'], cwd=REPO, capture_output=True)
-    if got.returncode:
-        pytest.skip('the live commit 45859146 is not in this copy of the repository')
-    path = tmp_path_factory.mktemp('live') / 'vc_live.py'
-    path.write_bytes(got.stdout)
-    spec = importlib.util.spec_from_file_location('app._vc_live', path)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules['app._vc_live'] = mod
-    spec.loader.exec_module(mod)
-    return mod
+# ---------- D6, as narrowed: a move written after "fixed", "still" or "static" ----------
+
+def test_d6_where_live_read_a_move_after_the_fixed_word_the_refusal_is_the_same_plain_sentence():
+    for move in ('Static camera, slow push in', 'Fixed view, the camera pans slowly to the left', 'Locked-off camera: slow tilt up'):   # a move on live (its words reader found one): refused there too, when nobody asked
+        assert not VC._no_move(move) and 'starts with a fixed-camera word' in problem(move) and 'starts with a fixed-camera word' in problem(move, strict=False), move
+        assert VC.video_move(video(move), THINGS) == '' and problem(move, ASKED) == ''      # with the operator's words: taken as it stands, as on live
 
 
-def test_every_camera_move_text_that_live_reads_as_no_move_is_still_no_move_unless_the_camera_is_given_a_move(live):
-    table = FIXED_CAMERA + CAMERA_LED + MOVES_ON_LIVE
-    still = lambda mod, text: mod.video_move_problem('S1', text) == '' and mod.video_move(video(text), THINGS) == ''   # nobody asked: only a text with no move passes
-    was = [t for t in table if still(live, t)]
-    assert set(was) == set(FIXED_CAMERA + CAMERA_LED)                                       # the table is what it says it is
-    assert [t for t in was if not VC._no_move(t)] == CAMERA_LED                             # the one decided change (D6), and nothing else
-    for text in FIXED_CAMERA:
-        for strict in (True, False):
-            for people in (True, False):
-                for quote in ('', ASKED):
-                    assert VC.video_move_problem('S1', text, quote, people=people, strict=strict) == '', (text, strict, people, quote)
-        assert VC.video_move(video(text), THINGS) == '' and VC.video_move(video(text, ASKED), THINGS) == '' and not VC.proven_move(text), text
-    for text in MOVES_ON_LIVE:                                                              # refused on live when nobody asked: never a fixed camera in silence
-        assert live.video_move_problem('S1', text) and not VC._no_move(text), text
-    for text in MOVES_ON_LIVE[-4:]:
-        assert problem(text) and VC.video_move(video(text), THINGS) == '', text            # a thing's words that live took for a move: refused as on live, never a take in silence
+
+FIXED_THEN_MOVE = ['Fixed spot, gentle pan left', 'Fixed spot, slow tilt up', 'static, slow tilt up', 'static, pedestal up', 'fixed position, the camera lowers straight down', 'Static; then slow pan left',
+                   'fixed position, the camera rises straight up', 'Still camera, then it rises straight up', 'Fixed spot, a straight rise', 'Locked-off: slow tilt up', 'Static then gentle pan right',
+                   'On a tripod, gentle pan left from one fixed spot', 'STATIC, GENTLE PAN LEFT', 'Fixed framing, pedestal down']
+
+
+@pytest.mark.parametrize('move', FIXED_THEN_MOVE)
+def test_d6_a_proven_move_written_after_a_fixed_word_is_refused_at_the_plan_check_of_a_new_session_with_the_way_to_write_it(move):
+    # D6 as narrowed (30 Dec 2026): not taken as a move (the first build did, and read things as the camera: "Fixed camera, a lift"). The text is a fixed camera everywhere, as on live;
+    # only the plan check of a session of this release says so, so that a wanted move is not lost in silence.
+    for quote in ('', ASKED):
+        assert problem(move, quote) == '' and problem(move, quote, strict=False) == '' and VC.video_move(video(move, quote), THINGS) == '' and VC._no_move(move), move
+        with pytest.raises(ValueError) as e:
+            checked(move, quote=quote)
+        assert str(e.value) == (f"shot V1 is AI video and its camera_move ({move!r}) starts with a fixed-camera word, so the shot would be made with a fixed camera and the move "
+                                'written after it would be left out. To move the camera, write only the move, for example "slow pan left", and leave out the fixed word. '
+                                'For a fixed camera, leave camera_move empty.')
+        assert [w for w in checked(move, quote=quote, camera_rules=False) if w['kind'].startswith('camera_move')] == []   # an older session: nothing, as on live
+
+
+@pytest.mark.parametrize('move', ['Static camera, the two men shake hands', 'Fixed camera, a lift', 'Fixed camera, a rise in the road', 'Static, smoke, rising up', 'Static camera, short lift up of the lid',
+                                  'Static shot, a pan in the sink', 'Static, moving in the wind', 'Static. Slow pan left.', 'Static, no pan, tilt or zoom', 'Fixed spot, gentle pan', 'Static, zoom',
+                                  'Static, slow pan left of the truck', 'Fixed spot, gentle pan left, then tilt up', 'Static, then whip pan to the gate', 'static', 'Static camera', ''])
+def test_d6_only_a_whole_proven_move_after_the_fixed_word_is_refused_a_thing_or_half_a_move_is_a_fixed_camera(move):
+    assert not VC.fixed_word_move('V1', move) and problem(move) == ''
+    for rules in (True, False):
+        assert [w for w in checked(move, camera_rules=rules) if w['kind'].startswith('camera_move')] == [], move
+
+
+# The frozen table: what live 45859146 gives for each text, made once from `git show 45859146:server/app/visual_contract.py` (the test calls no git and cannot skip).
+# 'f': live reads no move (no refusal and no moving-camera take, asked or not, people or not); 'm': a move on live (refused unless the operator asked on a shot with no people, and then the take
+# gets the text); 'c': a circling camera (refused in every cell). LIVE_GRID holds one letter per text `<lead>, <tail>`, a row per lead; LIVE_ROWS holds whole texts.
+LIVE_LEADS = ['Static', 'Static camera', 'Static shot', 'Fixed', 'Fixed camera', 'Fixed wide shot', 'Still', 'Still camera', 'Locked-off camera', 'Locked off', 'On a tripod', 'Fixed spot', 'No camera move', 'None']
+LIVE_TAILS = ['a truck in the lane', 'a pan in the sink', 'the stove, a pan', 'a tilt in the roof line', 'tracks in the mud', 'moving in the wind', 'a glide in the water', 'a slide in the playground',
+              'steady pan in hand', 'smooth pull out of the drawer', 'the boy, pulling back the curtain', 'lower down the shelf', 'a lift', 'a rise in the road', 'rising in the breeze', 'tilt-up garage door opens',
+              'smoke, rising up', 'two chimneys, rising up', 'the pot, lifting up', 'the cart, moving right', 'the lift, moving up', 'the worker, lifting up the block', 'the mason, tilting up his chin',
+              'short lift up of the lid', 'slow rise up of the dough', 'gentle tilt down of the head', 'small push in of the drawer', 'moving right to left the cart crosses', 'lifting up the lid',
+              'slides right the door', 'pulling back the curtain', 'moving along the road a truck', 'the crowd, moving forward', 'the man, pushing in the drawer', 'a zoom in the price', 'gentle pan left',
+              'slow tilt up', 'pedestal up', 'the camera lowers straight down', 'then it rises straight up', 'slow push in', 'pan', 'zoom', 'the camera orbits the well']
+LIVE_GRID = ['ffffffffffffffffffffffffffmffffffmmfffffmffc', 'fffffmmfffmfffffffffffmffmmfffmmmmmmmfffmfmc', 'fffffmmfffmfffffffffffmffmmfffmmmmmmmfffmfmc', 'ffffffffffffffffffffffffffmffffffmmfffffmffc',
+             'fffffmmfffmfffffffffffmffmmfffmmmmmmmfffmfmc', 'fffffmmfffmfffffffffffmffmmfffmmmmmmmfffmfmc', 'ffffffffffffffffffffffffffmffffffmmfffffmffc', 'fffffmmfffmfffffffffffmffmmfffmmmmmmmfffmfmc',
+             'fffffmmfffmfffffffffffmffmmfffmmmmmmmfffmfmc', 'ffffffffffffffffffffffffffmffffffmmfffffmffc', 'ffffffffffffffffffffffffffmffffffmmfffffmffc', 'ffffffffffffffffffffffffffmffffffmmfffffmffc',
+             'fffffmmfffmfffffffffffmffmmfffmmmmmmmfffmfmc', 'ffffffffffffffffffffffffffmffffffmmfffffmffc']
+LIVE_ROWS = [('Static shot of the pan on the stove', 'f'), ('Static wide, pulled back', 'f'), ('Static camera, the two men shake hands', 'f'), ('Static, close on the frying pan', 'f'),
+             ('Fixed framing, the tilted jar in the centre', 'f'), ('Static, zoom lens look', 'f'), ('Static, pedestal fan turning', 'f'), ('static, handheld sprayer in the foreground', 'f'),
+             ('Locked off, the bird dives into the water', 'f'), ('Fixed camera, smoke rises up', 'f'), ('Static, steam rising up from the pot', 'f'), ('Static, tilted down at the bench', 'f'),
+             ('still camera, leaves moving left', 'f'), ('Fixed camera, she lifts the lid up', 'f'), ('Fixed camera, the boat comes closer', 'f'), ('Fixed camera, the product slides right into frame', 'f'),
+             ('Static, no pan, tilt or zoom', 'f'), ('Static (no pan, tilt, zoom)', 'f'), ('locked off, no pans, tilts or zooms', 'f'), ('Fixed panoramic view', 'f'), ('Static, pulled back wide', 'f'),
+             ('Static, pulled back', 'f'), ('still, tilt-shift look', 'f'), ('Fixed, tilted down at the table', 'f'), ('Static, the steam rises up', 'f'), ('Static camera, the smoke rises up', 'f'),
+             ('Fixed camera, steam lifts up from the pot', 'f'), ('Fixed camera, the worker pushes the cart forward', 'f'), ('Static camera, only the leaves move left and right', 'f'),
+             ('static shot, the water level lowers down slowly', 'f'), ('Static camera, the mason tilts the bucket up', 'f'), ('static camera, the tree shakes in the wind', 'f'),
+             ('Fixed camera, the kite dives', 'f'), ('Locked-off camera, handheld feel', 'f'), ('Static camera, the truck pulls away to the right', 'f'),
+             ('Fixed camera, the person walks forward towards the gate', 'f'), ('Static, closer than the shot before', 'f'), ('Still camera while the lid lifts up', 'f'),
+             ('No camera move, the cart moves right', 'f'), ('Static, the worker pulls the rope back', 'f'), ('Static camera, the tilt of the roof is seen', 'f'), ('Static, rising smoke from the chimney', 'f'),
+             ('Still, moving water', 'f'), ('Fixed, moving clouds', 'f'), ('Static, a pan on the stove', 'f'), ('Locked-off, steam rises', 'f'), ('static', 'f'), ('Static camera', 'f'), ('Fixed wide shot', 'f'),
+             ('Static, no zoom', 'f'), ('Static, no camera movement', 'f'), ('Locked-off, no pan or tilt', 'f'), ('Static, looking down at the table', 'f'), ('Static camera. The smoke rises up.', 'f'),
+             ('Fixed camera, the man looks up', 'f'), ('Still, close on the hands', 'f'), ('fixed', 'f'), ('still', 'f'), ('on a tripod', 'f'), ('Static camera on a tripod', 'f'),
+             ('Fixed camera on the lower wall', 'f'), ('Fixed on a tripod at eye level; no movement.', 'f'), ('locked off', 'f'), ('held still, the flag lifts in the wind', 'f'), ('none', 'f'),
+             ('No movement: the pan of water boils over', 'f'), ('Static. Slow pan left.', 'f'),
+             ('None: the camera is locked off. Only the chimney smoke moves, rising slowly and leaning slightly right with the breeze.', 'f'),
+             ('Static camera. The truck drives off to the right and the smoke rises up.', 'f'), ('Static, forward-facing view of the gate', 'f'), ('Fixed, low down among the pots', 'f'),
+             ('Static, pushed up against the glass', 'f'), ('static, slow tilt up', 'f'), ('static, pedestal up', 'f'), ('fixed position, the camera lowers straight down', 'f'),
+             ('fixed position, the camera rises straight up', 'f'), ('Fixed spot, no shake, gentle pan left', 'f'), ('Static, no zoom, pan left', 'f'), ('Fixed spot, gentle pan', 'f'),
+             ('Static, handheld shake', 'f'), ('Static, then whip pan to the gate', 'f'), ('Fixed start, then a crash zoom', 'f'), ('still, then rack focus to the bell', 'f'),
+             ('Static, slow forward glide to the gate', 'f'), ('Fixed spot, a straight rise', 'f'), ('fixed, then the camera pans left to the house', 'm'), ('Static start, truck right along the wall', 'm'),
+             ('From one fixed spot, a gentle pan left', 'm'), ('from one fixed spot the camera tilts up', 'm'), ('Fixed camera, zoomed in on the label', 'm'), ('Still camera, the crowd moves forward', 'm'),
+             ('Static camera while it pans left', 'm'), ('Fixed camera, the lid tilts up', 'm'), ('Static, slow zoom', 'f'), ('Fixed, tilts down', 'f'), ('Still moving left across the frame', 'f'),
+             ('Static camera then slow pan left', 'm'), ('Static; gentle pan left', 'f'), ('Fixed: the camera rises straight up', 'f'), ('Static - slow tilt up', 'f'), ('Static (slow pan left)', 'f'),
+             ('Still camera while the truck tracks left', 'm'), ('Static, the slide, the swing and the lift', 'f'), ('Fixed camera: a truck, a pan and a lift on the bench', 'f'),
+             ('On a tripod, the pan of water tilts', 'f'), ('Locked off; the crane lifts the beam up', 'f'), ('Static, the drone on the table', 'f'), ('Fixed, the dolly of bricks rolls right', 'm'),
+             ('Static, handheld fan in her hand', 'f'), ('Still. The camera pans left.', 'm'), ('static\nslow pan left', 'f'), ('STATIC, GENTLE PAN LEFT', 'f'), ('  fixed  ', 'f'),
+             ('Held still, a rise in the road', 'f'), ('held still, gentle pan left', 'f'), ('No movement, the truck tracks right', 'f'), ('none, the cart rolls forward', 'f'),
+             ('Fixed, a 360 view of the room', 'f'), ('Static, circling birds above', 'f'), ('Static, the bird circles the tree', 'f')]
+
+
+def live_table():
+    return [(f'{lead}, {tail}', code) for lead, row in zip(LIVE_LEADS, LIVE_GRID) for tail, code in zip(LIVE_TAILS, row)] + LIVE_ROWS
+
+
+def test_the_frozen_table_is_what_it_says():
+    table = live_table()
+    assert len(LIVE_GRID) == len(LIVE_LEADS) and all(len(row) == len(LIVE_TAILS) for row in LIVE_GRID) and len({t for t, _ in table}) == len(table)
+    assert len(table) >= 700 and sum(c == 'f' for _, c in table) >= 570 and {c for _, c in table} == {'f', 'm', 'c'}
+    for text in ('Static camera, a truck in the lane', 'Static shot, a pan in the sink', 'Fixed camera, a lift', 'Fixed camera, a rise in the road', 'Fixed camera, tracks in the mud', 'Static, smoke, rising up',
+                 'Locked-off camera, a slide in the playground', 'Fixed camera, a tilt in the roof line', 'Static camera, short lift up of the lid', 'Static shot, moving right to left the cart crosses',
+                 'Fixed spot, gentle pan left', 'Static, the worker, lifting up the block'):
+        assert dict(table)[text] == 'f', text                                                # the strings the two reviews found misread: no move on live
+
+
+@pytest.mark.parametrize('n', range(8))
+def test_every_text_gives_what_live_gave_a_fixed_camera_stays_fixed_in_every_session(n):
+    for text, code in live_table()[n::8]:
+        takes = [VC.video_move(video(text, quote, **more), THINGS) for quote in ('', ASKED) for more in ({}, {'subjects': [{'element_id': 'mason'}]})]
+        cells = {(quote, people, strict): VC.video_move_problem('S1', text, quote, people=people, strict=strict) for quote in ('', ASKED) for people in (False, True) for strict in (True, False)}
+        assert VC._no_move(text.strip()) == (code == 'f'), text
+        if code == 'f':                                                                      # no move on live: never refused, never a moving-camera take, whoever asks, with or without people
+            assert set(cells.values()) == {''} and takes == ['', '', '', ''] and not VC.proven_move(text), (text, cells, takes)
+            continue
+        proposed = VC.proven_move(text)                                                      # the decided change (P1): a proven move passes with nobody asking; never a text that starts with a no-move word
+        assert not (proposed and VC.NO_MOVE.match(text)) and takes == [text.strip() if proposed else '', '', text.strip() if code == 'm' else '', ''], (text, takes)
+        assert all(said for (quote, people, strict), said in cells.items() if people or not (quote or proposed)), (text, cells)   # nobody asked, or people: refused, as on live
+        assert bool(cells[ASKED, False, False]) == (code == 'c'), text                       # an older session: the operator's move is refused only when it circles, as on live
 
 
 @pytest.mark.parametrize('rules', [True, False])
 def test_a_stored_fixed_camera_shot_passes_the_plan_check_in_every_session(rules):
     for text in ('Static shot of the pan on the stove', 'Static camera, the two men shake hands', 'Fixed camera, smoke rises up', 'Static, no pan, tilt or zoom', 'Static, pulled back wide',
-                 'Fixed camera, the kite dives'):
+                 'Fixed camera, the kite dives', 'Static camera, a truck in the lane', 'Fixed camera, a lift', 'Static, smoke, rising up', 'Static camera, short lift up of the lid',
+                 'Static, the worker, lifting up the block', 'Static shot, tilt-up garage door opens'):
         hit = checked(text, camera_rules=rules)
         assert not [w for w in hit if w['kind'].startswith('camera_move')], text
-
-
-def test_d6_the_camera_given_a_move_after_a_no_move_word_is_judged_as_any_move():
-    for move in ('Fixed spot, gentle pan left', 'static, slow tilt up', 'Still camera, then it rises straight up', 'Fixed spot, no shake, gentle pan left', 'Static, slow forward glide to the gate',
-                 'Fixed spot, a straight rise'):
-        assert problem(move) == '' and VC.video_move(video(move), THINGS) == move, move
-    for move, part in (('Fixed spot, gentle pan', 'not one of the seven'), ('Static, zoom', 'not one of the seven'), ('Static, handheld shake', 'A fast or shaking'),
-                       ('Static, then whip pan to the gate', 'A fast or shaking'), ('still, then rack focus to the bell', 'blurs and sharpens')):
-        assert part in problem(move) and VC.video_move(video(move), THINGS) == '', move
-    assert 'with people in it and a camera move' in problem('Fixed spot, gentle pan left', people=True)
 
 
 @pytest.mark.parametrize('move', ['fixed', 'Static camera', 'still', 'on a tripod', 'Static camera on a tripod', 'Fixed camera on the lower wall', 'Fixed on a tripod at eye level; no movement.', 'locked off',
@@ -561,7 +715,10 @@ def test_the_treatment_has_its_own_pass_and_sentence_for_a_refused_move():
 @pytest.mark.parametrize('picture', ['The camera holds still as the two men shake hands.', 'A fixed shot of a farmer with a handheld sprayer.', 'Wide shot of the diving board at the pool.',
                                      'The camera stays fixed while she shakes the bottle.', 'We see the cook shaking the pan.', 'A shot of a worker with a hand-held sprayer',
                                      'Close shot of a worker shaking the sieve over the tray.', 'Wide shot: a boy dives into the pond.', 'The frame shows a hand-held lantern on the table, static camera.',
-                                     'A shot of diving birds over the lake.', 'A steady camera, no handheld shake, on the empty lane.'])
+                                     'A shot of diving birds over the lake.', 'A steady camera, no handheld shake, on the empty lane.',
+                                     'A shaking pan of popcorn on the hob', 'A man with vertigo grips the rail of the tower', 'The picture frame shakes on the wall as the train passes',
+                                     'The security camera shakes in the wind above the gate', 'A kingfisher in frame dives into the pond', 'The falcon in the shot dives fast',
+                                     'A photographer holds a handheld camera and shoots the bride'])   # the last seven: the review of 30 Dec 2026
 def test_the_treatment_flags_only_a_camera_that_does_the_fast_or_shaking_thing(picture):
     assert treat(picture) == []                                                             # none of these warned on live 45859146 either
 
@@ -659,7 +816,9 @@ def test_the_release_is_recorded():
     assert row.endswith(b'\r') and row.count(b' | ') >= 2
     text = row.decode('utf-8')
     for part in ('never proposed a camera move', 'seven', 'camera_rules', 'row 649', 'video_providers.py', 'that the words reader did not catch (for example "Fixed spot, gentle pan left")',
-                 'only when the camera itself is given a move phrase'):
+                 'only when the WHOLE text matches one closed grammar', '`visual_contract._no_move` is the live function again', 'a table of 736 texts', 'D6 is narrowed, and this differs from the decision as first approved',
+                 '`visual_contract.fixed_word_move`', 'A lens zoom alone cannot be proposed', 'always a zoom the operator asked for', 'An older session gets nothing there'):
         assert part in text, part
     assert 'A move that began with "fixed", "still" or "static" was read as no move' not in text and 'in the same clause, is a move' not in text
     assert 'layout video' not in text
+    assert '_camera_led' not in text and 'is a move only when the camera itself is given a move phrase' not in text and len(live_table()) == 736

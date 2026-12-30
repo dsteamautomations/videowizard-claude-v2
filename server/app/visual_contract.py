@@ -627,37 +627,40 @@ MOVE_NEGATED = re.compile(r"(\b(no|not|never|without)\b(?!\.?\s*\d)|n't)(?:(?!\b
 CAMERA_FAST = re.compile(r'\b(180(?:[- ]degrees?)?\s+(?:swing|turn|arc)|fpv|div(?:e|es|ed|ing)|dolly[- ]zoom|vertigo|whip[- ]?(?:pan|zoom)\w*|crash[- ]zoom|snap[- ]zoom|hand[- ]?held|shak(?:e|es|en|y|ing))\b', re.I)
 CAMERA_FOCUS = re.compile(r'\b(rack(?:s|ed|ing)?[- ]focus|focus[- ]pull\w*|pull(?:s|ed|ing)?[- ]focus)\b', re.I)
 CAMERA_GEAR = re.compile(r'\b(drone|crane|jib|doll(?:y|ies)|gimbal|tripod|steadicam|camera[- ]rig)s?\b', re.I)
-TILT_ENDS = re.compile(r'\bfrom\b[^.;,]*?\b(?:(?:up|down)\s+to\b|to\s+(?:the|a|an|its|his|her|their)\b)', re.I)   # R6: "from the door up to the roof"; never "from one fixed spot, ... to reveal"
+TILT_ENDS = re.compile(r'\bfrom\b(?!\s+(?:one|a)\s+fixed\s+(?:spot|position|place)\b)[^.;,]*?\b(?:(?:up|down)\s+to\b|to\s+(?:the|a|an|its|his|her|their)\b)', re.I)   # R6: "from the door up to the roof"; never "from one fixed spot tilt up to reveal the roof"
 TILT_WORKS = 'slow, even vertical tilt upward from one fixed spot, gradually angling higher to reveal what lies above the starting frame'
 GEAR_PLAIN = {'drone': 'high elevated view gliding slowly backward and gently higher', 'dolly': 'slow forward camera glide', 'crane': 'the camera rises straight up', 'jib': 'the camera lowers straight down',
               'gimbal': 'slow sideways glide to the right', 'steadicam': 'slow forward camera glide', 'tripod': 'gentle pan left from one fixed spot', 'camera rig': 'slow forward camera glide'}
-HIGH_VIEW = re.compile(r'\b(high|elevated|aerial)\b', re.I)
-HIGH_PLACE = re.compile(r'\b(high|elevated|aerial)\s+(elevated\s+)?(view|angle|position|vantage)\b', re.I)   # for the move back: "from the high shelf" is no high view
+HIGH_VIEW = re.compile(r"\b(high|elevated|aerial|overhead|bird'?s[- ]eye)\b", re.I)
 AERIAL_LINE = re.compile(r'\b(?:and\s+)?gently\s+(?:higher|lower)\b', re.I)   # D5: from a high view, back and gently higher (or forward and gently lower) is one line of travel
-MOVE_AXES = (   # D5: the three directions, by word. ponytail: plain word lists, so "push in towards the rising smoke" reads as two directions and is refused with the way to write it; a parser if that bites
+MOVE_AXES = (   # D5: the three directions, by word, for a move the operator asked for and for two shots that move against each other. ponytail: plain word lists; a move nobody asked for is not read by them (PROVEN)
     ('sideways', re.compile(r'\b(pan(?:s|ned|ning)?|truck(?:s|ed|ing)?\s+(?:slowly\s+)?(?:left|right|sideways)|track(?:s|ed|ing)?\s+(?:slowly\s+)?(?:left|right|along|across|past|sideways)|tracking\s+shot|(?:lateral|sideways)\s+track|'
-                            r'(?:side|sideways)\s+glide|(?:glid|slid|mov)(?:es?|ing)\s+(?:\w+\s+){0,2}(?:left|right|sideways)|glide\s+(?:\w+\s+){0,2}(?:left|right|sideways))\b', re.I),
-     re.compile(r'\b(left|right|sideways|side|lateral)\b', re.I)),
-    ('vertical', re.compile(r'\b(tilt(?:s|ed|ing)?|pedestal(?:s|ing)?|ris(?:es?|ing)|lift(?:s|ed|ing)?|lower(?:s|ed|ing)|(?:gently|slowly|and|then)\s+(?:higher|lower))\b', re.I),
-     re.compile(r'\b(up|down|upwards?|downwards?|higher|lower(?:s|ing)?|ris(?:es?|ing)|lift(?:s|ing)?)\b', re.I)),   # "a straight rise" says its way, as "a straight lowering" does
-    ('depth', re.compile(r'\b(push(?:es|ed|ing)?|pull(?:s|ed|ing)?|forwards?|backwards?|closer|zoom(?:s|ed|ing)?)\b', re.I),
-     re.compile(r'\b(in|forwards?|closer|towards?|back|backwards?|out|away)\b', re.I)))
-MOVES_BACK = re.compile(r'\b(pull(?:s|ed|ing)?|push(?:es|ed|ing)?[- ]out|backwards?|(?:mov|glid|slid|draw|drift)\w*\s+(?:\w+\s+)?back|zoom(?:s|ed|ing)?[- ]out)\b', re.I)   # not "easing in and out", not "the back wall"
-MOVE_UNPROVEN = re.compile(r'\b(hyper[- ]?lapse|time[- ]?lapse|fly[- ]?(?:through|over|by|past)|roll(?:s|ed|ing)?|dutch|spin\w*|swoop\w*|rapid(?:ly)?|fast|quick(?:ly)?)\b', re.I)   # D1: on no refused list, and not proven: only the operator may ask
-MOVE_ROUND = re.compile(r'\b(a?round|back and forth|and back)\b', re.I)   # D1: a circling camera by another word, and there and back: not one of the seven
-ONE_WAY = re.compile(r'\b(left to right|right to left)\b', re.I)
+                            r'(?:side|sideways)\s+glide|(?:glid|slid|mov)(?:es?|ing)\s+(?:\w+\s+){0,2}(?:left|right|sideways)|glide\s+(?:\w+\s+){0,2}(?:left|right|sideways))\b', re.I)),
+    ('vertical', re.compile(r'\b(tilt(?:s|ed|ing)?|pedestal(?:s|ing)?|ris(?:es?|ing)|lift(?:s|ed|ing)?|lower(?:s|ed|ing)|(?:gently|slowly|and|then)\s+(?:higher|lower))\b', re.I)),
+    ('depth', re.compile(r'\b(push(?:es|ed|ing)?|pull(?:s|ed|ing)?|forwards?|backwards?|closer|zoom(?:s|ed|ing)?)\b', re.I)))
 THING = ' If the word names a thing in the picture, leave the thing out of camera_move: write only what the camera does.'
-# D6: what makes the words after a no-move word the camera's own move: the piece (up to a comma) starts with the move, after "then", "the camera", "slow" and the like.
-# A move word must be followed by its way or end the piece, and no "-ed" form counts: "pulled back wide", "tilted down at the bench", "zoom lens look", "rising smoke" are the picture.
-# ponytail: word lists; a piece that starts with a thing's move and names the thing later ("moving right to left the cart crosses") reads as the camera's
-_WAY = r'(?:left|right|up|down|upwards?|downwards?|in|out|forwards?|back(?:wards?)?|closer|sideways|straight|along|across|towards?|away|higher|lower|past)'
-MOVE_LEADS = re.compile(
-    r"\W*(?:(?:and|then|a|an|the\s+camera|camera|it|very|slow(?:ly)?|gentl[ey]|steady|smooth(?:ly)?|even|small|slight|short)\s+)*(?:"
-    r"(?:(?:straight|vertical|lateral|side|sideways|forwards?|backwards?|upwards?|downwards?)\s+)+(?:camera\s+)?(?:glide|pan|tilt|rise|lowering|push|pull|track|truck|move|zoom|pedestal)\b"
-    r"|(?:pan(?:s|ning)?|tilt(?:s|ing)?|pedestal(?:s|ing)?|zoom(?:s|ing)?|glid(?:es?|ing)|ris(?:es?|ing)|lowering|lowers?|lift(?:s|ing)?|push(?:es|ing)?|pull(?:s|ing)?|truck(?:s|ing)?|track(?:s|ing)?|"
-    rf"mov(?:es?|ing)|slid(?:es?|ing)|doll(?:y|ies|ying))(?:\W*$|[- ]+(?:\w+ly\s+)?{_WAY}\b)"
-    r"|whip[- ]?(?:pan|zoom)|(?:crash|snap|dolly)[- ]zoom|fpv\b|hand[- ]?held(?:\W*$|\s+(?:shak\w+|camera|shot|move\w*|walk|pan|push|zoom)\b)|rack\w*[- ]focus|focus[- ]pull|pull\w*[- ]focus)", re.I)
 MOVE_MIN_S, MOVE_SHORT_S = 1.5, 2.5   # R4, P2.2 (D7): judged at the plan check, from the shot's place in the film
+
+# D1: a move nobody asked for must be, as a WHOLE, this closed grammar: the camera, manner words, ONE move, tails. Nothing is searched for:
+# any other word (a thing's name, a second clause, a fast or circling word) and the text is not one of the seven. (Before: word lists searched in free text.)
+_M = r'(?:(?:slow|slowly|gentle|gently|smooth|smoothly|steady|steadily|very|a|an|even) )*'
+_LR = r'(?:(?:to the )?(?:left|right)|(?:from )?left to right|(?:from )?right to left)'
+_HIGH = r'(?:a |an |the )?(?:high elevated|high|elevated|aerial) (?:view|angle|position|vantage)'
+_GLIDE = r'(?:glide|glides|gliding|move|moves|moving)'
+_MOVE = (rf'forward (?:camera )?glide|(?:push|pushes|pushing) {_M}in|{_GLIDE} {_M}(?:forward|closer)'
+         rf'|(?:sideways|side) glide {_LR}|(?:glide|glides|gliding|slide|slides|sliding|truck|trucks|trucking|track|tracks|tracking) {_M}{_LR}'
+         rf'|(?:pan|pans|panning) {_M}{_LR}'
+         rf'|(?:rise|rises|rising) {_M}straight(?: up)?|(?:lower|lowers|lowering) {_M}straight(?: down)?|pedestal (?:up|down)|straight (?:rise|lowering)'
+         rf'|(?:vertical )?(?:tilt|tilts|tilting) {_M}(?:up|down|upward|downward)')
+_AERIAL = rf'(?:{_GLIDE}|pull|pulls|pulling) {_M}(?:(?:back|backward)(?: and gently higher)?|forward and gently lower)'   # a move back only from a high view
+_TAIL = (r'(?: (?:from one fixed spot|lens level|(?:the )?lens not turning|without tilting|without turning(?: or tilting)?|steady no shake|in one direction|at an even speed|(?:ending )?at most a quarter closer'
+         rf'|(?:gradually angling (?:higher|lower) to reveal|revealing) what lies (?:above|below) the (?:starting )?frame|from {_HIGH}))*')
+_CAM = rf'(?:the )?(?:camera )?{_M}'
+PROVEN = re.compile(rf'(?:from one fixed spot )?(?:(?:from )?{_HIGH} )?{_CAM}(?:{_MOVE}){_TAIL}|(?:from )?{_HIGH} {_CAM}{_AERIAL}{_TAIL}|{_CAM}{_AERIAL}{_TAIL} from {_HIGH}{_TAIL}')
+PROVEN_WORDS = ('slow forward glide', 'slow sideways glide left', 'slow sideways glide right', 'gentle pan left', 'gentle pan right', 'the camera rises straight up', 'the camera lowers straight down',
+                'gentle tilt up', 'gentle tilt down', 'from a high elevated view, a glide backward and gently higher', 'from a high elevated view, a glide forward and gently lower')
+# D6, as narrowed: a no-move word, then a comma, a semicolon, a colon or "then"; what follows is judged by `fixed_word_move`
+FIXED_LEAD = re.compile(r'\s*(?:static|still|fixed|locked[- ]off|on a tripod)(?:\s+(?:camera|shot|spot|position|framing|view))?\s*(?:[,;:]\s*(?:then\s+)?|\s+then\s+)(?:it\s+)?', re.I)
 
 
 def _said(pattern, text):
@@ -665,41 +668,35 @@ def _said(pattern, text):
     return next((m for m in pattern.finditer(text) if not MOVE_NEGATED.search(text[:m.start()])), None)
 
 
-def move_axes(cm, directed=False):
-    """D5: the directions a camera move names: sideways, vertical, depth. From a high view, "gently higher / lower" is part of the one line of travel.
-    `directed`: only a direction that also says which way (left, up, in ...)."""
+def move_axes(cm):
+    """D5: the directions a camera move names: sideways, vertical, depth. From a high view, "gently higher / lower" is part of the one line of travel."""
     cm = str(cm or '')
     text = AERIAL_LINE.sub(' ', cm) if HIGH_VIEW.search(cm) else cm
-    return {name for name, words, way in MOVE_AXES if _said(words, text) and (not directed or way.search(text))}
+    return {name for name, words in MOVE_AXES if _said(words, text)}
 
 
 def proven_move(cm):
-    """D1: the move reads as one of the seven proven moves: one direction, said with its way; a move back only from a high view."""
-    cm = str(cm or '')
-    axes, ways = move_axes(cm, directed=True), ONE_WAY.sub(' ', cm)
-    if NO_MOVE.match(cm) and not _camera_led(cm):   # "Fixed camera, zoomed in on the label": a thing's words that the words reader takes for a move; refused as before, never a take in silence
-        return False
-    if MOVE_ROUND.search(cm) or any(all(re.search(rf'\b{w}\b', ways, re.I) for w in pair) for pair in (('left', 'right'), ('up', 'down'))):   # D5: "truck right while panning left", "up and down"
-        return False
-    return len(axes) == 1 and len(move_axes(cm)) == 1 and not _said(MOVE_UNPROVEN, cm) and (axes != {'depth'} or not _said(MOVES_BACK, cm) or bool(HIGH_PLACE.search(cm)))
-
-
-def _camera_led(cm):
-    """D6: after the no-move word at its start, in the same clause, the camera itself is given a move phrase (MOVE_LEADS): "Fixed spot, gentle pan left".
-    A list of what the camera does not do is no move: "Static (no pan, tilt, zoom)"."""
-    negated = False
-    for piece in re.split(r'[.;:!?\n]', cm[NO_MOVE.match(cm).end():])[0].split(','):
-        negated = bool(re.match(r'\W*(no|not|never|without|neither)\b', piece, re.I)) or (negated and len(piece.split()) < 2)
-        if not negated and MOVE_LEADS.match(piece):
-            return True
-    return False
+    """D1: the whole text, without its punctuation, is one of the seven proven moves in the closed grammar `PROVEN`."""
+    return bool(PROVEN.fullmatch(' '.join(re.findall(r'\w+', str(cm or '').lower()))))
 
 
 def _no_move(cm):
-    """As on live 45859146 (a no-move word at the start and no camera move in the words), but for D6: "Fixed spot, gentle pan left" is a move.
-    What a person or a thing does after the no-move word stays no move: "Static camera, the two men shake hands", "Fixed camera, smoke rises up".
-    (From ef622207 to this fix any direction, pan, tilt, zoom or fast word in the first clause made it a move, whoever moved.)"""
-    return not cm or bool(NO_MOVE.match(cm) and not camera_words({'camera_move': cm}) and not _camera_led(cm))
+    """The live 45859146 reading, word for word: empty, or a no-move word at the start and no camera move in the words. A text it reads as no move
+    is a fixed camera in every session, whatever follows the no-move word."""
+    return not cm or bool(NO_MOVE.match(cm) and not camera_words({'camera_move': cm}))
+
+
+def fixed_word_move(shot_id, cm):
+    """D6, as narrowed (30 Dec 2026): the refusal for a text whose words after the no-move word at its start are, as a whole, one of the seven proven
+    moves ("Fixed spot, gentle pan left"), else ''. Where the text reads as no move the shot is made with a fixed camera, in every session, and only
+    the plan check of a session of this release says this; where it reads as a move nobody asked for, this is its refusal."""
+    cm = str(cm or '').strip()
+    lead = FIXED_LEAD.match(cm)
+    if not (lead and proven_move(cm[lead.end():])):
+        return ''
+    return (f"shot {shot_id} is AI video and its camera_move ({cm[:80]!r}) starts with a fixed-camera word, so the shot would be made with a fixed camera and the move "
+            'written after it would be left out. To move the camera, write only the move, for example "slow pan left", and leave out the fixed word. '
+            'For a fixed camera, leave camera_move empty.')
 
 
 def move_rule(cm, treatment=False):
@@ -708,7 +705,7 @@ def move_rule(cm, treatment=False):
     cm = str(cm or '')
     if _said(CAMERA_FAST, cm):
         return ('A fast or shaking camera move bends and smears the picture, so it is not made. '
-                'Choose one slow, steady move in one direction (a forward glide, a sideways glide, a gentle pan, a straight rise, a gentle tilt), or a fixed camera.' + ('' if treatment else THING))
+                'Choose one slow, steady move in one direction (a forward glide, a sideways glide left or right, a gentle pan left or right, a straight rise, a gentle tilt up or down), or a fixed camera.' + ('' if treatment else THING))
     if _said(CAMERA_FOCUS, cm):
         return ('A change of focus during the shot is not made: the picture blurs and sharpens in pulses in the middle of the shot. '
                 'Plan two shots instead: cut from a close shot of the detail to a wider shot.')
@@ -729,10 +726,11 @@ def move_rule(cm, treatment=False):
 
 
 def video_move_problem(shot_id, camera_move, quote='', people=False, strict=True):
-    """The refusal for an AI-video shot's camera_move, else ''. Nothing is refused when camera_move is empty, or starts with a no-move word and names no move after it.
-    Since 30 Dec 2026 (row 666): on a shot with no people the assistant may propose one of the seven proven moves (`proven_move`), and the operator
-    may ask for any move (`quote`, their words). Refused whoever asks: a circling camera and a move on a shot with people (as before, in every
-    session), and what `move_rule` names. `strict` False (D2, a visuals session begun before this release): what `move_rule` names is not refused on
+    """The refusal for an AI-video shot's camera_move, else ''. Nothing is refused when camera_move is empty, or starts with a no-move word and names no move after it
+    (`_no_move`, as on live 45859146: such a shot is a fixed camera in every session).
+    Since 30 Dec 2026 (row 666): on a shot with no people the assistant may propose one of the seven proven moves (`proven_move`: the whole text, a closed
+    grammar), and the operator may ask for any move (`quote`, their words). Refused whoever asks: a circling camera and a move on a shot with people (as before,
+    in every session), and what `move_rule` names. `strict` False (D2, a visuals session begun before this release): what `move_rule` names is not refused on
     a move the operator asked for; the plan check warns instead (`camera_move_rule`).
     (Correction 1, 1 Dec 2026: every move refused. The camera leeway, 2 Dec 2026: taken only with the operator's words; only circling refused by name.)"""
     cm = str(camera_move or '').strip()
@@ -740,7 +738,7 @@ def video_move_problem(shot_id, camera_move, quote='', people=False, strict=True
         return ''
     if CAMERA_CIRCLES.search(cm):   # SK, 2 Dec 2026: "We can remove that circling camera for now. As we have not tested that yet"
         return (f"shot {shot_id} is AI video with a circling camera ({cm[:80]!r}): a camera that circles its subject is not tried yet and is not made. "
-                'Choose a side glide, a steady push-in or a static camera, or make it a still moved in the edit.')
+                'Choose a side glide left or right, a steady push-in or a static camera, or make it a still moved in the edit.')
     if people:   # R1: looked for before the operator's words; trial 1 of 2 Dec 2026: with the layout video the move is left out, and a shot with people needs its layout
         return (f"shot {shot_id} is AI video with people in it and a camera move ({cm[:80]!r}). The tool cannot make a camera move on a shot with people: "
                 'such a shot is made from a box layout whose camera stands still, and the camera move would simply be left out. Keep the camera fixed: a slow zoom-in of up to 20 per cent can be '
@@ -751,11 +749,12 @@ def video_move_problem(shot_id, camera_move, quote='', people=False, strict=True
         return f"shot {shot_id} is AI video with a camera move ({cm[:80]!r}). {rule}"
     if asked or proven_move(cm):   # the plan tells the operator (camera_move_trial, camera_move_proposed)
         return ''
-    return (f"shot {shot_id} is AI video with a camera move ({cm[:80]!r}) that is not one of the seven camera moves the assistant may propose on a shot with no people: "
-            'a slow forward glide; a sideways glide, left or right; a gentle pan, left or right; a straight rise or lowering; a gentle tilt, up or down; and from a high elevated view, '
-            'a glide backward and gently higher, or forward and gently lower. Write one of them in plain words, with its direction; or keep the camera fixed (camera_move empty); '
-            'or make it a still (visual_type image) whose `motion` makes a gentle move in the edit (push_in, push_out, pan_left, pan_right; a still that carries words only push_in or none). '
-            'When the operator asked for this camera move in their own words, record those words in `camera_move_quote`.')
+    return fixed_word_move(shot_id, cm) or (
+            f"shot {shot_id} is AI video with a camera move ({cm[:80]!r}) that is not one of the seven camera moves the assistant may propose on a shot with no people. "
+            'The seven, with their directions, in the words to write: ' + '; '.join(f'"{w}"' for w in PROVEN_WORDS) + '. '
+            '`camera_move` holds only what the camera does: what is seen belongs in the picture words. '
+            'Or keep the camera fixed (camera_move empty), or make it a still (visual_type image) whose `motion` makes a gentle move in the edit (push_in, push_out, pan_left, pan_right; a still that carries words only push_in or none). '
+            "Any other camera move needs the operator's own words: when the operator asked for this move, record their words in `camera_move_quote`.")
 
 
 def video_move(shot, elements=None):
@@ -1098,6 +1097,8 @@ def _validate_plan(document, source_gaps, fps=None, film_frames=None, frozen_lim
                                 move_said = video_move_problem(shot.id, shot.camera_move, shot.camera_move_quote,
                                                           people=still_push.shows_people(things, shot.model_dump()) if shot.camera_move.strip() else False, strict=camera_rules)
                                 need(not move_said, move_said)
+                                fixed_said = fixed_word_move(shot.id, shot.camera_move) if camera_rules and _no_move(shot.camera_move.strip()) else ''   # D6, as narrowed: an older session keeps its fixed camera in silence
+                                need(not fixed_said, fixed_said)
                                 moved = '' if move_said else video_move(shot.model_dump(), things)
                                 ruled = [video_move_problem(shot.id, shot.camera_move, shot.camera_move_quote)] if moved and not camera_rules else []   # D2: an older session is warned
                                 if moved and seconds is not None and seconds < MOVE_MIN_S - 1e-6:   # R4, D7: 38 frames at 25 a second pass, 37 do not; not judged without a frame rate

@@ -38,7 +38,9 @@ def test_a_move_the_operator_asked_for_on_a_shot_with_no_people_is_taken(move):
 
 def test_without_the_operators_words_only_a_proven_move_is_taken_and_the_way_in_is_named():
     # 30 Dec 2026 (row 666): before, every move without the operator's words was refused ("an AI-video shot's camera stands still")
-    assert VC.video_move_problem('S1', GLIDE) == '' and VC.video_move(video(camera_move_quote=''), PEOPLE) == GLIDE   # a side glide is one of the seven proven moves
+    plain = 'Side glide, left to right'                                                     # a side glide is one of the seven proven moves, when the text is the move and nothing else
+    assert VC.video_move_problem('S1', plain) == '' and VC.video_move(video(camera_move=plain, camera_move_quote=''), PEOPLE) == plain
+    assert 'is not one of the seven' in VC.video_move_problem('S1', GLIDE) and VC.video_move(video(camera_move_quote=''), PEOPLE) == ''   # with the houses named it needs the operator's words
     odd = 'the camera wanders about the lane'
     said = VC.video_move_problem('S1', odd)
     assert 'is not one of the seven camera moves the assistant may propose' in said and '`camera_move_quote`' in said and 'a shot with no people' in said
