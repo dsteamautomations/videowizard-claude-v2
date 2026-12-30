@@ -669,9 +669,9 @@ def carried_warnings(session, run, plan, outputs):
                 pass
             elif move and sh['visual_type'] == 'video':   # correction 1 (VW-26, 1 Dec 2026): an AI-video shot is made from a layout whose camera is one fixed position
                 out.append({'kind': 'camera_words', 'shot_id': sh['id'],
-                            'message': f"shot {sh['id']} is AI video and its words ask for a camera move (\"{move}\"): an AI-video shot's camera stands still. "
-                                       'Take the move out of its words, or make it a still moved in the edit (its `motion`); '
-                                       "when the choice is the operator's, ask it with the plan."})
+                            'message': f"shot {sh['id']} is AI video and its words ask for a camera move (\"{move}\") and its `camera_move` is empty, so the camera stands still. "
+                                       'On a shot with no people, write the move in `camera_move` (one of the seven proven moves, one direction); otherwise take the move out of its words, '
+                                       "or make it a still moved in the edit (its `motion`); when the choice is the operator's, ask it with the plan."})   # 30 Dec 2026: before, "an AI-video shot's camera stands still. Take the move out of its words, or ..."
             elif move:
                 out.append({'kind': 'camera_words', 'shot_id': sh['id'],
                             'message': f"shot {sh['id']}: its words ask for a camera move (\"{move}\") and its camera flow is {film.CAMERA[sh.get('camera_flow') or 'fixed'][0]}. "
@@ -1745,6 +1745,12 @@ def treatment_length_warnings(entry):
     return out
 
 
+# The treatment's free words: a fast or shaking move only where the camera is the one that does it. "A shot of a worker with a hand-held sprayer",
+# "the camera holds still as the two men shake hands", "Wide shot of the diving board" are the picture. ponytail: adjacency by word list.
+CAMERA_SHAKES = re.compile(r'\b(?:(?:hand[- ]?held|shak(?:y|ing))\s+(?:camera|shot|move|pan|zoom|look|feel|view)|(?:camera|shot|view|frame)\s+(?:\w+ly\s+|is\s+|then\s+)?(?:shak(?:es?|ing)|div(?:es?|ing))|'
+                           r'whip[- ]?(?:pan|zoom)|fpv|(?:dolly|crash|snap)[- ]zoom|vertigo|rack\w*[- ]focus|focus[- ]pull|pull\w*[- ]focus)', re.I)
+
+
 def treatment_move_warnings(entry):
     """Correction 1 (VW-26, 1 Dec 2026), part C: an AI-video line of the treatment whose picture asks the camera to move. What the plan check
     would refuse (visual_contract.video_move_problem: a circling, fast, shaking or focus-pulling camera; a move on a shot with people) is said here first.
@@ -1766,7 +1772,7 @@ def treatment_move_warnings(entry):
             sid, message = sh.get('id') or i, ''
             circles = next((s.strip() for s in re.split(r'[.;!?\n]+', picture) if CAMERA_CIRCLES.search(s) and CAMERA_SUBJECT.search(s)), '')
             move = camera_words({'camera': picture})
-            refused = next(((s.strip(), move_rule(s, treatment=True)) for s in re.split(r'[.;!?\n]+', picture) if CAMERA_SUBJECT.search(s) and move_rule(s, treatment=True)), None)
+            refused = next(((s.strip(), move_rule(s, treatment=True)) for s in re.split(r'[.;!?\n]+', picture) if CAMERA_SHAKES.search(s) and move_rule(s, treatment=True)), None)
             if circles:   # B1.8 (4): never made, with or without people: the plan's own words (before: not said at the treatment)
                 message = video_move_problem(sid, circles)
             elif refused:   # its own sentence: only where the camera is the one named (a sprayer held in the hand is no camera move)

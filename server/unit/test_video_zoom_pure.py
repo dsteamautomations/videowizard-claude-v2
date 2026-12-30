@@ -153,8 +153,9 @@ def test_only_an_ai_video_take_may_be_zoomed_each_other_kind_with_its_reason(fil
     assert not session(store).get('zoom')
 
 
-def test_a_shot_made_with_a_plan_camera_move_is_refused(film):  # noqa: F811
-    store, conn, outputs, out = start(film, guides={'VS1': {'camera_move': 'slow push in on the doorway', 'stills': [{'approval': {'at': '2026-12-28T05:00:00+00:00', 'quote': ZOOM_WORDS}}]}})
+@pytest.mark.parametrize('move', ['slow push in on the doorway', 'gentle pan left from one fixed spot'])   # the operator's move, and one the assistant proposed (row 666, D9)
+def test_a_shot_made_with_a_plan_camera_move_is_refused(film, move):  # noqa: F811
+    store, conn, outputs, out = start(film, guides={'VS1': {'camera_move': move, 'stills': [{'approval': {'at': '2026-12-28T05:00:00+00:00', 'quote': ZOOM_WORDS}}]}})
     assert 'camera move from the plan' in refused(lambda: zoom(store, conn, outputs)) and 'zoom_asked' not in out
 
 

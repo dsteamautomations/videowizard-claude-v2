@@ -41,8 +41,9 @@ def test_an_ai_video_shot_whose_words_move_the_camera_is_warned_at_the_plan_chec
     edit_plan(store, lambda d: shots_of(d)[0].update(visual_type='video', camera='Camera about 3 m above the field edge, moving slowly sideways to the right.'))
     hit = warnings(store, 'camera_words')
     assert len(hit) == 1 and hit[0]['shot_id'] == 'D1'
-    assert hit[0]['message'] == ("shot D1 is AI video and its words ask for a camera move (\"moving slowly sideways\"): an AI-video shot's camera stands still. "
-                                 'Take the move out of its words, or make it a still moved in the edit (its `motion`); when the choice is the operator\'s, ask it with the plan.')
+    assert hit[0]['message'] == ("shot D1 is AI video and its words ask for a camera move (\"moving slowly sideways\") and its `camera_move` is empty, so the camera stands still. "
+                                 'On a shot with no people, write the move in `camera_move` (one of the seven proven moves, one direction); otherwise take the move out of its words, '
+                                 'or make it a still moved in the edit (its `motion`); when the choice is the operator\'s, ask it with the plan.')
 
 
 def test_an_ai_video_shot_with_a_still_camera_is_not_warned():
