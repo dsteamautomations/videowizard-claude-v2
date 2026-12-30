@@ -8670,7 +8670,7 @@ def _motion_request(store, session, run, shot_id, sha=None):
     return shot, spec, files, {
         **({'finish': finish} if finish else {}),
         **({'parts': parts} if parts else {}),
-        **({'note': {'text': note, 'fonts': note_fonts, 'colour': note_colour(plan, run)}} if note else {}),
+        **({'note': {'text': note, 'fonts': note_fonts, 'colour': note_colour(plan, run), **({'place': 'above_band'} if reserved.applies(film.category(run)) else {})}} if note else {}),   # ticket 137: the place travels in the request, so a render after the change is a new job
         'kind': 'motion', 'shot_id': shot['id'], 'sha256': sha, 'project_key': row['key'], 'width': W, 'height': H, 'fps': str(fps), 'frames': frames,
         'images': images, 'fonts': fonts, 'labels': labels, 'sidecar': motion.sidecar(seconds, [c['selector'] for c in cues or []]),
         'plan_digest': digest(plan), 'shot_print': shot_print(plan, shot['id']),   # release 1 of 27 Nov 2026, part B: its own shot's fingerprint
@@ -9659,6 +9659,10 @@ def motion_verdict(store, user, run, outputs, body, conn=None):
             'next': nxt}
 
 
+NOTE_LINE_WAS = ('Corner note: "{note}" is drawn by the server in the lower right corner of every frame, in the box from 80 % of the width and 90 % of the height to the edges. '
+                 'Do not draw it, and keep that corner free.')   # the brief's sentence until ticket 137, still said on a film whose kept areas do not apply; also what the line's fingerprint is made from
+
+
 def motion_brief(store, run, outputs, shot_id, session=None, build=False, conn=None):
     """design/130 §4 step 1: the designer's brief for one drawn shot, built from the plan (the test bench's prompt.txt shape): the length to the frame,
     the narration with each word's second, what it shows, the palette, the spec, the claims, the labels, the pictures and the rules. Deterministic.
@@ -9735,8 +9739,9 @@ def motion_brief(store, run, outputs, shot_id, session=None, build=False, conn=N
                                                     view=f", {spec['view']} ({', '.join(p['id'] for p in used if p['id'] in mine)})," if mine else '')
                + (PARTS_NO_VIEW.format(things=', '.join(bare), view=spec.get('view')) if bare else '') + ' An upload that redraws one of them is refused.' if used else '')]
     lines += [('Text on screen', f"Text on screen, word for word, and only these: {'; '.join(chr(34) + l + chr(34) for l in shown) or 'none'}."),   # design/221 (the critic's A1): the labels are in the plan before the first brief
-              ('Corner note', f'Corner note: "{note}" is drawn by the server in the lower right corner of every frame, in the box from 80 % of the width and 90 % of the height to the edges. '
-                                             'Do not draw it, and keep that corner free.' if note else ''),
+              ('Corner note', (f'Corner note: "{note}" is drawn by the server at the lower right of every frame, just above the subtitles\' band, in the box from 80 % of the width '   # ticket 137 (row 665)
+                               'to the right edge and from 73 % to 79 % of the height. Do not draw it, and keep that box free.' if reserved.applies(film.category(run)) else
+                               NOTE_LINE_WAS.format(note=note)) if note else ''),
               ('Length', f"Length: exactly {frames} frames at {fps} fps = {float(exact):.3f} s. Size {W}x{H}. Root: data-duration=\"{float(exact):g}\" data-fps=\"{fps}\" data-width=\"{W}\" data-height=\"{H}\"."),
               ('Narration', f"Narration (spoken over it; silent picture): \"{shot.get('narration', '')}\""),
               ('Each word\'s start', f"Each word's start, seconds from the shot's start: {timed}."),
@@ -9774,6 +9779,8 @@ def motion_brief(store, run, outputs, shot_id, session=None, build=False, conn=N
     prints = {}
     for k, t in lines:   # design/221 S3: one fingerprint per labelled line, so a later change of the brief can be named
         if k:   # design/221 row 1: the parts line also carries the drawings of its parts, so a part drawn again makes the rules be read again
+            if k == 'Corner note' and t:   # ticket 137: fingerprinted from the sentence as it stood, so the new box does not mark a drawing already in work "brief changed"
+                t = NOTE_LINE_WAS.format(note=note)
             prints[k] = hashlib.sha256((prints.get(k, '') + t + (''.join(p['digest'] for p in used) if k == 'Use these parts' else '')).encode('utf-8')).hexdigest()[:16]
     refs = list(dict.fromkeys([rid for rid, _ in pictures] + [rid for rs in look.values() for rid, _ in rs]))
     mine = [p for p in (session.get('motion_projects') or {}).values() if p.get('shot_id') == shot['id'] and p.get('rules')] if build else []
@@ -10036,6 +10043,11 @@ def _reuse_gate(store, run, session, outputs, shot, clip_id, src_in, src_out, mo
     apart_min = min(REUSE_APART_S, _sec(film, fps) / 4) if film else REUSE_APART_S
     film_in, film_out = _sec(shot['start_frame'], fps), _sec(shot['end_frame'], fps)
     others = [e for e in ledger(store, session, outputs) if e.get('clip_id') == clip_id and e['shot_id'] != shot['id']]
+    # ticket 136 (VW-48, 30 Dec 2026; row 664): the neighbouring shot carrying on with another stretch of the same clip is a continuation, the ordinary
+    # cut, not a reuse: both moving, the two shots touch in the film (under a frame apart), no overlap in the clip's own time. Each showing is judged on
+    # its own, so the clip shown somewhere else as well is still a reuse there. (Until then: any second showing was a reuse, however close.)
+    others = [e for e in others if not (moving and e['moving'] and 'src_in_s' in e and abs(max(film_in - e['film_out_s'], e['film_in_s'] - film_out)) < _sec(1, fps)
+                                        and (src_out <= e['src_in_s'] + 1e-6 or src_in >= e['src_out_s'] - 1e-6))]
     warns = []
     if not others:
         return None, warns
